@@ -29,9 +29,9 @@ const COLORS: Colors = Colors {
     disabled: Color32::GRAY,
     selected_background: Color32::BLUE,
     selected_foreground: Color32::WHITE,
-    hover_background: Color32::LIGHT_BLUE,
+    header: Color32::LIGHT_GRAY,
+    link: Color32::LIGHT_BLUE,
     border: Color32::GRAY,
-    shadow: Color32::BLACK,
     lightbulb: Color32::YELLOW,
     lightbulb_auto_fix: Color32::LIGHT_YELLOW,
     message_background: Color32::DARK_GRAY,
@@ -178,6 +178,7 @@ impl Fixture {
         self.actions.session = Some(Session {
             token: TOKEN,
             anchor: 6,
+            menu_anchor: None,
             menu_open: true,
             include_disabled: true,
             show_headers: true,
@@ -674,6 +675,7 @@ fn 현재_전구를_클릭하면_본문_편집_없이_같은_공급자_목록을
         fixture.actions.session = Some(Session {
             token: TOKEN,
             anchor: 6,
+            menu_anchor: None,
             menu_open: false,
             include_disabled: false,
             show_headers: true,
@@ -709,6 +711,7 @@ fn 전구와_사용_가능한_항목과_비활성_표시_전환은_손가락이�
         fixture.actions.session = Some(Session {
             token: TOKEN,
             anchor: 6,
+            menu_anchor: None,
             menu_open: false,
             include_disabled: false,
             show_headers: true,
@@ -768,6 +771,7 @@ fn 모든_항목이_비활성이면_사유를_표시하되_수락하지_않고_�
     fixture.actions.session = Some(Session {
         token: TOKEN,
         anchor: 6,
+        menu_anchor: None,
         menu_open: true,
         include_disabled: true,
         show_headers: true,
@@ -798,4 +802,150 @@ fn 모든_항목이_비활성이면_사유를_표시하되_수락하지_않고_�
     fixture.frame(vec![key(Key::Escape)], TEXT);
     assert_eq!(fixture.actions.closed, 1);
     assert!(fixture.context.memory(|memory| memory.has_focus(editor)));
+}
+
+const BULB_GLYPH: char = '\u{ea61}';
+const ROW_ICON_SIZE: f32 = 12.0;
+const ROW_LEFT_PADDING: f32 = 6.0;
+const ROW_GAP: f32 = 6.0;
+const ROW_TEXT_SIZE: f32 = 13.0;
+const HEADER_TEXT_SIZE: f32 = 11.0;
+
+fn shapes(fixture: &Fixture) -> Vec<egui::Shape> {
+    fn flatten(shape: &egui::Shape, shapes: &mut Vec<egui::Shape>) {
+        if let egui::Shape::Vec(inner) = shape {
+            inner.iter().for_each(|shape| flatten(shape, shapes));
+        } else {
+            shapes.push(shape.clone());
+        }
+    }
+    let mut shapes = Vec::new();
+    for shape in &fixture.output.as_ref().unwrap().shapes {
+        flatten(&shape.shape, &mut shapes);
+    }
+    shapes
+}
+
+fn painted(fixture: &Fixture) -> Vec<egui::epaint::TextShape> {
+    shapes(fixture)
+        .iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn text_rect(text: &egui::epaint::TextShape) -> Rect {
+    text.galley.rect.translate(text.pos.to_vec2())
+}
+
+fn boxes(fixture: &Fixture) -> Vec<egui::epaint::RectShape> {
+    shapes(fixture)
+        .iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(rect) => Some(rect.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn 코드_동작_메뉴의_상자와_선택_행은_원본_css처럼_직각이고_그림자가_없다() {
+    let mut fixture = Fixture::new();
+    fixture.open();
+    let boxes = boxes(&fixture);
+    let filled = |color| {
+        let shape = boxes
+            .iter()
+            .find(|shape| shape.fill == color)
+            .unwrap_or_else(|| panic!("no box filled with {color:?}"));
+        shape.corner_radius
+    };
+    assert_eq!(filled(COLORS.background), egui::CornerRadius::ZERO);
+    assert_eq!(filled(COLORS.selected_background), egui::CornerRadius::ZERO);
+    assert!(boxes.iter().all(|shape| shape.blur_width == 0.0));
+}
+
+#[test]
+fn 아이콘이_없는_묶음의_행은_원본처럼_12px_노란_전구로_시작한다() {
+    let mut fixture = Fixture::new();
+    let output = fixture.open();
+    let texts = painted(&fixture);
+    let near = |actual: f32, expected: f32| {
+        assert!(
+            (actual - expected).abs() <= 0.5,
+            "actual={actual}, expected={expected}"
+        );
+    };
+    for (index, title) in [(0, "Custom 名"), (4, "Preferred fix")] {
+        let row = fixture
+            .context
+            .read_response(editor_code_actions::action_id(
+                output.response.id,
+                TOKEN,
+                index,
+            ))
+            .unwrap()
+            .rect;
+        let bulb = texts
+            .iter()
+            .find(|text| {
+                text.galley.job.text == BULB_GLYPH.to_string()
+                    && row.contains(text_rect(text).center())
+            })
+            .unwrap_or_else(|| panic!("no light bulb in the row of {title}"));
+        let format = &bulb.galley.job.sections[0].format;
+        assert_eq!(format.font_id.size, ROW_ICON_SIZE);
+        assert_eq!(format.color, COLORS.lightbulb);
+        near(
+            text_rect(bulb).center().x,
+            row.left() + ROW_LEFT_PADDING + ROW_ICON_SIZE / 2.0,
+        );
+        let label = texts
+            .iter()
+            .find(|text| text.galley.job.text == title)
+            .unwrap();
+        near(
+            text_rect(label).left(),
+            row.left() + ROW_LEFT_PADDING + ROW_ICON_SIZE + ROW_GAP,
+        );
+    }
+}
+
+#[test]
+fn 코드_동작_메뉴의_행은_보통_굵기이고_머리글은_중간_굵기다() {
+    let mut fixture = Fixture::new();
+    let mut fonts = egui::FontDefinitions::default();
+    for name in [
+        taide_native_ui::font_families::MEDIUM_FAMILY,
+        taide_native_ui::font_families::SEMIBOLD_FAMILY,
+    ] {
+        fonts.families.insert(
+            egui::FontFamily::Name(name.into()),
+            fonts.families[&egui::FontFamily::Proportional].clone(),
+        );
+    }
+    fixture.context.set_fonts(fonts);
+    fixture.open();
+    let font = |title: &str| {
+        painted(&fixture)
+            .into_iter()
+            .find(|text| text.galley.job.text == title)
+            .unwrap()
+            .galley
+            .job
+            .sections[0]
+            .format
+            .font_id
+            .clone()
+    };
+    assert_eq!(font("Preferred fix"), FontId::proportional(ROW_TEXT_SIZE));
+    assert_eq!(
+        font("Quick Fix"),
+        FontId::new(
+            HEADER_TEXT_SIZE,
+            egui::FontFamily::Name(taide_native_ui::font_families::MEDIUM_FAMILY.into())
+        )
+    );
 }

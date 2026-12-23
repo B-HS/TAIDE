@@ -125,7 +125,6 @@ pub(super) async fn request(
                 provider: identity(session),
                 edit: response.value.unwrap_or_default(),
                 documents: protocol_documents(session),
-                roots: session.roots.clone(),
             }))
         }
     }

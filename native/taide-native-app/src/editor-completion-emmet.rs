@@ -89,6 +89,9 @@ impl State {
         let Some(request) = self.request(store, view).cloned() else {
             return false;
         };
+        if !request.asks(triggers(&request.snapshot.metadata.language_id, true)) {
+            return false;
+        }
         let enabled = allowed(&request, syntax, enabled);
         let entry = self.entries.get_mut(&view).unwrap();
         if entry.choice.is_some() || entry.emmet_context == Some((request.token, enabled)) {

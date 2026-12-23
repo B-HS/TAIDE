@@ -96,6 +96,7 @@ fn begin(
                 word,
                 viewport: eframe::egui::ViewportId::ROOT,
                 automatic: false,
+                trigger: None,
             },
             providers,
         )

@@ -4,6 +4,8 @@ use super::{Failure, Phase, Session, SessionKey, lsp_types};
 use crate::editor_inlay_hints::{Request, Response};
 use crate::editor_symbols::ProviderIdentity;
 
+const CONTENT_MODIFIED: i64 = -32801;
+
 /// The hints a built-in service computes on its own thread for one request, merged after the
 /// language server groups.
 pub(crate) type Builtin = (
@@ -74,17 +76,19 @@ pub(super) async fn request(
             {
                 return None;
             }
-            if let Ok(reply) = result {
-                return Some((
-                    ProviderIdentity {
-                        owner: session.owner,
-                        generation: after.generation,
-                        capability_revision: after.capability_revision,
-                    },
-                    reply.value.unwrap_or_default(),
-                ));
-            }
-            None
+            let hints = match result {
+                Ok(reply) => Some(reply.value.unwrap_or_default()),
+                Err(Failure::ServerError(CONTENT_MODIFIED)) => None,
+                Err(_) => return None,
+            };
+            Some((
+                ProviderIdentity {
+                    owner: session.owner,
+                    generation: after.generation,
+                    capability_revision: after.capability_revision,
+                },
+                hints,
+            ))
         },
     ))
     .await;
@@ -99,7 +103,13 @@ pub(super) async fn request(
     if request.is_cancelled() {
         return Err(Failure::Cancelled);
     }
+    let groups = groups.into_iter().flatten().collect::<Vec<_>>();
     Ok(Response {
-        groups: groups.into_iter().flatten().chain(builtin).collect(),
+        is_outdated: groups.iter().any(|(_, hints)| hints.is_none()),
+        groups: groups
+            .into_iter()
+            .filter_map(|(provider, hints)| Some((provider, hints?)))
+            .chain(builtin)
+            .collect(),
     })
 }

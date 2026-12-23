@@ -103,7 +103,7 @@ pub(crate) fn layout(
     let Some(presentation) = presentation.filter(|value| value.describes(document)) else {
         return layout;
     };
-    layout.with_before_zones(presentation.groups(document).into_iter().map(|(line, _)| {
+    layout.with_more_before_zones(presentation.groups(document).into_iter().map(|(line, _)| {
         let rows = display.rows_of_line(line);
         (
             if rows.is_empty() {
@@ -274,6 +274,10 @@ impl State {
         let font = font(frame.appearance);
         let painter = ui.painter().with_clip_rect(frame.text_rect);
         let time = ui.input(|input| input.time);
+        let first_zone = frame
+            .layout
+            .before_zone_count()
+            .saturating_sub(groups.len());
         for (order, (line, indices)) in groups.into_iter().enumerate() {
             let had_line = self.lines.contains_key(&line);
             let state = self.lines.entry(line).or_default();
@@ -291,7 +295,7 @@ impl State {
                 state.appeared = Some(time);
             }
             state.had_command = !commands.is_empty();
-            let Some(zone) = frame.layout.before_zone(order) else {
+            let Some(zone) = frame.layout.before_zone(first_zone + order) else {
                 continue;
             };
             let zone_rect = Rect::from_min_max(

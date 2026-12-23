@@ -75,6 +75,18 @@ impl EditorGeometry {
         caret_rect(&self.rows, self.rect, self.line_height, byte)
     }
 
+    /// The bytes of the visual row [`Self::caret_rect`] finds `byte` on.
+    pub(crate) fn row_bytes(&self, byte: usize) -> Option<Range<usize>> {
+        let top = self.caret_rect(byte)?.top();
+        self.rows
+            .iter()
+            .find(|row| {
+                let bytes = &row.segment.bytes;
+                row.origin.y == top && bytes.start <= byte && byte <= bytes.end
+            })
+            .map(|row| row.segment.bytes.clone())
+    }
+
     pub fn range_rects(&self, bytes: Range<usize>) -> Vec<Rect> {
         self.shown_rows()
             .filter_map(|row| {

@@ -424,6 +424,10 @@ pub enum Reply {
         project: ProjectId,
         provider: crate::editor_symbols::ProviderIdentity,
     },
+    InlayHintsRefresh {
+        project: ProjectId,
+        provider: crate::editor_symbols::ProviderIdentity,
+    },
     EditorFormatted {
         request: crate::editor_formatting::Request,
         result: Result<crate::editor_formatting::Response, Failure>,
@@ -491,6 +495,7 @@ pub enum Reply {
     Diagnostics {
         owner: crate::diagnostics::Owner,
         document: DocumentId,
+        key: DocumentKey,
         diagnostics: lsp_types::PublishDiagnosticsParams,
     },
     Failed {
@@ -631,6 +636,7 @@ impl LspBridge {
         let caret =
             taide_native_editor::lsp::byte_to_position(&request.snapshot, primary.head).ok()?;
         let nearby = !request.invocation.automatic
+            && !request.is_for_marker
             && matches!(
                 request.invocation.command,
                 taide_native_ui::editor_code_actions::Command::QuickFix
@@ -1547,6 +1553,11 @@ impl LspBridge {
         self.replies.try_recv().ok()
     }
 
+    #[cfg(test)]
+    pub(crate) fn pending_replies(&self) -> usize {
+        self.replies.len()
+    }
+
     pub fn rename_entry(
         &self,
         project: ProjectId,
@@ -1633,6 +1644,7 @@ fn client_capabilities() -> Value {
             },
             "codeLens":{"refreshSupport":true},
             "semanticTokens":{"refreshSupport":true},
+            "inlayHint":{"refreshSupport":true},
             "symbol":{"dynamicRegistration":false,"symbolKind":{"valueSet":symbol_kinds}}
         },
         "textDocument":{
@@ -2083,7 +2095,9 @@ async fn notice(
     match notice.kind {
         SessionNoticeKind::Request(request) => {
             if let ServerRequestKind::Refresh(
-                kind @ (RefreshKind::CodeLens | RefreshKind::SemanticTokens),
+                kind @ (RefreshKind::CodeLens
+                | RefreshKind::SemanticTokens
+                | RefreshKind::InlayHint),
             ) = request.kind.as_ref()
             {
                 let kind = *kind;
@@ -2104,10 +2118,12 @@ async fn notice(
                     generation: state.generation,
                     capability_revision: state.capability_revision,
                 };
-                return Some(if kind == RefreshKind::SemanticTokens {
-                    Reply::SemanticTokensRefresh { project, provider }
-                } else {
-                    Reply::CodeLensRefresh { project, provider }
+                return Some(match kind {
+                    RefreshKind::SemanticTokens => {
+                        Reply::SemanticTokensRefresh { project, provider }
+                    }
+                    RefreshKind::InlayHint => Reply::InlayHintsRefresh { project, provider },
+                    _ => Reply::CodeLensRefresh { project, provider },
                 });
             }
             if let ServerRequestKind::ApplyEdit(params) = request.kind.as_ref() {
@@ -2180,6 +2196,7 @@ async fn notice(
             return Some(Reply::Diagnostics {
                 owner: session.owner,
                 document: model.id,
+                key: model.key.clone(),
                 diagnostics,
             });
         }
@@ -2578,11 +2595,10 @@ async fn run(
                 let sender = replies.clone();
                 let repaint = repaint.clone();
                 tasks.spawn_transient("native-lsp-editor-rename-apply", async move {
-                    let result = crate::lsp_workspace_worker::apply(
+                    let result = crate::lsp_workspace_worker::apply_in_projects(
                         &services,
                         edits.edit,
                         edits.documents,
-                        Some(edits.roots),
                         &sender,
                         &repaint,
                     )

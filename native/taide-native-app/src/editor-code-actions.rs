@@ -8,7 +8,7 @@ use taide_native_editor::document::{DocumentSnapshot, EditorError};
 use taide_native_editor::lsp::byte_to_position;
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::{SelectionSet, ViewId, ViewKey};
-use taide_native_ui::editor_code_actions::{Action, Command};
+use taide_native_ui::editor_code_actions::{Action, Command, kind_contains};
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -17,6 +17,8 @@ use crate::editor_symbols::ProviderIdentity;
 #[cfg(test)]
 #[path = "editor-code-actions-tests.rs"]
 mod tests;
+
+pub(crate) const MARKER_FIX_KIND: &str = "quickfix";
 
 #[derive(Clone, Copy)]
 pub(crate) struct Invocation {
@@ -36,6 +38,8 @@ pub(crate) struct Request {
     pub(crate) selection: SelectionSet,
     pub(crate) range: lsp_types::Range,
     pub(crate) invocation: Invocation,
+    /// Whether `range` is a problem the hover asked about, which wants quick fixes only.
+    pub(crate) is_for_marker: bool,
     pub(crate) token: Uuid,
     pub(crate) cancelled: watch::Receiver<bool>,
 }
@@ -116,7 +120,6 @@ pub(crate) struct Resolved {
     pub(crate) edit: Option<lsp_types::WorkspaceEdit>,
     pub(crate) command: Option<lsp_types::Command>,
     pub(crate) documents: Vec<crate::lsp::ProtocolDocument>,
-    pub(crate) roots: Vec<String>,
 }
 
 pub struct Navigation {
@@ -139,6 +142,7 @@ struct Entry {
     presentation: Arc<[Action]>,
     received: bool,
     menu_open: bool,
+    menu_anchor: Option<eframe::egui::Rect>,
     choosing: bool,
     applying: bool,
     message: Option<String>,
@@ -205,6 +209,7 @@ impl State {
             selection: source.selection.clone(),
             range,
             invocation,
+            is_for_marker: false,
             token: Uuid::new_v4(),
             cancelled,
         };
@@ -215,12 +220,55 @@ impl State {
             presentation: Arc::default(),
             received: false,
             menu_open: !invocation.automatic,
+            menu_anchor: None,
             choosing: false,
             applying: false,
             message: None,
             cancel,
         });
         Ok(Some(request))
+    }
+
+    /// Starts the quick fixes of the problem at `marker` without opening their menu, as monaco
+    /// `markerHoverParticipant.js` `getCodeActions` asks for them.
+    pub(crate) fn begin_marker(
+        &mut self,
+        store: &EditorStore,
+        project: ProjectId,
+        [source, owner]: [ViewId; 2],
+        providers: HashSet<ProviderIdentity>,
+        marker: std::ops::Range<usize>,
+    ) -> Result<Option<Request>, EditorError> {
+        let invocation = Invocation {
+            command: Command::QuickFix,
+            automatic: false,
+        };
+        let Some(mut request) = self.begin(store, project, source, owner, providers, invocation)?
+        else {
+            return Ok(None);
+        };
+        request.range = lsp_types::Range {
+            start: byte_to_position(&request.snapshot, marker.start)?,
+            end: byte_to_position(&request.snapshot, marker.end)?,
+        };
+        request.is_for_marker = true;
+        if let Some(entry) = &mut self.entry {
+            entry.request = request.clone();
+            entry.menu_open = false;
+        }
+        Ok(Some(request))
+    }
+
+    /// Opens the menu of the listed actions below `anchor`.
+    pub(crate) fn open_below(&mut self, anchor: eframe::egui::Rect) {
+        if let Some(entry) = &mut self.entry {
+            entry.menu_open = true;
+            entry.menu_anchor = Some(anchor);
+        }
+    }
+
+    pub(crate) fn menu_anchor(&self) -> Option<eframe::egui::Rect> {
+        self.entry.as_ref()?.menu_anchor
     }
 
     pub(crate) fn accept(
@@ -259,7 +307,14 @@ impl State {
                 let presentation = candidate.presentation();
                 (candidate, presentation)
             })
-            .filter(|(_, presentation)| request.invocation.command.accepts(presentation))
+            .filter(|(_, presentation)| {
+                request.invocation.command.accepts(presentation)
+                    && (!request.is_for_marker
+                        || presentation
+                            .kind
+                            .as_deref()
+                            .is_some_and(|kind| kind_contains(MARKER_FIX_KIND, kind)))
+            })
             .collect::<Vec<_>>();
         filtered.sort_by_key(|(_, presentation)| std::cmp::Reverse(presentation.preferred));
         let (candidates, presentation): (Vec<_>, Vec<_>) = filtered.into_iter().unzip();
@@ -285,7 +340,7 @@ impl State {
                 false,
             ));
         }
-        if !request.invocation.automatic {
+        if !request.invocation.automatic && !request.is_for_marker {
             let disabled = (request.invocation.command.auto_apply_single()
                 && entry.presentation.len() == 1
                 && enabled.is_empty())
@@ -419,7 +474,7 @@ impl State {
         }) else {
             return;
         };
-        if entry.received && !entry.choosing {
+        if entry.received && !entry.choosing && !entry.request.is_for_marker {
             entry.menu_open = false;
             entry.message = None;
             return;

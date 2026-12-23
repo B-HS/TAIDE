@@ -1,7 +1,6 @@
 use std::fmt;
 use std::ops::Range;
 
-use egui::Color32;
 use taide_native_editor::decoration::{
     Decoration, DecorationKind, DecorationLayer, InlineStyle, Stickiness,
 };
@@ -18,6 +17,11 @@ use taide_native_editor::language_configuration::LanguageRules;
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::{Selection, SelectionSet, ViewId};
 
+use crate::editor_find_widget::FindAppearance;
+use crate::editor_geometry::EditorGeometry;
+use crate::keymap::catalog;
+
+const RANGE_LAYER: u8 = 1;
 const SCOPE_LAYER: u8 = 1;
 const MATCH_LAYER: u8 = 2;
 const CURRENT_MATCH_LAYER: u8 = 3;
@@ -76,6 +80,43 @@ impl FindCommand {
             Self::OpenReplace | Self::ReplaceOne | Self::ReplaceAll
         )
     }
+
+    /// The shortcut the command's button names in its tooltip: the user's own for a command the
+    /// keybinding editor lists, else the last one monaco registers (`lookupPrimaryKeybinding`).
+    pub fn shortcut(self, keymap_overrides: Option<&str>, is_mac: bool) -> Option<String> {
+        let (mac, other, action) = match self {
+            Self::Next => (
+                "Enter",
+                "Enter",
+                Some("monaco.editor.action.nextMatchFindAction"),
+            ),
+            Self::Previous => (
+                "⇧Enter",
+                "Shift+Enter",
+                Some("monaco.editor.action.previousMatchFindAction"),
+            ),
+            Self::Close => ("Escape", "Escape", None),
+            Self::ToggleCase => ("⌥⌘C", "Alt+C", None),
+            Self::ToggleWholeWord => ("⌥⌘W", "Alt+W", None),
+            Self::ToggleRegex => ("⌥⌘R", "Alt+R", None),
+            Self::ToggleScope => ("⌥⌘L", "Alt+L", None),
+            Self::TogglePreserveCase => ("⌥⌘P", "Alt+P", None),
+            Self::ReplaceOne => ("Enter", "Enter", None),
+            Self::ReplaceAll => ("⌘Enter", "Ctrl+Alt+Enter", None),
+            _ => return None,
+        };
+        let row = action.and_then(|action| {
+            catalog::rows(&catalog::Overrides::parse(keymap_overrides), is_mac)
+                .ok()?
+                .into_iter()
+                .find(|row| row.command_id.as_deref() == Some(action) && row.is_overridden)
+        });
+        match row {
+            Some(row) if row.is_unassigned() => None,
+            Some(row) => Some(row.effective_binding().label(is_mac)),
+            None => Some(if is_mac { mac } else { other }.to_owned()),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -119,6 +160,32 @@ struct CachedQuery {
     error: Option<String>,
 }
 
+struct CurrentMatch {
+    revision: u64,
+    range: Range<usize>,
+    lines: Range<usize>,
+}
+
+impl CurrentMatch {
+    fn new(document: &DocumentSnapshot, range: Range<usize>) -> Self {
+        let rope = &document.rope;
+        let last = rope.byte_to_line(range.end);
+        let ends_before_line =
+            last > rope.byte_to_line(range.start) && rope.line_to_byte(last) == range.end;
+        Self {
+            revision: document.revision,
+            lines: range.start..range.end - usize::from(ends_before_line),
+            range,
+        }
+    }
+}
+
+struct SelectionPlace {
+    top: f32,
+    right: f32,
+    is_multiline: bool,
+}
+
 #[derive(Default)]
 pub struct EditorFind {
     pub search: String,
@@ -137,12 +204,16 @@ pub struct EditorFind {
     pub(crate) replacement_history_draft: Option<String>,
     pub(crate) match_focus: bool,
     pub(crate) input_focused: bool,
+    pub(crate) minimap_width: f32,
+    pub(crate) count_width: f32,
+    pub(crate) zone: Option<(DocumentId, f32)>,
+    selection_place: Option<SelectionPlace>,
     document: Option<DocumentId>,
     revision: Option<u64>,
     cache: Option<CachedQuery>,
     results: FindResults,
     scopes: Option<DecorationLayer>,
-    current_match: Option<(u64, Range<usize>)>,
+    current_match: Option<CurrentMatch>,
 }
 
 impl EditorFind {
@@ -260,10 +331,7 @@ impl EditorFind {
         if !self.visible
             && matches!(
                 command,
-                FindCommand::ToggleCase
-                    | FindCommand::ToggleWholeWord
-                    | FindCommand::ToggleRegex
-                    | FindCommand::TogglePreserveCase
+                FindCommand::ToggleCase | FindCommand::ToggleWholeWord | FindCommand::ToggleRegex
             )
         {
             self.options_until = Some(crate::Instant::now() + OPTIONS_REVEAL_DELAY);
@@ -512,7 +580,7 @@ impl EditorFind {
             return Ok(false);
         };
         select_match(store, view, found.range.clone())?;
-        self.current_match = Some((document.revision, found.range.clone()));
+        self.current_match = Some(CurrentMatch::new(&document, found.range.clone()));
         Ok(true)
     }
 
@@ -531,7 +599,7 @@ impl EditorFind {
     }
 
     pub(crate) fn preview_match(
-        &self,
+        &mut self,
         store: &mut EditorStore,
         view: ViewId,
         number: usize,
@@ -543,6 +611,7 @@ impl EditorFind {
             return Ok(false);
         };
         select_match(store, view, found.range.clone())?;
+        self.current_match = Some(CurrentMatch::new(&document, found.range.clone()));
         Ok(true)
     }
 
@@ -610,16 +679,55 @@ impl EditorFind {
         Ok(changed)
     }
 
+    /// Keeps where the editor painted its selection, for the next time the widget opens over it.
+    pub fn observe_selection(
+        &mut self,
+        store: &EditorStore,
+        view: ViewId,
+        geometry: &EditorGeometry,
+    ) -> Result<(), EditorError> {
+        let current = store.views().get(view).ok_or(EditorError::NotFound)?;
+        let document = store.documents().snapshot(current.document)?;
+        let primary = current.selection.selections[current.selection.primary];
+        let (start, end) = (
+            primary.anchor.min(primary.head),
+            primary.anchor.max(primary.head),
+        );
+        let start_rect = geometry.caret_rect(start);
+        let is_above = geometry
+            .scroll_anchor()
+            .is_some_and(|(first, _)| start < first);
+        self.selection_place = Some(SelectionPlace {
+            top: match &start_rect {
+                Some(rect) => rect.top() - geometry.rect.top(),
+                None if is_above => f32::NEG_INFINITY,
+                None => f32::INFINITY,
+            },
+            right: [start_rect, geometry.caret_rect(end)]
+                .into_iter()
+                .flatten()
+                .map(|rect| rect.left())
+                .fold(f32::NEG_INFINITY, f32::max),
+            is_multiline: document.rope.byte_to_line(start) != document.rope.byte_to_line(end),
+        });
+        Ok(())
+    }
+
+    pub(crate) fn is_selection_behind(&self, left: f32, height: f32) -> bool {
+        self.selection_place
+            .as_ref()
+            .is_some_and(|place| place.top < height && (place.is_multiline || place.right > left))
+    }
+
     pub fn decorations(
         &self,
         selection: &SelectionSet,
-        highlight: Color32,
-        current: Color32,
-        scope: Color32,
+        appearance: &FindAppearance,
     ) -> Vec<DecorationLayer> {
-        let highlight = highlight.to_srgba_unmultiplied();
-        let current = current.to_srgba_unmultiplied();
-        let scope = scope.to_srgba_unmultiplied();
+        let highlight = appearance.highlight.to_srgba_unmultiplied();
+        let current = appearance.current_match.to_srgba_unmultiplied();
+        let range = appearance.range.to_srgba_unmultiplied();
+        let scope = appearance.scope.to_srgba_unmultiplied();
         if !self.visible {
             return Vec::new();
         }
@@ -636,26 +744,29 @@ impl EditorFind {
             }),
             stickiness: Stickiness::NeverGrowsWhenTypingAtEdges,
         };
+        let found = self
+            .current_match
+            .as_ref()
+            .filter(|found| found.revision == revision && found.range == selected);
         let matches = self
             .results
             .matches
             .iter()
-            .map(|found| inline(found.range.clone(), highlight))
+            .filter(|other| found.is_none_or(|found| found.range != other.range))
+            .map(|other| inline(other.range.clone(), highlight))
             .collect();
-        let current = if self
-            .results
-            .matches
-            .iter()
-            .any(|found| found.range == selected)
-            || self
-                .current_match
-                .as_ref()
-                .is_some_and(|(at, range)| *at == revision && *range == selected)
-        {
-            vec![inline(selected, current)]
-        } else {
-            Vec::new()
-        };
+        let ranges = found
+            .map(|found| Decoration {
+                bytes: found.lines.clone(),
+                kind: DecorationKind::LineBackground(range),
+                stickiness: Stickiness::NeverGrowsWhenTypingAtEdges,
+            })
+            .into_iter()
+            .collect();
+        let current = found
+            .map(|found| inline(found.range.clone(), current))
+            .into_iter()
+            .collect();
         let scopes = self
             .scopes
             .as_ref()
@@ -675,6 +786,7 @@ impl EditorFind {
             DecorationLayer::new(revision, SCOPE_LAYER, scopes),
             DecorationLayer::new(revision, MATCH_LAYER, matches),
             DecorationLayer::new(revision, CURRENT_MATCH_LAYER, current),
+            DecorationLayer::new(revision, RANGE_LAYER, ranges),
         ]
     }
 

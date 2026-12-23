@@ -23,7 +23,10 @@ use taide_native_ui::editor_surface::NativeEditor;
 use taide_runtime::AppServices;
 use uuid::Uuid;
 
-use super::{Context, PreparationContext, Request, SnippetClock, State, colors, emmet, supply};
+use super::{
+    Context, PreparationContext, Request, SnippetClock, State, TriggerCharacter, colors, emmet,
+    supply,
+};
 
 const SNIPPET_NESTING_LIMIT: usize = 128;
 const SNIPPET_MARKER_LIMIT: usize = 65_536;
@@ -303,6 +306,7 @@ impl Provider<'_, '_> {
                 word: bytes,
                 viewport: origin.viewport,
                 automatic: false,
+                trigger: None,
             },
             HashSet::new(),
         )?;
@@ -337,6 +341,24 @@ impl Provider<'_, '_> {
             .state
             .borrow_mut()
             .resolve_typescript(store, view, token, candidate, client)
+    }
+
+    /// Whether the caret ends a word quick suggestions complete, where a trigger character starts
+    /// nothing of its own (monaco `LineContext.shouldAutoTrigger`).
+    fn is_typing_word(&self, store: &EditorStore, view: ViewId) -> bool {
+        let Some(source) = store.views().get(view) else {
+            return false;
+        };
+        let Ok(document) = store.documents().snapshot(source.document) else {
+            return false;
+        };
+        let byte = source.selection.selections[source.selection.primary].head;
+        let Ok(word) = supply::word_at(&document, byte) else {
+            return false;
+        };
+        !word.is_empty()
+            && !supply::is_number(&document.rope.byte_slice(word.clone()).to_string())
+            && (word.end == byte || document.rope.byte_slice(word.start..byte).len_utf16_cu() == 1)
     }
 
     fn supply(&mut self, store: &EditorStore, view: ViewId) {
@@ -586,6 +608,24 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
         let providers = self.lsp.map_or_else(HashSet::new, |lsp| {
             lsp.completion_providers(&project, &document)
         });
+        let trigger_character = match &trigger {
+            Trigger::Character(character) => Some(TriggerCharacter {
+                character: character.clone(),
+                providers: self.lsp.map_or_else(HashSet::new, |lsp| {
+                    lsp.completion_options(&project, &document)
+                        .into_iter()
+                        .filter(|(_, options)| {
+                            options
+                                .iter()
+                                .flat_map(|options| options.trigger_characters.iter().flatten())
+                                .any(|declared| declared == character)
+                        })
+                        .map(|(provider, _)| provider)
+                        .collect()
+                }),
+            }),
+            Trigger::Manual | Trigger::Automatic => None,
+        };
         let retrigger = self
             .consumer
             .state
@@ -601,6 +641,7 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
                 word: supply::word_at(&document, byte)?,
                 viewport: self.viewport,
                 automatic: trigger != Trigger::Manual || retrigger,
+                trigger: trigger_character,
             },
             providers,
         )?;
@@ -625,8 +666,12 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
         let request = state.request(store, view)?;
         let byte = store.views().get(view)?.selection.selections[request.selection.primary].head;
         let automatic = request.automatic;
-        let pending = model.is_none() && state.pending(store, view);
+        let is_waiting = state.pending(store, view);
         let (token, leading, delta) = state.display(store, view)?;
+        let pending = is_waiting
+            && model
+                .as_ref()
+                .is_none_or(|model| model.borrow_mut().filter(leading, delta).is_empty());
         Some(Widget {
             token: token.to_string(),
             byte,
@@ -831,6 +876,9 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
         else {
             return Vec::new();
         };
+        if self.is_typing_word(store, view) {
+            return Vec::new();
+        }
         let mut triggers = self
             .project
             .as_ref()
@@ -841,13 +889,7 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
             .flatten()
             .flat_map(|options| options.trigger_characters.unwrap_or_default())
             .collect::<Vec<_>>();
-        triggers.extend(
-            super::json::triggers(&document)
-                .iter()
-                .chain(super::css::triggers(&document))
-                .chain(super::html::triggers(&document))
-                .map(|trigger| (*trigger).to_owned()),
-        );
+        triggers.extend(supply::builtin_triggers(&document).map(str::to_owned));
         #[cfg(target_os = "macos")]
         if self.lsp.and_then(|lsp| lsp.typescript(&document)).is_some() {
             triggers.extend(
@@ -875,7 +917,7 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
     }
 
     fn should_auto_trigger(&self, store: &EditorStore, view: ViewId) -> bool {
-        if !self.available(store, view) {
+        if !self.available(store, view) || !self.is_typing_word(store, view) {
             return false;
         }
         let Some(source) = store.views().get(view) else {
@@ -893,16 +935,6 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
             return false;
         };
         let byte = source.selection.selections[source.selection.primary].head;
-        let Ok(word) = supply::word_at(&document, byte) else {
-            return false;
-        };
-        if word.is_empty() || supply::is_number(&document.rope.byte_slice(word.clone()).to_string())
-        {
-            return false;
-        }
-        if word.end != byte && document.rope.byte_slice(word.start..byte).len_utf16_cu() != 1 {
-            return false;
-        }
         self.syntax.follow_edits(store);
         let line = document.rope.byte_to_line(byte);
         let range = line_content_range(&document, line);

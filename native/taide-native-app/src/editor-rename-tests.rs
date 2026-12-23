@@ -223,7 +223,6 @@ fn 새_준비와_끝난_준비의_중복_응답은_현재_요청을_교체하지
         provider: fixture.provider,
         edit: Default::default(),
         documents: Vec::new(),
-        roots: vec!["/synthetic".into()],
     };
     let providers = fixture.providers();
     assert!(

@@ -165,7 +165,6 @@ async fn 실제_child는_준비_범위_기본값_새_이름과_프로토콜_버�
             let DocumentKey::File(path) = &before.key else {
                 unreachable!()
             };
-            assert!(edits.roots.iter().any(|root| path.starts_with(root)));
             assert!(
                 edits
                     .documents

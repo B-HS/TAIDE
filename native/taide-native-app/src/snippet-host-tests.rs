@@ -298,6 +298,7 @@ fn snippet_전역_catalog는_settings없이_실제_host를_조회하고_변경_�
                     word: 0..0,
                     viewport: egui::ViewportId::ROOT,
                     automatic: false,
+                    trigger: None,
                 },
                 Default::default(),
             )

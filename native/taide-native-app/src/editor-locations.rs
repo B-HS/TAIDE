@@ -1704,6 +1704,7 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
         };
         let mut find_focus = None;
         let mut find_clicks = None;
+        let mut find_room = taide_native_ui::editor_surface::SurfaceExtras::default();
         if let Some(history) = self.find_history.as_deref_mut()
             && let Some(appearance) = self.find_appearance
         {
@@ -1801,6 +1802,12 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                 }
             }
             let find = &mut session.find;
+            let look = taide_native_ui::editor_find_widget::FindLook {
+                appearance,
+                editor: self.editor,
+                options: &presentation.options,
+                keymap_overrides: self.overrides,
+            };
             let painted = JoinedBoundary::join(boundary, &mut ui, |ui| {
                 let painted = taide_native_ui::editor_find_widget::paint(
                     ui,
@@ -1808,17 +1815,9 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                     store,
                     preview,
                     &compiler,
-                    appearance,
+                    look,
                     request_editor_focus,
                 );
-                if let Ok(output) = &painted
-                    && output.reserved_height > 0.0
-                {
-                    ui.allocate_space(eframe::egui::vec2(
-                        ui.available_width(),
-                        output.reserved_height,
-                    ));
-                }
                 #[cfg(any(test, feature = "inspection"))]
                 taide_native_ui::error_boundary::paint_point_at(ui.ctx(), PREVIEW_FIND_PAINT_POINT);
                 painted
@@ -1837,6 +1836,12 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
             )
             .map_err(|_| EditorError::InvalidBoundary)?;
             find_clicks = Some(std::mem::take(&mut output.clicks));
+            find_room = taide_native_ui::editor_find_widget::make_room(
+                &mut session.find,
+                store,
+                preview,
+                &output,
+            )?;
             focus |= output.request_editor_focus;
             find_focus = ui
                 .memory(|memory| memory.focused())
@@ -1877,12 +1882,9 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
         let find_decorations = self
             .find_appearance
             .map(|appearance| {
-                session.find.decorations(
-                    &store.views().get(preview).unwrap().selection,
-                    appearance.highlight,
-                    appearance.current_match,
-                    appearance.scope,
-                )
+                session
+                    .find
+                    .decorations(&store.views().get(preview).unwrap().selection, appearance)
             })
             .unwrap_or_default();
         let document_highlights = self
@@ -1929,6 +1931,8 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                         .completion
                         .as_ref()
                         .map(|completion| (&completion.services.tasks, completion.context.clone())),
+                    code_actions: self.code_actions.clone(),
+                    overrides: self.overrides,
                 });
         let find = &mut session.find;
         let completion_consumer = self.completion.clone();
@@ -2059,6 +2063,7 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                     }),
                 inlay_hints,
                 code_lenses,
+                extras: &find_room,
                 ..taide_native_ui::editor_surface::EditorAdditions::new(
                     |ui, store, preview, event, composing| {
                         let index = crate::keymap::event_index(ui.ctx(), event, &mut next);
@@ -2395,6 +2400,9 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                 clicks,
             )
             .map_err(|_| EditorError::InvalidBoundary)?;
+            session
+                .find
+                .observe_selection(store, preview, &output.geometry)?;
         }
         self.commands.append(&mut documentation_host_commands);
         if let Some(consumer) = &self.selection_ranges {
@@ -2413,6 +2421,7 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                 view,
                 preview,
                 output.rendered_lines.clone(),
+                &output.geometry,
             );
         }
         if let Some(consumer) = &self.code_lenses {

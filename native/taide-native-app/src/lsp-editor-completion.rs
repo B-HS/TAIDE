@@ -55,7 +55,7 @@ pub(super) async fn request(
                             },
                             position: request.position,
                         },
-                        context: None,
+                        context: Some(request.lsp_context()),
                         work_done_progress_params: Default::default(),
                         partial_result_params: Default::default(),
                     },

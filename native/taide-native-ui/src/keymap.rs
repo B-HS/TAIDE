@@ -14,6 +14,7 @@ const EDITOR_WIDGET_DEFAULTS: &str = include_str!("editor-widget-keymap-defaults
 pub mod catalog;
 const CHORD_TIMEOUT: Duration = Duration::from_secs(5);
 const NO_MATCH_DURATION: Duration = Duration::from_millis(1500);
+const SHOW_HOVER: &str = "monaco.editor.action.showHover";
 const EDITOR_GROUPS: [&str; 7] = [
     "focus-group-left",
     "focus-group-right",
@@ -398,9 +399,22 @@ struct Window {
 
 pub use super::status_chord::ChordStatus;
 
-fn note_chord(window: &mut Window, context: &egui::Context, decision: &Decision, now: Instant) {
+fn note_chord(
+    window: &mut Window,
+    context: &egui::Context,
+    index: usize,
+    decision: &Decision,
+    now: Instant,
+) {
     if matches!(decision, Decision::NoMatch) {
         window.no_match_until = Some(now + NO_MATCH_DURATION);
+    }
+    if match decision {
+        Decision::EnterChord | Decision::ObserveEditorPrefix => true,
+        Decision::Dispatch(action) | Decision::ResolveChord(action) => action == SHOW_HOVER,
+        _ => false,
+    } {
+        crate::editor_documentation::keep_hover(context, index);
     }
     if !matches!(decision, Decision::None | Decision::Ignore) {
         context.request_repaint();
@@ -484,7 +498,7 @@ impl Windows {
                     context.os().is_mac(),
                     Instant::now(),
                 );
-                note_chord(window, context, &decision, Instant::now());
+                note_chord(window, context, index, &decision, Instant::now());
                 if index != usize::MAX {
                     window.decisions.insert(index, decision.clone());
                 }
@@ -515,7 +529,7 @@ impl Windows {
                             Instant::now(),
                             defer_defaults,
                         );
-                        note_chord(window, context, &decision, Instant::now());
+                        note_chord(window, context, index, &decision, Instant::now());
                         (decision, false)
                     }
                 };

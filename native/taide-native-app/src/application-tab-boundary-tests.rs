@@ -13,6 +13,7 @@ use taide_native_ui::shell::{
 
 const DEADLINE: Duration = Duration::from_secs(10);
 const SETTLE_FRAMES: usize = 4;
+const FIND_SLIDE_FRAMES: usize = 20;
 const SCREEN: egui::Vec2 = egui::vec2(1400.0, 1800.0);
 const RIGHT_FILE: &str = "right.txt";
 const RIGHT_TEXT: &str = "right body\n";
@@ -2814,7 +2815,7 @@ fn open_find_replace(
     let find = application.editor_state.editor_find.get_mut(&view).unwrap();
     find.replace_visible = true;
     find.replacement = REPLACEMENT.into();
-    let output = step_until(
+    let mut output = step_until(
         application,
         context,
         "find replace",
@@ -2831,6 +2832,9 @@ fn open_find_replace(
                     .is_some_and(|focused| Some(focused) != body)
         },
     );
+    for _ in 0..FIND_SLIDE_FRAMES {
+        output = step(application, context, Vec::new());
+    }
     node_rect(
         &output,
         REPLACE_ALL_LABEL,
@@ -3102,6 +3106,36 @@ fn peek_focused_preview(
     context.memory_mut(|memory| memory.request_focus(body));
     step(application, context, Vec::new());
     preview
+}
+
+#[test]
+fn 실제_app의_peek_안_찾기_창도_원본처럼_미리보기_위에_겹쳐_본문의_자리를_줄이지_않는다() {
+    let (mut panes, view, _) = scss_editor_ready("peek-find");
+    let context = panes.context.clone();
+    let application = panes.fixture.application.as_mut().unwrap();
+    let usage = SCSS_SOURCE.rfind(SCSS_RENAMED).unwrap() + 1;
+    focus_scss_usage(application, &context, view, usage);
+    let preview = peek_focused_preview(application, &context, &panes.ids, view);
+    let before = body_rect(&context, preview).unwrap();
+    let command = egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND;
+    step(
+        application,
+        &context,
+        crate::application::inlay_hints_tests::key(egui::Key::F, command),
+    );
+    step_until(application, &context, "peek find", |application, _| {
+        application
+            .editor_state
+            .editor_locations
+            .preview_find_visible(view)
+    });
+    let mut output = step(application, &context, Vec::new());
+    for _ in 0..FIND_SLIDE_FRAMES {
+        output = step(application, &context, Vec::new());
+    }
+    assert_eq!(body_rect(&context, preview), Some(before));
+    let close = node_rect(&output, "Close", before).expect("peek 안의 찾기 창");
+    assert_eq!(close.min.y - before.top(), 10.0);
 }
 
 #[test]

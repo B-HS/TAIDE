@@ -1100,3 +1100,61 @@ fn 실제_app은_루트_fallback_동안_사용량_상세와_키바인딩_편집�
     let output = step(application, &context, Vec::new());
     assert!(!has_text(&output, &keymap));
 }
+
+#[test]
+fn 실제_app의_분할된_칸에서_찾기를_열면_그_칸_편집기_위에만_겹치고_두_본문의_자리와_줄은_그대로다()
+{
+    const CLOSE_GLYPH: &str = "\u{ea76}";
+    const SLIDE_FRAMES: usize = 20;
+    let mut split = split("find");
+    let context = split.context.clone();
+    let application = split.fixture.application.as_mut().unwrap();
+    let [left_path, right_path] = &split.paths;
+    let [left_tab, right_tab] = &split.tabs;
+    step_until(application, &context, "editors", |application, _| {
+        [(left_path, left_tab), (right_path, right_tab)]
+            .iter()
+            .all(|(path, tab)| body_rect(&context, view(application, path, tab)).is_some())
+    });
+    let views = [
+        view(application, left_path, left_tab),
+        view(application, right_path, right_tab),
+    ];
+    let body = crate::editor_context_menu::body(&context, views[0]).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    step(application, &context, Vec::new());
+    let places = |application: &NativeApplication| {
+        views.map(|view| {
+            let geometry = application
+                .editor_state
+                .surface
+                .links
+                .geometry(view)
+                .unwrap();
+            (geometry.rect, geometry.caret_rect(0).unwrap().top())
+        })
+    };
+    let before = places(application);
+    let closes = |output: &egui::FullOutput| {
+        output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == CLOSE_GLYPH => Some(text.pos),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let command = egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND;
+    step(application, &context, key(egui::Key::F, command));
+    for _ in 0..SLIDE_FRAMES {
+        step(application, &context, Vec::new());
+    }
+    let output = step(application, &context, Vec::new());
+    assert_eq!(places(application), before);
+    let closes = closes(&output);
+    assert_eq!(closes.len(), 1);
+    assert!(before[0].0.contains(closes[0]), "{closes:?} {before:?}");
+    let scroll = views.map(|view| application.store.views().get(view).unwrap().scroll.y);
+    assert_eq!(scroll, [33.0, 0.0]);
+}

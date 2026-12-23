@@ -90,7 +90,6 @@ pub(crate) struct Edits {
     pub(crate) provider: ProviderIdentity,
     pub(crate) edit: lsp_types::WorkspaceEdit,
     pub(crate) documents: Vec<crate::lsp::ProtocolDocument>,
-    pub(crate) roots: Vec<String>,
 }
 
 pub(crate) enum Response {

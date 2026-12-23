@@ -32,6 +32,8 @@ fn context(project: &ProjectId, view: ViewId) -> Context {
         source: view,
         viewport: eframe::egui::ViewportId::ROOT,
         lines: 0..1,
+        viewport_lines: 1,
+        scroll_top: 0.0,
     }
 }
 
@@ -249,12 +251,7 @@ async fn 실제_child의_보류_요청_취소와_서버_재시작은_이전_힌�
                     }
                 }
                 assert!(request.is_cancelled());
-                assert!(!state.accept(
-                    &store,
-                    &request,
-                    providers,
-                    Ok(crate::editor_inlay_hints::Response { groups: Vec::new() })
-                ));
+                assert!(!state.accept(&store, &request, providers, Err(Failure::Cancelled)));
             } else {
                 let result = response(&mut bridge, &signal, &request).await;
                 assert!(state.accept(&store, &request, providers.clone(), result));
@@ -312,12 +309,7 @@ async fn 실제_child의_보류_요청_취소와_서버_재시작은_이전_힌�
                 assert_eq!(result.groups.len(), 1);
                 assert_eq!(result.groups[0].1.len(), 3);
                 assert!(state.accept(&store, &fresh, changed.clone(), Ok(result)));
-                assert!(!state.accept(
-                    &store,
-                    &request,
-                    changed,
-                    Ok(crate::editor_inlay_hints::Response { groups: Vec::new() })
-                ));
+                assert!(!state.accept(&store, &request, changed, Err(Failure::Cancelled)));
                 assert_eq!(
                     store.documents().snapshot(document).unwrap().revision,
                     snapshot.revision

@@ -104,6 +104,126 @@ fn native_json의_원본_트리거_문자_입력은_빠른제안_지연없이_�
     );
 }
 
+const TRIGGER_SNIPPET: &str = "snippet";
+const QUICK_FRAMES: usize = 3;
+
+fn trigger_snippets(language: &str) -> Arc<[SnippetFile]> {
+    Arc::from([SnippetFile {
+        file_name: format!("{language}.json"),
+        snippets: BTreeMap::from([(
+            "Synthetic".into(),
+            SnippetEntry {
+                prefix: SnippetStringOrList::Single(TRIGGER_SNIPPET.into()),
+                body: SnippetStringOrList::Single("synthetic".into()),
+                description: None,
+                scope: None,
+            },
+        )]),
+    }])
+}
+
+fn settled_labels(fixture: &mut Fixture) -> Vec<String> {
+    for _ in 0..QUICK_FRAMES {
+        fixture.frame(Vec::new(), &[]);
+    }
+    let deadline = std::time::Instant::now() + CLIPBOARD_DEADLINE;
+    while fixture.state.pending(&fixture.store, fixture.view)
+        || fixture
+            .state
+            .entries
+            .get(&fixture.view)
+            .is_some_and(|entry| entry.word_result.is_some())
+    {
+        assert!(std::time::Instant::now() < deadline);
+        crate::idle_step::idle(&fixture.context);
+        fixture.frame(Vec::new(), &[]);
+    }
+    fixture.frame(Vec::new(), &[]);
+    fixture
+        .state
+        .candidates(&fixture.store, fixture.view)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|candidate| candidate.item.label.clone())
+        .collect()
+}
+
+#[test]
+fn trigger_글자로_시작한_제안은_그_글자를_선언한_공급자만_부르고_빈_목록이면_닫힌다() {
+    let text = "[1, 2, \"alpha\"]";
+    let mut fixture = Fixture::with_language(text, 3, trigger_snippets("json"), "json");
+    fixture.frame(Vec::new(), &[]);
+    fixture.frame(vec![Event::Text(" ".into())], &[]);
+    assert_eq!(settled_labels(&mut fixture), Vec::<String>::new());
+    assert!(!fixture.state.entries.contains_key(&fixture.view));
+    assert!(fixture.geometry.rows.is_empty());
+    assert!(fixture.frame(vec![key(Key::Enter, Modifiers::NONE)], &[]));
+    assert!(fixture.text(fixture.document).starts_with("[1, \n"));
+
+    let mut fixture = Fixture::with_language(text, 3, trigger_snippets("json"), "json");
+    fixture.frame(Vec::new(), &[Command::Trigger]);
+    assert_eq!(settled_labels(&mut fixture), [TRIGGER_SNIPPET]);
+
+    let mut fixture = Fixture::with_language(text, 3, Arc::from([]), "json");
+    fixture.frame(Vec::new(), &[Command::Trigger]);
+    assert_eq!(settled_labels(&mut fixture), ["alpha"]);
+}
+
+#[test]
+fn trigger_글자마다_선언한_내장_서비스와_emmet만_후보를_낸다() {
+    let labels = |language: &str, text: &str, typed: &str, is_emmet_enabled: bool| {
+        let byte = text.find('|').unwrap();
+        let text = text.replace('|', "");
+        let mut fixture = Fixture::with_language(&text, byte, trigger_snippets(language), language);
+        fixture.services.state.settings.write().emmet_enabled = is_emmet_enabled;
+        fixture.frame(Vec::new(), &[]);
+        fixture.frame(vec![Event::Text(typed.into())], &[]);
+        settled_labels(&mut fixture)
+    };
+    let html = labels("html", "<div></div>|", "<", true);
+    assert!(html.iter().any(|label| label == "span"), "{html:?}");
+    assert!(html.iter().all(|label| label != TRIGGER_SNIPPET));
+    assert_eq!(labels("html", "<div|", ">", false), Vec::<String>::new());
+    let json = labels(
+        "json",
+        "{\"$schema\": \"http://json-schema.org/draft-07/schema#\", |}",
+        "\"",
+        true,
+    );
+    assert!(json.iter().any(|label| label == "title"), "{json:?}");
+    assert!(json.iter().all(|label| label != TRIGGER_SNIPPET));
+    let emmet = labels("html", "ul>li*|", "3", true);
+    assert_eq!(emmet, ["ul>li*3"]);
+}
+
+#[test]
+fn 불완전한_내장_목록은_이어_친_글자로_그_서비스만_다시_부른다() {
+    let mut fixture = Fixture::with_language("a { width }", 9, trigger_snippets("css"), "css");
+    fixture.services.state.settings.write().emmet_enabled = false;
+    fixture.frame(Vec::new(), &[]);
+    fixture.frame(vec![Event::Text(":".into())], &[]);
+    let first = settled_labels(&mut fixture);
+    assert!(first.iter().any(|label| label == "auto"), "{first:?}");
+    assert!(first.iter().all(|label| label != "7px"), "{first:?}");
+    fixture.frame(vec![Event::Text("7".into())], &[]);
+    let second = settled_labels(&mut fixture);
+    assert!(second.iter().any(|label| label == "7px"), "{second:?}");
+    fixture.frame(Vec::new(), &[]);
+    assert!(!fixture.geometry.rows.is_empty());
+}
+
+#[test]
+fn 단어를_잇는_trigger_글자는_원본처럼_모든_공급자를_부르는_빠른_제안을_따른다() {
+    let mut fixture = Fixture::with_language("a { display }", 11, trigger_snippets("css"), "css");
+    fixture.frame(Vec::new(), &[]);
+    fixture.frame(vec![Event::Text(":".into())], &[]);
+    let css = settled_labels(&mut fixture);
+    assert!(css.iter().any(|label| label == "block"), "{css:?}");
+    assert!(css.iter().any(|label| label == TRIGGER_SNIPPET), "{css:?}");
+    let entry = &fixture.state.entries[&fixture.view];
+    assert_eq!(entry.request.trigger, None);
+}
+
 #[test]
 fn native_emmet의_설정과_standard_token은_후보를_즉시회수하고_오래된위젯을_거절한다() {
     let mut fixture = Fixture::with_language("div", 3, Arc::from([]), "html");
@@ -360,6 +480,7 @@ fn native_emmet는_실제_lsp_사용자snippet과_합치고_ime시작에서_무�
                 word: 0..3,
                 viewport: egui::ViewportId::ROOT,
                 automatic: false,
+                trigger: None,
             },
             providers.clone(),
         )

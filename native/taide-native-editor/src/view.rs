@@ -223,6 +223,8 @@ pub struct SelectionReveal {
     pub bytes: Range<usize>,
     pub center_if_outside: bool,
     pub near_top_if_outside: bool,
+    /// Centers the bytes even when they are already visible.
+    pub is_centered: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -53,7 +53,7 @@ fn acquire_mutation(
     application.runtime.block_on(acquiring).unwrap()
 }
 
-fn place_caret(application: &mut NativeApplication, view: ViewId, byte: usize) {
+pub(super) fn place_caret(application: &mut NativeApplication, view: ViewId, byte: usize) {
     let current = application.store.views().get(view).unwrap().clone();
     application
         .store
@@ -72,7 +72,11 @@ fn place_caret(application: &mut NativeApplication, view: ViewId, byte: usize) {
         .unwrap();
 }
 
-fn focus_body(application: &mut NativeApplication, context: &egui::Context, view: ViewId) {
+pub(super) fn focus_body(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    view: ViewId,
+) {
     paint(application, context, Vec::new());
     let id = crate::editor_context_menu::body(context, view).unwrap();
     context.memory_mut(|memory| memory.request_focus(id));

@@ -198,6 +198,8 @@ pub mod keybinding_editor;
 #[path = "keybinding-search.rs"]
 pub mod keybinding_search;
 pub mod keymap;
+#[path = "line-preview.rs"]
+mod line_preview;
 pub mod lsp;
 #[cfg(test)]
 #[path = "../tests/support/lsp-mock.rs"]

@@ -73,6 +73,22 @@ fn 줄_위_zone은_범위와_높이를_검증하고_빈_문서와_교체에서�
 }
 
 #[test]
+fn 줄_위_zone을_더하면_먼저_놓은_zone이_같은_줄에서_위에_남고_순번이_이어진다() {
+    const LEADING: f32 = 33.0;
+    const LENS: f32 = 16.0;
+    let layout = VerticalLayout::new(LINE_HEIGHT, 4).with_before_zones([(0, LEADING)]);
+    assert_eq!(layout.before_zone_count(), 1);
+    let layout = layout.with_more_before_zones([(0, LENS), (usize::MAX, LENS), (2, LENS)]);
+    assert_eq!(layout.before_zone_count(), 4);
+    assert_eq!(layout.before_zone(0), Some(0.0..33.0));
+    assert_eq!(layout.before_zone(1), Some(33.0..49.0));
+    assert_eq!(layout.before_zone(2), None);
+    assert_eq!(layout.before_zone(3), Some(89.0..105.0));
+    assert_eq!(layout.row_top(0), 49.0);
+    assert_eq!(layout.row_top(3), 125.0);
+}
+
+#[test]
 fn 여러_미리보기_zone은_기존_메시지와_공존하며_원래_줄좌표와_포인터_행을_보존한다() {
     let layout = VerticalLayout::new(LINE_HEIGHT, 4)
         .with_zone(1, MESSAGE_HEIGHT)

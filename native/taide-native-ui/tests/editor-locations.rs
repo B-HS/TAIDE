@@ -25,6 +25,7 @@ const FONT_SIZE: f32 = 14.0;
 const BYTES: usize = 4096;
 const SOURCE: &str = "/synthetic/source.rs";
 const TARGET: &str = "/synthetic/target.rs";
+const TARGET_TEXT: &str = "def\n  \u{1f600}target\nend";
 const STICKY_BODY_LINES: usize = 30;
 const STICKY_SCROLL_TOP: f32 = 100.0;
 const STICKY_COLUMN: usize = 2;
@@ -33,6 +34,10 @@ const UNDERLINE_TOLERANCE: f32 = 0.1;
 const FRAME_SECONDS: f64 = 1.0;
 const PEEK_BORDER: f32 = 1.0;
 const SASH_HOVER: Color32 = Color32::from_rgb(12, 34, 56);
+const TITLE_META: Color32 = Color32::from_rgb(200, 210, 220);
+const ROW_HOVER: Color32 = Color32::from_rgb(40, 50, 60);
+const FOCUS: Color32 = Color32::from_rgb(90, 80, 200);
+const BADGE: Color32 = Color32::from_rgb(150, 160, 170);
 
 struct Preview {
     editor: NativeEditor,
@@ -189,6 +194,9 @@ impl Provider for Preview {
     fn file_label(&self, _: &Target) -> String {
         "target.rs".into()
     }
+    fn file_description(&self, _: &Target) -> String {
+        "/synthetic".into()
+    }
     fn word_start(&self, _: &EditorStore, _: DocumentId, byte: usize) -> usize {
         byte
     }
@@ -208,6 +216,7 @@ struct Fixture {
     underlines: Vec<[egui::Pos2; 2]>,
     cursor: egui::CursorIcon,
     fills: Vec<(Rect, Color32)>,
+    shapes: Vec<egui::epaint::ClippedShape>,
 }
 
 impl Fixture {
@@ -255,6 +264,10 @@ impl Fixture {
     }
 
     fn with_content(read_only: bool, content: &str) -> Self {
+        Self::with_target(read_only, content, TARGET_TEXT)
+    }
+
+    fn with_target(read_only: bool, content: &str, target: &str) -> Self {
         let editor = NativeEditor {
             appearance: EditorAppearance {
                 font: FontId::monospace(FONT_SIZE),
@@ -308,7 +321,7 @@ impl Fixture {
             (document, view)
         };
         let (_, source) = open(&mut store, SOURCE, content, read_only);
-        let (document, view) = open(&mut store, TARGET, "def\n  \u{1f600}target\nend", false);
+        let (document, view) = open(&mut store, TARGET, target, false);
         let targets = [
             Range::new(Position::new(0, 0), Position::new(0, 3)),
             Range::new(Position::new(1, 4), Position::new(1, 10)),
@@ -348,9 +361,14 @@ impl Fixture {
             heading_background: Color32::DARK_GRAY,
             heading: Color32::WHITE,
             detail: Color32::GRAY,
+            foreground: TITLE_META,
             tree_background: Color32::DARK_GRAY,
             selection_background: Color32::BLUE,
             selection_foreground: Color32::WHITE,
+            hover_background: ROW_HOVER,
+            focus: FOCUS,
+            badge: BADGE,
+            badge_foreground: Color32::BLACK,
             highlight: Color32::YELLOW,
             highlight_border: Color32::RED,
             link: Color32::LIGHT_BLUE,
@@ -369,6 +387,7 @@ impl Fixture {
             underlines: Vec::new(),
             cursor: egui::CursorIcon::Default,
             fills: Vec::new(),
+            shapes: Vec::new(),
         }
     }
     fn frame(&mut self, events: Vec<Event>, focus: Option<Id>) -> (EditorGeometry, Vec<String>) {
@@ -446,6 +465,7 @@ impl Fixture {
                 _ => None,
             })
             .collect();
+        self.shapes = output.shapes.clone();
         self.cursor = output.platform_output.cursor_icon;
         output.textures_delta.clear();
         (geometry.unwrap(), text)
@@ -460,10 +480,7 @@ impl Fixture {
     }
     fn peek_body(&self) -> Rect {
         let frame = self.shown("location-height");
-        Rect::from_x_y_ranges(
-            frame.left() + PEEK_BORDER..=frame.right() - PEEK_BORDER,
-            self.shown("location-tree").y_range(),
-        )
+        Rect::from_x_y_ranges(frame.x_range(), self.shown("location-tree").y_range())
     }
     fn sash_fills(&self) -> Vec<Rect> {
         self.fills
@@ -1510,4 +1527,249 @@ fn 참조_peek의_분할선과_높이_조절은_원본_sash처럼_300ms_머문_�
         expect(&f, "released away from it", &[]);
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+const TITLE_LEFT: f32 = 20.0;
+const TITLE_SIZE: f32 = 13.0;
+const DESCRIPTION_SIZE: f32 = 11.7;
+const ROW_TEXT_LEFT: f32 = 30.0;
+const NESTED_TEXT_LEFT: f32 = 38.0;
+const TWISTIE_CENTER: f32 = 19.0;
+const ROW_HEIGHT: f32 = 23.0;
+const BADGE_RIGHT: f32 = 12.0;
+const BADGE_SIZE: f32 = 18.0;
+const BADGE_RADIUS: u8 = 11;
+const TWISTIE_OPEN: &str = "\u{eab4}";
+const TWISTIE_CLOSED: &str = "\u{eab6}";
+
+impl Fixture {
+    fn texts(&self) -> Vec<egui::epaint::TextShape> {
+        fn collect(shape: &egui::epaint::Shape, texts: &mut Vec<egui::epaint::TextShape>) {
+            match shape {
+                egui::epaint::Shape::Text(text) => texts.push(text.clone()),
+                egui::epaint::Shape::Vec(shapes) => {
+                    shapes.iter().for_each(|shape| collect(shape, texts));
+                }
+                _ => {}
+            }
+        }
+        let mut texts = Vec::new();
+        for shape in &self.shapes {
+            collect(&shape.shape, &mut texts);
+        }
+        texts
+    }
+
+    fn painted(&self, matches: impl Fn(&str) -> bool) -> egui::epaint::TextShape {
+        self.texts()
+            .into_iter()
+            .find(|text| matches(&text.galley.job.text))
+            .unwrap_or_else(|| {
+                panic!(
+                    "text was not painted: {:?}",
+                    self.texts()
+                        .iter()
+                        .map(|text| text.galley.job.text.clone())
+                        .collect::<Vec<_>>()
+                )
+            })
+    }
+
+    fn lines(&self, color: Color32) -> Vec<[egui::Pos2; 2]> {
+        self.shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::LineSegment { points, stroke } if stroke.color == color => {
+                    Some(*points)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+fn text_rect(text: &egui::epaint::TextShape) -> Rect {
+    text.galley.rect.translate(text.pos.to_vec2())
+}
+
+fn near(actual: f32, expected: f32) {
+    assert!(
+        (actual - expected).abs() <= 0.5,
+        "actual={actual}, expected={expected}"
+    );
+}
+
+#[test]
+fn 참조_peek의_파란_선은_원본처럼_위와_아래와_제목_아래에만_있다() {
+    let mut f = Fixture::new(false);
+    f.frame(Vec::new(), None);
+    f.frame(Vec::new(), None);
+    let bottom = f.shown("location-height");
+    let tree = f.shown("location-tree");
+    let lines = f.lines(Color32::BLUE);
+    assert!(
+        lines.iter().all(|[start, end]| start.y == end.y),
+        "{lines:?}"
+    );
+    let mut heights = lines.iter().map(|[start, _]| start.y).collect::<Vec<_>>();
+    heights.sort_by(f32::total_cmp);
+    assert_eq!(heights.len(), 3, "{lines:?}");
+    near(heights[1], tree.top() - PEEK_BORDER / 2.0);
+    near(heights[2], bottom.bottom() - PEEK_BORDER / 2.0);
+    for [start, end] in lines {
+        near(start.x, bottom.left());
+        near(end.x, bottom.right());
+    }
+    assert!(!f.shapes.iter().any(|shape| matches!(
+        &shape.shape,
+        egui::Shape::Rect(rect) if rect.stroke.color == Color32::BLUE && rect.stroke.width > 0.0
+    )));
+}
+
+#[test]
+fn 참조_peek의_제목은_원본처럼_20px에서_시작하고_붙임표_뒤에_개수를_쓴다() {
+    let mut f = Fixture::new(false);
+    f.frame(Vec::new(), None);
+    f.frame(Vec::new(), None);
+    let title = f.painted(|text| text.starts_with("target.rs"));
+    near(
+        text_rect(&title).left(),
+        f.shown("location-height").left() + TITLE_LEFT,
+    );
+    assert_eq!(title.galley.job.text, "target.rs/synthetic-Definitions (2)");
+    let sections = &title.galley.job.sections;
+    let sizes = sections
+        .iter()
+        .map(|section| section.format.font_id.size)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        sizes,
+        [TITLE_SIZE, DESCRIPTION_SIZE, TITLE_SIZE, TITLE_SIZE]
+    );
+    near(sections[1].leading_space, DESCRIPTION_SIZE / 2.0);
+    near(sections[2].leading_space, TITLE_SIZE * 0.3);
+    near(sections[3].leading_space, TITLE_SIZE * 0.3);
+}
+
+#[test]
+fn 참조_행은_원본처럼_화면_글꼴_13px로_30px에서_시작하고_여러_줄을_한_줄로_줄인다() {
+    let mut f = Fixture::new(false);
+    let mut targets = f.provider.widget.as_ref().unwrap().model.targets().to_vec();
+    targets[1].range = Range::new(Position::new(0, 1), Position::new(2, 1));
+    targets[1].selection = targets[1].range;
+    f.provider.widget.as_mut().unwrap().model = Arc::new(Locations::new(targets));
+    f.frame(Vec::new(), None);
+    f.frame(Vec::new(), None);
+    let tree = f.shown("location-tree");
+    let first = f.painted(|text| text == "def");
+    near(text_rect(&first).left(), tree.left() + ROW_TEXT_LEFT);
+    let row = f.painted(|text| text == "def \u{1f600}target end");
+    assert!(text_rect(&row).height() < ROW_HEIGHT);
+    let font = &row.galley.job.sections[0].format.font_id;
+    assert_eq!(*font, FontId::proportional(TITLE_SIZE));
+    let highlighted = row
+        .galley
+        .job
+        .sections
+        .iter()
+        .filter(|section| section.format.background == Color32::YELLOW)
+        .map(|section| {
+            let bytes = egui::epaint::text::ByteRangeExt::as_usize(&section.byte_range);
+            &row.galley.job.text[bytes]
+        })
+        .collect::<String>();
+    assert_eq!(highlighted, "ef \u{1f600}target e");
+}
+
+#[test]
+fn 칸보다_긴_참조_행은_원본처럼_말줄임표로_끝난다() {
+    let text = format!("def\n  \u{1f600}target{}\nend", " long".repeat(40));
+    let mut f = Fixture::with_target(false, "first\nsecond\nthird", &text);
+    f.frame(Vec::new(), None);
+    f.frame(Vec::new(), None);
+    let tree = f.shown("location-tree");
+    let row = f.painted(|text| text.starts_with("\u{1f600}target long"));
+    assert!(row.galley.elided);
+    assert!(text_rect(&row).right() <= tree.right());
+    assert!(!f.painted(|text| text == "def").galley.elided);
+}
+
+#[test]
+fn 파일_묶음_행은_원본처럼_펼침_화살표와_흐린_폴더와_오른쪽_개수_배지를_그린다() {
+    let mut f = Fixture::new(false);
+    let targets = f.provider.widget.as_ref().unwrap().model.targets().to_vec();
+    let targets = ["file:///synthetic/a.rs", "file:///synthetic/b.rs"]
+        .into_iter()
+        .flat_map(|uri| {
+            targets.iter().cloned().map(move |mut target| {
+                target.uri = uri.parse().unwrap();
+                target
+            })
+        })
+        .collect();
+    f.provider.widget.as_mut().unwrap().model = Arc::new(Locations::new(targets));
+    f.frame(Vec::new(), None);
+    f.frame(Vec::new(), None);
+    let tree = f.shown("location-tree");
+    let row = Rect::from_min_size(tree.min, vec2(tree.width(), ROW_HEIGHT));
+    let in_row = |text: &str| {
+        f.texts()
+            .into_iter()
+            .find(|shape| shape.galley.job.text == text && row.contains(text_rect(shape).center()))
+            .unwrap_or_else(|| panic!("{text} is not in the first row"))
+    };
+    near(
+        text_rect(&in_row(TWISTIE_OPEN)).center().x,
+        row.left() + TWISTIE_CENTER,
+    );
+    let label = in_row("target.rs/synthetic");
+    near(text_rect(&label).left(), row.left() + ROW_TEXT_LEFT);
+    let sections = &label.galley.job.sections;
+    assert_eq!(sections[0].format.color, Color32::WHITE);
+    assert_eq!(sections[1].format.font_id.size, DESCRIPTION_SIZE);
+    near(sections[1].leading_space, DESCRIPTION_SIZE / 2.0);
+    let count = in_row("2");
+    let badge = f
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Rect(rect)
+                if rect.corner_radius == egui::CornerRadius::same(BADGE_RADIUS) =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .expect("the count badge");
+    near(badge.right(), row.right() - BADGE_RIGHT);
+    near(badge.width(), BADGE_SIZE);
+    near(badge.height(), BADGE_SIZE);
+    near(text_rect(&count).center().x, badge.center().x);
+    let nested = f.painted(|text| text == "def");
+    near(text_rect(&nested).left(), row.left() + NESTED_TEXT_LEFT);
+    f.frame(vec![key(Key::ArrowLeft, Modifiers::NONE)], None);
+    f.frame(vec![key(Key::ArrowLeft, Modifiers::NONE)], None);
+    f.frame(Vec::new(), None);
+    assert!(
+        f.texts()
+            .iter()
+            .any(|text| text.galley.job.text == TWISTIE_CLOSED)
+    );
+}
+
+#[test]
+fn 참조_peek_제목의_작은_폴더_글자는_원본처럼_이름과_같은_baseline에_놓인다() {
+    let mut f = Fixture::new(false);
+    f.frame(Vec::new(), None);
+    f.frame(Vec::new(), None);
+    let title = f.painted(|text| text.starts_with("target.rs"));
+    let baselines = title.galley.rows[0]
+        .glyphs
+        .iter()
+        .map(|glyph| glyph.pos.y)
+        .collect::<Vec<_>>();
+    assert!(
+        baselines.iter().all(|baseline| *baseline == baselines[0]),
+        "{baselines:?}"
+    );
 }

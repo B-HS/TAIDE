@@ -1,17 +1,14 @@
-use std::collections::HashSet;
-
-use egui::{Color32, FontId, Id, Rect, Sense, Stroke, Ui, pos2};
+use egui::text::{LayoutJob, TextFormat};
+use egui::{Color32, FontId, Rect, Ui, pos2};
 use taide_native_editor::diagnostics::{Marker, Message, Severity};
 
 use crate::editor_geometry::Row;
 
 const HINT_DOTS: usize = 3;
 const HINT_DOT_SIZE: f32 = 1.0;
-const HINT_DOT_SPACING: f32 = 2.0;
-const HINT_BOTTOM_OFFSET: f32 = 1.5;
-const HOVER_MAX_WIDTH: f32 = 500.0;
-const HOVER_PADDING: f32 = 8.0;
-const BORDER_WIDTH: f32 = 1.0;
+const HINT_DOT_SPACING: f32 = 4.0;
+const HINT_BOTTOM_OFFSET: f32 = 2.0;
+const DETAIL_LEFT: f32 = 6.0;
 const DETAIL_OPACITY: f32 = 0.6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +50,6 @@ pub(crate) fn row_rect(row: &Row, marker: &Marker, height: f32, empty_width: f32
 }
 
 pub(crate) struct DiagnosticFrame<'a> {
-    pub(crate) id: Id,
     pub(crate) rows: &'a [Row],
     pub(crate) markers: &'a [Marker],
     pub(crate) rect: Rect,
@@ -81,6 +77,9 @@ pub(crate) fn paint(ui: &Ui, frame: DiagnosticFrame<'_>) {
             }
             let color = frame.colors.severity(marker.message.severity);
             if marker.message.severity == Severity::Hint {
+                if marker.bytes.start < row.segment.bytes.start {
+                    continue;
+                }
                 for index in 0..HINT_DOTS {
                     let x = rect.left() + HINT_DOT_SIZE + index as f32 * HINT_DOT_SPACING;
                     if x <= rect.right() {
@@ -96,53 +95,6 @@ pub(crate) fn paint(ui: &Ui, frame: DiagnosticFrame<'_>) {
             }
         }
     }
-    if !ui.is_enabled() {
-        return;
-    }
-    let pointer = ui.input(|input| input.pointer.hover_pos());
-    let mut anchors = HashSet::new();
-    for marker in frame.markers {
-        for (index, row) in frame.rows.iter().enumerate() {
-            let Some(anchor) = row_rect(row, marker, frame.height, width)
-                .filter(|rect| rect.intersects(frame.rect))
-            else {
-                continue;
-            };
-            let anchor = anchor.intersect(frame.rect);
-            let id = frame.id.with((
-                "diagnostic-hover",
-                marker.bytes.start,
-                marker.bytes.end,
-                index,
-            ));
-            if !anchors.insert(id) {
-                continue;
-            }
-            let response = ui.interact(anchor, id, Sense::hover());
-            egui::Tooltip::for_enabled(&response)
-                .width(HOVER_MAX_WIDTH)
-                .show(|ui| {
-                    let hover = egui::Frame::NONE
-                        .fill(frame.colors.background)
-                        .stroke(Stroke::new(BORDER_WIDTH, frame.colors.border))
-                        .inner_margin(HOVER_PADDING)
-                        .show(ui, |ui| {
-                            ui.style_mut().interaction.selectable_labels = true;
-                            ui.set_max_width(HOVER_MAX_WIDTH);
-                            let point = pointer
-                                .filter(|point| anchor.contains(*point))
-                                .unwrap_or_else(|| anchor.center());
-                            for marker in frame.markers.iter().filter(|marker| {
-                                row_rect(row, marker, frame.height, width)
-                                    .is_some_and(|rect| rect.contains(point))
-                            }) {
-                                show_message(ui, &marker.message, frame.font, frame.colors);
-                            }
-                        });
-                    crate::editor_markup::keep_default_cursor(ui, hover.response.rect);
-                });
-        }
-    }
 }
 
 pub(crate) fn message_details(message: &Message) -> String {
@@ -154,23 +106,32 @@ pub(crate) fn message_details(message: &Message) -> String {
     }
 }
 
-pub(crate) fn show_message(
-    ui: &mut Ui,
+/// The message of a problem as monaco `markerHoverParticipant.js` writes it: its source and code follow
+/// on the same line, 6px away and faded.
+pub(crate) fn message_job(
     message: &Message,
     font: &FontId,
-    colors: DiagnosticColors,
-) {
+    line_height: f32,
+    foreground: Color32,
+) -> LayoutJob {
+    let format = TextFormat {
+        font_id: font.clone(),
+        color: foreground,
+        line_height: Some(line_height),
+        ..Default::default()
+    };
+    let mut job = LayoutJob::default();
+    job.append(&message.text, 0.0, format.clone());
     let details = message_details(message);
-    ui.label(
-        egui::RichText::new(&message.text)
-            .font(font.clone())
-            .color(colors.foreground),
-    );
     if !details.is_empty() {
-        ui.label(
-            egui::RichText::new(details)
-                .font(font.clone())
-                .color(colors.foreground.gamma_multiply(DETAIL_OPACITY)),
+        job.append(
+            &details,
+            DETAIL_LEFT,
+            TextFormat {
+                color: foreground.gamma_multiply(DETAIL_OPACITY),
+                ..format
+            },
         );
     }
+    job
 }

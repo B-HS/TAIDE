@@ -289,8 +289,19 @@ impl Appearances {
                 active_border: color(theme, "app.focusBorder")?,
                 hover: color(theme, "list.hoverBackground")?,
                 error: color(theme, "statusIndicator.error")?,
+                disabled: crate::editor_code_actions_controller::colors(theme)?.disabled,
                 highlight: color(theme, "editor.findMatchHighlight")?,
                 current_match: color(theme, "editor.findMatch")?,
+                range: match theme.theme_type {
+                    ThemeType::Dark => taide_native_ui::presentation::parse_color(
+                        "#ffffff0b",
+                        "editor.rangeHighlightBackground",
+                    )?,
+                    ThemeType::Light => taide_native_ui::presentation::parse_color(
+                        "#fdff0033",
+                        "editor.rangeHighlightBackground",
+                    )?,
+                },
                 shadow: color(theme, "app.shadow")?,
                 quick_input_background: color(theme, "modal.background")?,
                 quick_input_foreground: color(theme, "app.foreground")?,

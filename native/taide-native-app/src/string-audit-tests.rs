@@ -12,7 +12,7 @@ const WIDGET_TEXT_CALLS: &[&str] = &[
     "Label::new(",
     "Button::new(",
 ];
-const ORIGINAL_FIXED_TEXTS: &[&str] = &["TAIDE", "Loading...", "Read More"];
+const ORIGINAL_FIXED_TEXTS: &[&str] = &["TAIDE", "Loading...", "Read More", "Copy"];
 const TEST_FILE_SUFFIXES: &[&str] = &["-tests.rs", "_tests.rs"];
 const TEST_MODULE_ATTRIBUTES: &[&str] = &["#[cfg(test)]", "#[cfg(all(test"];
 const MODULE_END: &str = "}";

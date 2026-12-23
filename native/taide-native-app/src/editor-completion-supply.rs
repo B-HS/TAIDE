@@ -77,6 +77,19 @@ fn snippets(request: &Request, files: &[SnippetFile]) -> Vec<Candidate> {
         .collect()
 }
 
+/// The trigger characters of the built-in language service the document uses.
+pub(super) fn builtin_triggers(document: &DocumentSnapshot) -> impl Iterator<Item = &'static str> {
+    super::json::triggers(document)
+        .iter()
+        .chain(super::css::triggers(document))
+        .chain(super::html::triggers(document))
+        .copied()
+}
+
+pub(super) fn asks_builtin(request: &Request) -> bool {
+    request.asks(&builtin_triggers(&request.snapshot).collect::<Vec<_>>())
+}
+
 fn word_documents(store: &EditorStore, request: &Request) -> Vec<DocumentSnapshot> {
     let mut documents = store
         .documents()
@@ -250,18 +263,29 @@ impl State {
         entry.supplied = true;
         entry.model = None;
         entry.documents.clear();
-        entry.snippets = snippets(request, files);
-        entry.groups.remove(&super::json::ORDINAL);
-        entry.json = super::json::spawn(request, tasks, repaint.clone())
-            .or_else(|| super::css::spawn(request, tasks, repaint.clone()))
-            .or_else(|| super::html::spawn(request, tasks, repaint.clone()));
+        if request.trigger.is_none() {
+            entry.snippets = snippets(request, files);
+        }
+        if asks_builtin(request) {
+            entry.groups.remove(&super::json::ORDINAL);
+            entry.json = super::json::spawn(request, tasks, repaint.clone())
+                .or_else(|| super::css::spawn(request, tasks, repaint.clone()))
+                .or_else(|| super::html::spawn(request, tasks, repaint.clone()));
+        }
         #[cfg(target_os = "macos")]
         if entry.json.is_none()
+            && request.asks(&crate::editor_typescript::COMPLETION_TRIGGERS)
             && let Some(client) = &self.typescript
         {
             entry.json = super::typescript::spawn(request, client);
+            if entry.json.is_some() {
+                entry.groups.remove(&super::json::ORDINAL);
+            }
         }
         entry.update_clipboard_requirement();
+        if request.trigger.is_some() {
+            return true;
+        }
         let documents = word_documents(store, request);
         let request = request.clone();
         let (sender, receiver) = oneshot::channel();

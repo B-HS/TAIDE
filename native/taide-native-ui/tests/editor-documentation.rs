@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
+use std::time::Duration;
 
 use egui::{
     Color32, Context, Event, FontFamily, FontId, Id, Key, Modifiers, RawInput, Rect, Ui, Vec2,
@@ -10,6 +11,7 @@ use egui::{
 };
 use serde_json::json;
 use taide_model::ids::{PaneId, TabId};
+use taide_native_editor::diagnostics::{Marker, MarkerSet, Message, Severity};
 use taide_native_editor::document::{DocumentId, EditorError};
 use taide_native_editor::documentation::{
     Block, Command, Inline, Kind, RichDocument, SignatureCommand, SignatureTriggers, Signatures,
@@ -17,7 +19,7 @@ use taide_native_editor::documentation::{
 };
 use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::view::{ViewId, ViewKey};
-use taide_native_ui::editor_documentation::{Colors, Content, Part, Provider, Widget};
+use taide_native_ui::editor_documentation::{Colors, Content, Part, Provider, QuickFixes, Widget};
 use taide_native_ui::editor_geometry::EditorGeometry;
 use taide_native_ui::editor_surface::{
     EditorAppearance, EditorOutput, EditorPresentation, EditorRequest, NativeEditor,
@@ -30,6 +32,8 @@ const BYTE_LIMIT: usize = 4096;
 const TEXT: &str = "first\nmethod(x,\nend";
 const SASH_HOVER: Color32 = Color32::from_rgb(12, 34, 56);
 const SASH_SIZE: f32 = 4.0;
+const STATUS_BACKGROUND: Color32 = Color32::from_rgb(20, 30, 40);
+const BUTTON_HOVER: Color32 = Color32::from_rgb(50, 60, 70);
 
 #[derive(Default)]
 struct Documentation {
@@ -42,6 +46,41 @@ struct Documentation {
     image: Option<egui::TextureHandle>,
     image_rect: Option<Rect>,
     image_ids: Vec<Id>,
+    is_unavailable: bool,
+    quick_fixes: Option<QuickFixes>,
+    fixes_opened: Vec<Rect>,
+}
+
+#[derive(Default)]
+struct ProblemWidget {
+    viewed: Vec<Marker>,
+}
+
+impl taide_native_ui::editor_problems::Provider for ProblemWidget {
+    fn current(
+        &mut self,
+        _: &EditorStore,
+        _: ViewId,
+    ) -> Option<taide_native_ui::editor_problems::Widget> {
+        None
+    }
+    fn execute(
+        &mut self,
+        _: &mut EditorStore,
+        _: ViewId,
+        _: taide_native_editor::problem_navigation::Command,
+    ) -> Result<bool, EditorError> {
+        Ok(false)
+    }
+    fn show_at(
+        &mut self,
+        _: &mut EditorStore,
+        _: ViewId,
+        marker: &Marker,
+    ) -> Result<bool, EditorError> {
+        self.viewed.push(marker.clone());
+        Ok(true)
+    }
 }
 
 fn rich(text: &str) -> Arc<RichDocument> {
@@ -54,8 +93,18 @@ fn rich(text: &str) -> Arc<RichDocument> {
 }
 
 impl Provider for Documentation {
+    fn shortcut(&self, action: &str) -> Option<String> {
+        (action == "editor.action.marker.next").then(|| "⌥F8".into())
+    }
+    fn quick_fixes(&mut self, _: &EditorStore, _: ViewId, _: &Marker) -> QuickFixes {
+        self.quick_fixes.unwrap_or(QuickFixes::Unavailable)
+    }
+    fn show_quick_fixes(&mut self, _: &EditorStore, view: ViewId, anchor: Rect) {
+        assert!(self.widgets.contains_key(&(view, Kind::Hover)));
+        self.fixes_opened.push(anchor);
+    }
     fn available(&self, _: &EditorStore, _: ViewId, _: Kind) -> bool {
-        true
+        !self.is_unavailable
     }
     fn version(&self, _: &EditorStore, _: ViewId) -> String {
         self.generation.to_string()
@@ -96,6 +145,9 @@ impl Provider for Documentation {
         byte: usize,
         keyboard: bool,
     ) -> Result<bool, EditorError> {
+        if self.is_unavailable {
+            return Ok(false);
+        }
         self.requests.push((view, kind, byte, keyboard));
         let content = if self.pending {
             None
@@ -450,8 +502,15 @@ struct Fixture {
     popups: taide_native_ui::editor_documentation::Geometry,
     painted: Vec<String>,
     painted_rects: Vec<(String, Rect)>,
+    shapes: Vec<egui::epaint::ClippedShape>,
     sash_fills: Vec<Rect>,
     cursor: egui::CursorIcon,
+    kept_keys: bool,
+    problems: Vec<Marker>,
+    problem_widget: ProblemWidget,
+    copied: Vec<String>,
+    repaint_delay: Duration,
+    accesskit: Option<egui::accesskit::TreeUpdate>,
 }
 
 impl Fixture {
@@ -514,8 +573,15 @@ impl Fixture {
             popups: Default::default(),
             painted: Vec::new(),
             painted_rects: Vec::new(),
+            shapes: Vec::new(),
             sash_fills: Vec::new(),
             cursor: egui::CursorIcon::Default,
+            kept_keys: false,
+            problems: Vec::new(),
+            problem_widget: ProblemWidget::default(),
+            copied: Vec::new(),
+            repaint_delay: Duration::MAX,
+            accesskit: None,
         }
     }
 
@@ -542,7 +608,33 @@ impl Fixture {
             shadow: Color32::BLACK,
         });
         presentation.options.sash_hover = Some(SASH_HOVER);
+        if !self.problems.is_empty() {
+            let document = self.store.documents().snapshot(self.document).unwrap();
+            let diagnostics = taide_native_ui::editor_diagnostics::DiagnosticColors {
+                error: Color32::RED,
+                warning: Color32::YELLOW,
+                information: Color32::GREEN,
+                hint: Color32::GRAY,
+                background: Color32::DARK_GRAY,
+                foreground: Color32::WHITE,
+                border: Color32::GRAY,
+            };
+            presentation.options.diagnostics = Some(Arc::new(
+                MarkerSet::new(&document, self.problems.clone()).unwrap(),
+            ));
+            presentation.options.diagnostic_colors = Some(diagnostics);
+            presentation.options.problem_colors = Some(taide_native_ui::editor_problems::Colors {
+                diagnostics,
+                background: STATUS_BACKGROUND,
+                heading: Color32::WHITE,
+                detail: Color32::GRAY,
+                hover: BUTTON_HOVER,
+                focus: Color32::BLUE,
+            });
+        }
         let initial = self.body.is_none();
+        let kept_keys = self.kept_keys;
+        let mut next = 0;
         let mut output = self.context.run_ui(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), SCREEN)),
@@ -559,7 +651,21 @@ impl Fixture {
                             self.view,
                             EditorRequest {
                                 request_focus: initial,
-                                keymap: |_: &Ui, _: &Event, _: bool| false,
+                                keymap: |ui: &Ui, event: &Event, _: bool| {
+                                    if !kept_keys || !matches!(event, Event::Key { .. }) {
+                                        return false;
+                                    }
+                                    let index = taide_native_ui::keymap::event_index(
+                                        ui.ctx(),
+                                        event,
+                                        &mut next,
+                                    );
+                                    taide_native_ui::editor_documentation::keep_hover(
+                                        ui.ctx(),
+                                        index,
+                                    );
+                                    true
+                                },
                                 route: |response: &egui::Response| {
                                     response.ctx.keyboard_input_route(response.id)
                                 },
@@ -569,7 +675,7 @@ impl Fixture {
                                 decorations: &[],
                                 fold_commands: &[],
                                 fold_controls: None,
-                                problems: None,
+                                problems: Some(&mut self.problem_widget),
                                 locations: None,
                                 syntax_folds: None,
                                 documentation: Some(&mut self.documentation),
@@ -614,7 +720,19 @@ impl Fixture {
                 _ => None,
             })
             .collect();
+        self.copied = output
+            .platform_output
+            .commands
+            .iter()
+            .filter_map(|command| match command {
+                egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        self.shapes = output.shapes.clone();
         self.cursor = output.platform_output.cursor_icon;
+        self.repaint_delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        self.accesskit = output.platform_output.accesskit_update.take();
         output.textures_delta.clear();
         let rendered = rendered.unwrap();
         assert_eq!(rendered.errors, expected);
@@ -758,14 +876,6 @@ fn 포인터_호버는_원본_지연과_sticky_숨김을_따르고_본문을_편
         fixture.documentation.closed
     );
     fixture.frame(1.1, vec![Event::PointerGone], &[]);
-    fixture.frame(1.35, Vec::new(), &[]);
-    assert!(
-        fixture
-            .documentation
-            .widgets
-            .contains_key(&(fixture.view, Kind::Hover))
-    );
-    fixture.frame(1.42, Vec::new(), &[]);
     assert!(
         !fixture
             .documentation
@@ -786,6 +896,8 @@ fn 명시_호버의_두번째_실행은_focus하고_escape_뒤_같은_frame_문�
     let popup_id = fixture.body.unwrap().with("documentation-hover");
     assert!(fixture.context.memory(|memory| memory.has_focus(popup_id)));
     assert_eq!(fixture.documentation.requests.len(), 1);
+    fixture.frame(0.35, Vec::new(), &[]);
+    assert!(fixture.context.memory(|memory| memory.has_focus(popup_id)));
     fixture.frame(
         0.4,
         vec![key(Key::Escape, Modifiers::NONE), Event::Text("Q".into())],
@@ -877,6 +989,285 @@ fn provider_교체와_본문_선택변경은_문서_호버를_닫는다() {
             .contains_key(&(fixture.view, Kind::Hover))
     );
     assert_eq!(fixture.text(), TEXT);
+}
+
+const HOVER_WORD: usize = "first\nme".len();
+const HOVER_REQUEST_DELAY: f64 = 0.16;
+const HOVER_VISIBLE_DELAY: f64 = 0.31;
+const HOVER_GRACE: f64 = 0.3;
+const LONG_REST: f64 = 2.0;
+
+impl Fixture {
+    fn word_point(&self) -> egui::Pos2 {
+        self.geometry
+            .as_ref()
+            .unwrap()
+            .caret_rect(HOVER_WORD)
+            .unwrap()
+            .center()
+            + vec2(1.0, 0.0)
+    }
+
+    fn open_pointer_hover(&mut self, time: f64) -> Rect {
+        self.frame(time, Vec::new(), &[]);
+        let point = self.word_point();
+        self.frame(time, vec![Event::PointerMoved(point)], &[]);
+        self.frame(time + HOVER_REQUEST_DELAY, Vec::new(), &[]);
+        self.frame(time + HOVER_VISIBLE_DELAY, Vec::new(), &[]);
+        self.frame(time + HOVER_VISIBLE_DELAY + 0.01, Vec::new(), &[]);
+        self.popup(Kind::Hover).expect("the hover opened")
+    }
+
+    fn rest(&mut self, time: f64) {
+        let mut elapsed = 0.0;
+        while elapsed <= LONG_REST {
+            self.frame(time + elapsed, Vec::new(), &[]);
+            elapsed += HOVER_REQUEST_DELAY;
+        }
+    }
+
+    fn hover_requests(&self) -> usize {
+        self.documentation
+            .requests
+            .iter()
+            .filter(|(_, kind, _, _)| *kind == Kind::Hover)
+            .count()
+    }
+
+    fn is_hover_open(&self) -> bool {
+        self.documentation
+            .widgets
+            .contains_key(&(self.view, Kind::Hover))
+    }
+}
+
+fn press(position: egui::Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos: position,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+#[test]
+fn 키_입력과_누름과_스크롤로_닫힌_호버는_원본처럼_포인터가_움직이기_전에는_다시_뜨지_않는다() {
+    let wheel = Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -LINE_HEIGHT),
+        modifiers: Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+    };
+    for (name, events) in [
+        ("text", vec![Event::Text("x".into())]),
+        ("arrow", vec![key(Key::ArrowDown, Modifiers::NONE)]),
+        ("copy", vec![Event::Copy]),
+        ("function", vec![key(Key::F9, Modifiers::NONE)]),
+        ("press", vec![press(pos2(300.0, 300.0), true)]),
+        ("wheel", vec![wheel]),
+    ] {
+        let mut fixture = Fixture::with_text(&format!("{TEXT}{}", "\nline".repeat(60)));
+        fixture.open_pointer_hover(0.1);
+        fixture.frame(0.6, events, &[]);
+        assert!(!fixture.is_hover_open(), "{name}");
+        if name == "press" {
+            fixture.frame(0.65, vec![press(pos2(300.0, 300.0), false)], &[]);
+        }
+        fixture.rest(0.7);
+        assert_eq!(fixture.hover_requests(), 1, "{name}");
+        assert!(fixture.popup(Kind::Hover).is_none(), "{name}");
+        let point = fixture.word_point();
+        fixture.frame(3.0, vec![Event::PointerMoved(point + vec2(2.0, 0.0))], &[]);
+        fixture.rest(3.1);
+        assert_eq!(fixture.hover_requests(), 2, "{name}");
+        assert!(fixture.popup(Kind::Hover).is_some(), "{name}");
+    }
+}
+
+#[test]
+fn 포인터가_머문_자리에서_입력을_이어가도_호버를_시작하지_않는다() {
+    let mut fixture = Fixture::new();
+    fixture.frame(0.0, Vec::new(), &[]);
+    let point = fixture.word_point();
+    fixture.frame(0.05, vec![Event::PointerMoved(point)], &[]);
+    fixture.frame(0.1, vec![Event::Text("a".into())], &[]);
+    fixture.rest(0.2);
+    fixture.frame(2.5, vec![Event::Text("b".into())], &[]);
+    fixture.rest(2.6);
+    assert_eq!(fixture.hover_requests(), 0);
+    assert!(fixture.popup(Kind::Hover).is_none());
+}
+
+#[test]
+fn 수정_키만_누르면_원본처럼_호버를_그대로_둔다() {
+    for modifier in [
+        Key::ShiftLeft,
+        Key::ShiftRight,
+        Key::ControlLeft,
+        Key::ControlRight,
+        Key::AltLeft,
+        Key::AltRight,
+        Key::SuperLeft,
+        Key::SuperRight,
+    ] {
+        let mut fixture = Fixture::new();
+        fixture.open_pointer_hover(0.1);
+        fixture.frame(0.6, vec![key(modifier, Modifiers::NONE)], &[]);
+        fixture.frame(0.7, Vec::new(), &[]);
+        assert!(fixture.popup(Kind::Hover).is_some(), "{modifier:?}");
+        assert_eq!(fixture.hover_requests(), 1, "{modifier:?}");
+    }
+}
+
+#[test]
+fn 단축키가_남겨_둔_키는_호버를_닫지_않고_다음_명령이_호버에_초점을_준다() {
+    let mut fixture = Fixture::new();
+    fixture.open_pointer_hover(0.1);
+    fixture.kept_keys = true;
+    fixture.frame(0.6, vec![key(Key::K, Modifiers::COMMAND)], &[]);
+    fixture.frame(0.7, vec![key(Key::I, Modifiers::COMMAND)], &[]);
+    assert!(fixture.popup(Kind::Hover).is_some());
+    fixture.frame(0.8, Vec::new(), &[Command::ShowHover]);
+    let popup = fixture.body.unwrap().with("documentation-hover");
+    assert!(fixture.context.memory(|memory| memory.has_focus(popup)));
+    assert_eq!(fixture.hover_requests(), 1);
+}
+
+#[test]
+fn 호버를_벗어난_포인터는_원본처럼_300ms_안에_호버로_들어가면_남기고_아니면_닫는다() {
+    for enters in [true, false] {
+        let mut fixture = Fixture::new();
+        let popup = fixture.open_pointer_hover(0.1);
+        let away = pos2(popup.right() + 200.0, 400.0);
+        fixture.frame(0.6, vec![Event::PointerMoved(away)], &[]);
+        fixture.frame(0.6 + HOVER_GRACE - 0.05, Vec::new(), &[]);
+        assert!(fixture.is_hover_open(), "{enters}");
+        if enters {
+            let inside = vec![Event::PointerMoved(popup.center())];
+            fixture.frame(0.6 + HOVER_GRACE - 0.02, inside, &[]);
+        }
+        fixture.rest(0.6 + HOVER_GRACE + 0.01);
+        assert_eq!(fixture.is_hover_open(), enters);
+    }
+}
+
+#[test]
+fn 포인터가_편집기를_벗어나면_원본처럼_호버를_바로_닫는다() {
+    for (name, event) in [
+        ("gone", Event::PointerGone),
+        ("outside", Event::PointerMoved(pos2(SCREEN.x + 50.0, 10.0))),
+    ] {
+        let mut fixture = Fixture::new();
+        fixture.open_pointer_hover(0.1);
+        fixture.frame(0.6, vec![event], &[]);
+        assert!(!fixture.is_hover_open(), "{name}");
+    }
+}
+
+#[test]
+fn 누른_호버는_초점을_받아_포인터가_떠나도_남고_escape로_본문에_초점을_돌려준다() {
+    let mut fixture = Fixture::new();
+    let popup = fixture.open_pointer_hover(0.1);
+    let inside = popup.center();
+    fixture.frame(
+        0.6,
+        vec![Event::PointerMoved(inside), press(inside, true)],
+        &[],
+    );
+    fixture.frame(0.65, vec![press(inside, false)], &[]);
+    fixture.frame(0.7, Vec::new(), &[]);
+    let id = fixture.body.unwrap().with("documentation-hover");
+    assert!(fixture.context.memory(|memory| memory.has_focus(id)));
+    fixture.frame(0.8, vec![Event::PointerMoved(pos2(400.0, 500.0))], &[]);
+    fixture.rest(0.9);
+    assert!(fixture.popup(Kind::Hover).is_some());
+    fixture.frame(3.0, vec![key(Key::Escape, Modifiers::NONE)], &[]);
+    fixture.rest(3.1);
+    assert!(fixture.popup(Kind::Hover).is_none());
+    assert_eq!(fixture.hover_requests(), 1);
+    let body = fixture.body.unwrap();
+    assert!(fixture.context.memory(|memory| memory.has_focus(body)));
+}
+
+#[test]
+fn 본문을_끌어_선택하는_동안에는_원본처럼_호버를_시작하지_않는다() {
+    let mut fixture = Fixture::new();
+    fixture.frame(0.0, Vec::new(), &[]);
+    let point = fixture.word_point();
+    let start = point + vec2(20.0, 0.0);
+    fixture.frame(
+        0.1,
+        vec![Event::PointerMoved(start), press(start, true)],
+        &[],
+    );
+    fixture.frame(0.2, vec![Event::PointerMoved(point)], &[]);
+    fixture.rest(0.3);
+    fixture.frame(2.5, vec![press(point, false)], &[]);
+    fixture.rest(2.6);
+    assert_eq!(fixture.hover_requests(), 0);
+}
+
+fn code(text: &str) -> Block {
+    Block::Code {
+        language: "typescript".into(),
+        text: text.into(),
+        style: Default::default(),
+    }
+}
+
+fn paragraph(text: &str) -> Block {
+    Block::Paragraph(vec![Inline::Text(Span {
+        text: text.into(),
+        ..Default::default()
+    })])
+}
+
+#[test]
+fn 호버의_코드_블록은_원본_css처럼_여백_없이_시작하고_다음_문단과_8px_떨어진다() {
+    const BLOCK_MARGIN: f32 = 8.0;
+    const PIXEL: f32 = 0.5;
+    let show = |blocks: Vec<Block>| {
+        let mut fixture = Fixture::new();
+        fixture.open_pointer_hover(0.1);
+        let widget = fixture
+            .documentation
+            .widgets
+            .get_mut(&(fixture.view, Kind::Hover))
+            .unwrap();
+        widget.content = Some(Content::Hover(vec![Part {
+            range: 0..5,
+            documents: vec![Arc::new(RichDocument { blocks })],
+        }]));
+        fixture.frame(0.5, Vec::new(), &[]);
+        fixture.frame(0.6, Vec::new(), &[]);
+        fixture.frame(0.7, Vec::new(), &[]);
+        fixture
+    };
+    let rect = |fixture: &Fixture, text: &str| {
+        fixture
+            .painted_rects
+            .iter()
+            .find(|(painted, _)| painted == text)
+            .map(|(_, rect)| *rect)
+            .unwrap_or_else(|| panic!("{text} was not painted"))
+    };
+    let lone = show(vec![paragraph("hover")]);
+    let popup = lone.popup(Kind::Hover).unwrap();
+    let text = rect(&lone, "hover");
+    let edges = [text.min - popup.min, popup.max - text.max];
+    let single = show(vec![code("one")]);
+    let popup = single.popup(Kind::Hover).unwrap();
+    let text = rect(&single, "one");
+    assert!((text.left() - popup.left() - edges[0].x).abs() <= PIXEL);
+    assert!((text.top() - popup.top() - edges[0].y).abs() <= PIXEL);
+    assert!((popup.bottom() - text.bottom() - edges[1].y).abs() <= PIXEL);
+    let both = show(vec![code("one"), paragraph("hover"), paragraph("again")]);
+    let gaps = [("one", "hover"), ("hover", "again")]
+        .map(|(above, below)| rect(&both, below).top() - rect(&both, above).bottom());
+    for gap in gaps {
+        assert!((gap - BLOCK_MARGIN).abs() <= PIXEL, "{gaps:?}");
+    }
+    assert!((rect(&both, "one").left() - rect(&both, "hover").left()).abs() <= PIXEL);
 }
 
 #[test]
@@ -1579,10 +1970,12 @@ fn 크기를_바꾼_호버에서_다른_심볼로_포인터를_옮기면_내용�
             .center()
             + vec2(1.0, 0.0);
         fixture.frame(time, vec![Event::PointerMoved(point)], &[]);
-        fixture.frame(time + 0.2, Vec::new(), &[]);
+        for step in 1..6 {
+            fixture.frame(time + f64::from(step) * 0.1, Vec::new(), &[]);
+        }
         fixture.answer_hover(&long);
-        for step in 1..5 {
-            fixture.frame(time + 0.3 + f64::from(step) * 0.1, Vec::new(), &[]);
+        for step in 6..10 {
+            fixture.frame(time + f64::from(step) * 0.1, Vec::new(), &[]);
         }
         fixture.popup(Kind::Hover).unwrap()
     };
@@ -1594,7 +1987,7 @@ fn 크기를_바꾼_호버에서_다른_심볼로_포인터를_옮기면_내용�
     let mut fixture = Fixture::with_text(&"method\n".repeat(LINES));
     fixture.frame(0.0, Vec::new(), &[]);
     let first = hovered(&mut fixture, 0.1, FIRST_LINE);
-    fixture.drag(1.0, first.right_bottom(), first.min);
+    fixture.drag(1.1, first.right_bottom(), first.min);
     let least = fixture.popup(Kind::Hover).unwrap();
     assert!(least.height() < MINIMUM_HEIGHT, "{least:?}");
     let second = hovered(&mut fixture, 2.0, SECOND_LINE);
@@ -1659,4 +2052,493 @@ fn 크게_늘린_호버_뒤에는_원본처럼_그_크기까지만_내용에_맞
         (reopened.height() - before.height()).abs() <= PIXEL,
         "{reopened:?}, not {before:?}"
     );
+}
+
+const POPUP_BORDER: f32 = 1.0;
+const HOVER_SIDE: f32 = 8.0;
+const HOVER_EDGE: f32 = 4.0;
+const COPY_ROOM: f32 = 20.0;
+const SIGNATURE_LEFT: f32 = 5.0;
+const SIGNATURE_BUTTON: f32 = 16.0;
+const SIGNATURE_COUNT_HEIGHT: f32 = 12.0;
+
+impl Fixture {
+    fn boxes(&self) -> Vec<egui::epaint::RectShape> {
+        fn collect(shape: &egui::Shape, boxes: &mut Vec<egui::epaint::RectShape>) {
+            match shape {
+                egui::Shape::Rect(rect) => boxes.push(rect.clone()),
+                egui::Shape::Vec(shapes) => {
+                    shapes.iter().for_each(|shape| collect(shape, boxes));
+                }
+                _ => {}
+            }
+        }
+        let mut boxes = Vec::new();
+        for shape in &self.shapes {
+            collect(&shape.shape, &mut boxes);
+        }
+        boxes
+    }
+
+    fn painted_rect(&self, text: &str) -> Rect {
+        self.painted_rects
+            .iter()
+            .find(|(painted, _)| painted == text)
+            .map(|(_, rect)| *rect)
+            .unwrap_or_else(|| panic!("{text} was not painted: {:?}", self.painted))
+    }
+}
+
+fn near(actual: f32, expected: f32) {
+    assert!(
+        (actual - expected).abs() <= 0.5,
+        "actual={actual}, expected={expected}"
+    );
+}
+
+#[test]
+fn 호버의_상자는_원본_css처럼_직각이고_그림자가_없으며_글을_위아래_4px_좌우_8px에_놓는다() {
+    let mut fixture = Fixture::new();
+    fixture.open_pointer_hover(0.1);
+    fixture.frame(0.6, Vec::new(), &[]);
+    let popup = fixture.popup(Kind::Hover).unwrap();
+    let text = fixture.painted_rect("hover documentation");
+    near(text.left(), popup.left() + POPUP_BORDER + HOVER_SIDE);
+    near(text.top(), popup.top() + POPUP_BORDER + HOVER_EDGE);
+    near(text.bottom(), popup.bottom() - POPUP_BORDER - HOVER_EDGE);
+    near(
+        text.right(),
+        popup.right() - POPUP_BORDER - HOVER_SIDE - COPY_ROOM,
+    );
+    for shape in fixture.boxes() {
+        assert_eq!(shape.blur_width, 0.0);
+        if shape.fill == Color32::DARK_GRAY {
+            assert_eq!(shape.corner_radius, egui::CornerRadius::ZERO);
+        }
+    }
+}
+
+#[test]
+fn 호버는_원본처럼_포인터가_아니라_단어의_시작에_왼쪽을_맞춘다() {
+    let mut fixture = Fixture::new();
+    fixture.frame(0.0, Vec::new(), &[]);
+    let word = fixture.geometry.as_ref().unwrap().range_rects(0..5)[0];
+    let point = pos2(word.right() - 6.0, word.center().y);
+    fixture.frame(0.1, vec![Event::PointerMoved(point)], &[]);
+    for time in [0.25, 0.4, 0.5, 0.6] {
+        fixture.frame(time, Vec::new(), &[]);
+    }
+    near(fixture.popup(Kind::Hover).unwrap().left(), word.left());
+}
+
+#[test]
+fn 서명_도움말은_원본처럼_현재와_전체_개수를_16px_화살표_사이에_쓴다() {
+    let mut fixture = Fixture::new();
+    fixture.frame(0.0, Vec::new(), &[]);
+    fixture.frame(
+        0.1,
+        Vec::new(),
+        &[Command::Signature(SignatureCommand::Trigger)],
+    );
+    fixture.frame(0.2, Vec::new(), &[]);
+    fixture.frame(0.3, Vec::new(), &[]);
+    let id = fixture.body.unwrap().with("documentation-signature");
+    let button = |name: &str| fixture.context.read_response(id.with(name)).unwrap().rect;
+    let [previous, next] = ["previous", "next"].map(button);
+    for rect in [previous, next] {
+        near(rect.width(), SIGNATURE_BUTTON);
+        near(rect.height(), SIGNATURE_BUTTON);
+    }
+    near(next.top() - previous.bottom(), SIGNATURE_COUNT_HEIGHT);
+    let count = fixture
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == "1/2" => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no count: {:?}", fixture.painted));
+    assert_eq!(
+        count.galley.job.sections[0].format.font_id,
+        FontId::monospace(FONT_SIZE)
+    );
+    near(
+        count.pos.x + count.galley.rect.center().x,
+        previous.center().x,
+    );
+    for glyph in ["\u{eab7}", "\u{eab4}"] {
+        assert!(fixture.painted.iter().any(|text| text == glyph), "{glyph}");
+    }
+    for shape in fixture.boxes() {
+        assert_eq!(shape.blur_width, 0.0);
+        if shape.fill == Color32::DARK_GRAY {
+            assert_eq!(shape.corner_radius, egui::CornerRadius::ZERO);
+        }
+    }
+}
+
+#[test]
+fn 하나뿐인_서명은_원본_css처럼_위_4px_왼쪽_5px에서_시작한다() {
+    let mut fixture = Fixture::new();
+    fixture.frame(0.0, Vec::new(), &[]);
+    fixture.frame(
+        0.1,
+        Vec::new(),
+        &[Command::Signature(SignatureCommand::Trigger)],
+    );
+    let widget = fixture
+        .documentation
+        .widgets
+        .get_mut(&(fixture.view, Kind::Signature))
+        .unwrap();
+    widget.content = Some(Content::Signature {
+        model: Arc::new(
+            Signatures::new(
+                serde_json::from_value(json!({
+                    "signatures": [{ "label": "only(x)" }],
+                    "activeSignature": 0,
+                }))
+                .unwrap(),
+            )
+            .unwrap(),
+        ),
+        parameter: None,
+        documentation: None,
+    });
+    fixture.frame(0.2, Vec::new(), &[]);
+    fixture.frame(0.3, Vec::new(), &[]);
+    fixture.frame(0.4, Vec::new(), &[]);
+    let popup = fixture.popup(Kind::Signature).unwrap();
+    let text = fixture.painted_rect("only(x)");
+    near(text.left(), popup.left() + POPUP_BORDER + SIGNATURE_LEFT);
+    near(text.top(), popup.top() + POPUP_BORDER + HOVER_EDGE);
+    near(text.bottom(), popup.bottom() - POPUP_BORDER - HOVER_EDGE);
+}
+
+const STATUS_HEIGHT: f32 = 22.0;
+const STATUS_TEXT_SIZE: f32 = 12.0;
+const STATUS_GAP: f32 = 16.0;
+const DETAIL_LEFT: f32 = 6.0;
+const DETAIL_OPACITY: f32 = 0.6;
+const COPY_SIZE: Vec2 = vec2(24.0, 20.0);
+const COPY_INSET: f32 = 4.0;
+const VIEW_PROBLEM: &str = "View Problem (⌥F8)";
+const QUICK_FIX: &str = "Quick Fix...";
+const PROBLEM: Range<usize> = 6..12;
+const CHECKING: &str = "Checking for quick fixes...";
+const NO_FIXES: &str = "No quick fixes available";
+
+fn problem(bytes: Range<usize>, severity: Severity, text: &str) -> Marker {
+    Marker {
+        bytes,
+        message: Arc::new(Message {
+            severity,
+            text: text.into(),
+            source: Some("server".into()),
+            code: Some("42".into()),
+        }),
+    }
+}
+
+fn click(position: egui::Pos2) -> Vec<Event> {
+    vec![
+        Event::PointerMoved(position),
+        press(position, true),
+        press(position, false),
+    ]
+}
+
+#[test]
+fn 문제_위의_호버는_원본처럼_한_창에_문제와_형식_정보와_단추_줄을_함께_둔다() {
+    let mut fixture = Fixture::new();
+    fixture.problems = vec![problem(PROBLEM, Severity::Error, "broken")];
+    fixture.documentation.quick_fixes = Some(QuickFixes::Available);
+    fixture.open_pointer_hover(0.1);
+    fixture.frame(0.6, Vec::new(), &[]);
+    let popup = fixture.popup(Kind::Hover).unwrap();
+    let marker = fixture
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == "brokenserver(42)" => {
+                Some(text.clone())
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no problem text: {:?}", fixture.painted));
+    let details = &marker.galley.job.sections[1];
+    assert_eq!(details.leading_space, DETAIL_LEFT);
+    assert_eq!(
+        details.format.color,
+        Color32::WHITE.gamma_multiply(DETAIL_OPACITY)
+    );
+    assert_eq!(details.format.font_id, FontId::monospace(FONT_SIZE));
+    let marker = fixture.painted_rect("brokenserver(42)");
+    near(marker.top(), popup.top() + POPUP_BORDER + HOVER_EDGE);
+    let documentation = fixture.painted_rect("hover documentation");
+    near(
+        documentation.top(),
+        marker.bottom() + HOVER_EDGE * 2.0 + POPUP_BORDER,
+    );
+    let status = fixture
+        .boxes()
+        .into_iter()
+        .find(|shape| shape.fill == STATUS_BACKGROUND)
+        .expect("the status bar")
+        .rect;
+    near(status.left(), popup.left() + POPUP_BORDER);
+    near(status.right(), popup.right() - POPUP_BORDER);
+    near(status.bottom(), popup.bottom() - POPUP_BORDER);
+    near(status.height(), STATUS_HEIGHT);
+    near(
+        status.top(),
+        documentation.bottom() + HOVER_EDGE + POPUP_BORDER,
+    );
+    let view = fixture.painted_rect(VIEW_PROBLEM);
+    near(view.left(), status.left() + HOVER_SIDE);
+    let fix = fixture.painted_rect(QUICK_FIX);
+    near(fix.left(), view.right() + STATUS_GAP);
+    for text in [VIEW_PROBLEM, QUICK_FIX] {
+        assert!(fixture.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Text(shape) if shape.galley.job.text == text
+                && shape.galley.job.sections[0].format.font_id
+                    == FontId::proportional(STATUS_TEXT_SIZE)
+                && shape.galley.job.sections[0].format.color == Color32::LIGHT_BLUE
+        )));
+    }
+}
+
+#[test]
+fn 문제_호버의_두_단추는_문제_보기와_빠른_수정을_부르고_호버를_닫는다() {
+    for (label, is_fix) in [(VIEW_PROBLEM, false), (QUICK_FIX, true)] {
+        let mut fixture = Fixture::new();
+        fixture.problems = vec![
+            problem(PROBLEM, Severity::Hint, "hint"),
+            problem(PROBLEM, Severity::Warning, "careful"),
+        ];
+        fixture.documentation.quick_fixes = Some(QuickFixes::Available);
+        fixture.open_pointer_hover(0.1);
+        fixture.frame(0.6, Vec::new(), &[]);
+        let button = fixture.painted_rect(label);
+        fixture.frame(0.7, vec![Event::PointerMoved(button.center())], &[]);
+        assert_eq!(fixture.cursor, egui::CursorIcon::PointingHand);
+        fixture.frame(0.8, click(button.center()), &[]);
+        fixture.frame(0.9, Vec::new(), &[]);
+        assert!(fixture.popup(Kind::Hover).is_none(), "{label}");
+        assert!(!fixture.is_hover_open(), "{label}");
+        assert!(
+            fixture
+                .context
+                .memory(|memory| memory.has_focus(fixture.body.unwrap())),
+            "{label}"
+        );
+        if is_fix {
+            assert_eq!(fixture.documentation.fixes_opened, [button]);
+            assert!(fixture.problem_widget.viewed.is_empty());
+        } else {
+            assert_eq!(fixture.problem_widget.viewed, [fixture.problems[1].clone()]);
+            assert!(fixture.documentation.fixes_opened.is_empty());
+        }
+        assert_eq!(fixture.text(), TEXT);
+    }
+}
+
+#[test]
+fn 문제_호버는_원본처럼_200ms_뒤에_찾는_중을_쓰고_고칠_것이_없으면_없다고_쓴다() {
+    let mut fixture = Fixture::new();
+    fixture.problems = vec![problem(PROBLEM, Severity::Error, "broken")];
+    fixture.documentation.quick_fixes = Some(QuickFixes::Checking);
+    fixture.open_pointer_hover(0.1);
+    let has = |fixture: &Fixture, text: &str| fixture.painted.iter().any(|shown| shown == text);
+    assert!(has(&fixture, VIEW_PROBLEM));
+    assert!(!has(&fixture, CHECKING));
+    fixture.frame(0.65, Vec::new(), &[]);
+    assert!(has(&fixture, CHECKING));
+    fixture.documentation.quick_fixes = Some(QuickFixes::Unavailable);
+    fixture.frame(0.7, Vec::new(), &[]);
+    assert!(!has(&fixture, CHECKING));
+    assert!(has(&fixture, NO_FIXES));
+    assert!(!has(&fixture, QUICK_FIX));
+}
+
+#[test]
+fn 형식_정보가_없는_문서에서도_문제_호버는_뜨고_명령으로도_열린다() {
+    let mut fixture = Fixture::new();
+    fixture.problems = vec![problem(PROBLEM, Severity::Error, "broken")];
+    fixture.documentation.is_unavailable = true;
+    fixture.open_pointer_hover(0.1);
+    assert!(
+        fixture
+            .painted
+            .iter()
+            .any(|text| text == "brokenserver(42)")
+    );
+    fixture.frame(0.6, vec![key(Key::ArrowDown, Modifiers::NONE)], &[]);
+    fixture.frame(0.7, Vec::new(), &[]);
+    assert!(fixture.popup(Kind::Hover).is_none());
+    fixture.frame(0.75, Vec::new(), &[Command::ShowHover]);
+    fixture.frame(0.78, Vec::new(), &[]);
+    assert!(fixture.popup(Kind::Hover).is_some());
+    fixture.frame(0.8, vec![key(Key::ArrowUp, Modifiers::NONE)], &[]);
+    fixture.frame(0.9, Vec::new(), &[]);
+    fixture.frame(1.0, Vec::new(), &[Command::ShowHover]);
+    fixture.frame(1.1, Vec::new(), &[]);
+    assert!(fixture.popup(Kind::Hover).is_none());
+}
+
+#[test]
+fn 호버의_구역에_포인터를_올리면_원본처럼_복사_단추가_나오고_그_구역의_글을_복사한다() {
+    const COPY: &str = "\u{ebcc}";
+    let mut fixture = Fixture::new();
+    fixture.context.enable_accesskit();
+    fixture.problems = vec![problem(PROBLEM, Severity::Error, "broken")];
+    fixture.open_pointer_hover(0.1);
+    fixture.frame(0.6, Vec::new(), &[]);
+    let popup = fixture.popup(Kind::Hover).unwrap();
+    assert!(!fixture.painted.iter().any(|text| text == COPY));
+    for (time, text, copied) in [
+        (0.7, "hover documentation", "hover documentation"),
+        (1.7, "brokenserver(42)", "broken"),
+    ] {
+        let row = fixture.painted_rect(text);
+        fixture.frame(time, vec![Event::PointerMoved(row.center())], &[]);
+        fixture.frame(time + 0.1, Vec::new(), &[]);
+        let icon = fixture.painted_rect(COPY);
+        let button = Rect::from_min_size(
+            pos2(
+                popup.right() - POPUP_BORDER - COPY_INSET - COPY_SIZE.x,
+                row.top() - HOVER_EDGE + COPY_INSET,
+            ),
+            COPY_SIZE,
+        );
+        near(icon.center().x, button.center().x);
+        near(icon.center().y, button.center().y);
+        fixture.frame(time + 0.2, vec![Event::PointerMoved(button.center())], &[]);
+        fixture.frame(time + 0.3, Vec::new(), &[]);
+        let named = fixture
+            .accesskit
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .filter(|(_, node)| {
+                node.role() == egui::accesskit::Role::Button && node.label() == Some("Copy")
+            })
+            .count();
+        assert_eq!(named, 2);
+        assert!(
+            fixture
+                .boxes()
+                .iter()
+                .any(|shape| shape.fill == BUTTON_HOVER && shape.rect == button)
+        );
+        fixture.frame(time + 0.4, click(button.center()), &[]);
+        assert_eq!(fixture.copied, [copied]);
+        assert!(fixture.popup(Kind::Hover).is_some());
+    }
+}
+
+#[test]
+fn 호버의_가로줄은_원본_css처럼_내용의_폭만큼_긋고_창을_넓히지_않는다() {
+    const BLOCK_MARGIN: f32 = 8.0;
+    const RULE_PULL: f32 = 4.0;
+    const RULE_WIDTH: f32 = 1.0;
+    let mut fixture = Fixture::new();
+    fixture.open_pointer_hover(0.1);
+    fixture
+        .documentation
+        .widgets
+        .get_mut(&(fixture.view, Kind::Hover))
+        .unwrap()
+        .content = Some(Content::Hover(vec![Part {
+        range: 6..12,
+        documents: vec![Arc::new(RichDocument {
+            blocks: vec![code("above it"), Block::Rule, code("below")],
+        })],
+    }]));
+    for time in [0.6, 0.7, 0.8] {
+        fixture.frame(time, Vec::new(), &[]);
+    }
+    let popup = fixture.popup(Kind::Hover).unwrap();
+    let above = fixture.painted_rect("above it");
+    let below = fixture.painted_rect("below");
+    near(
+        popup.width(),
+        above.width() + (POPUP_BORDER + HOVER_SIDE) * 2.0 + COPY_ROOM,
+    );
+    let rule = fixture
+        .boxes()
+        .into_iter()
+        .find(|shape| shape.rect.height() == RULE_WIDTH)
+        .expect("the rule")
+        .rect;
+    near(rule.top(), above.bottom() + BLOCK_MARGIN);
+    near(rule.left(), above.left() - HOVER_SIDE);
+    near(rule.right(), above.right() + HOVER_SIDE);
+    near(below.top(), rule.bottom() + BLOCK_MARGIN - RULE_PULL);
+}
+
+#[test]
+fn 호버가_뜬_동안_설명하는_단어의_배경을_원본처럼_칠하고_닫히면_지운다() {
+    let highlight = Color32::from_rgba_unmultiplied(38, 79, 120, 64);
+    let mut fixture = Fixture::new();
+    fixture.open_pointer_hover(0.1);
+    fixture.frame(0.6, Vec::new(), &[]);
+    let word = fixture.geometry.as_ref().unwrap().range_rects(6..12)[0];
+    let fills = |fixture: &Fixture| {
+        fixture
+            .boxes()
+            .into_iter()
+            .filter(|shape| shape.fill == highlight)
+            .map(|shape| shape.rect)
+            .collect::<Vec<_>>()
+    };
+    let shown = fills(&fixture);
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    near(shown[0].left(), word.left());
+    near(shown[0].right(), word.right());
+    fixture.frame(0.7, vec![key(Key::ArrowDown, Modifiers::NONE)], &[]);
+    fixture.frame(0.8, Vec::new(), &[]);
+    assert!(fills(&fixture).is_empty());
+}
+
+#[test]
+fn 호버는_원본처럼_100ms_동안_나타나고_동작_줄이기에서는_바로_나타난다() {
+    for is_reduced in [false, true] {
+        let mut fixture = Fixture::new();
+        taide_native_ui::css_motion::set_reduced_motion(&fixture.context, is_reduced);
+        fixture.open_pointer_hover(0.1);
+        let is_opaque = fixture
+            .boxes()
+            .iter()
+            .any(|shape| shape.fill == Color32::DARK_GRAY);
+        assert_eq!(is_opaque, is_reduced);
+    }
+}
+
+#[test]
+fn 포인터가_떠나_늦게_닫힌_호버는_단어의_배경을_지울_프레임을_바로_요청한다() {
+    let highlight = Color32::from_rgba_unmultiplied(38, 79, 120, 64);
+    let has_highlight = |fixture: &Fixture| {
+        fixture
+            .boxes()
+            .into_iter()
+            .any(|shape| shape.fill == highlight)
+    };
+    let mut fixture = Fixture::new();
+    fixture.open_pointer_hover(0.1);
+    fixture.frame(1.0, vec![Event::PointerMoved(pos2(400.0, 500.0))], &[]);
+    fixture.frame(1.1, Vec::new(), &[]);
+    for time in [1.2, 1.25] {
+        fixture.frame(time, Vec::new(), &[]);
+        assert_ne!(fixture.repaint_delay, Duration::ZERO, "{time}");
+    }
+    assert!(fixture.popup(Kind::Hover).is_some() && has_highlight(&fixture));
+    fixture.frame(1.35, Vec::new(), &[]);
+    assert!(fixture.popup(Kind::Hover).is_none());
+    assert!(has_highlight(&fixture));
+    assert_eq!(fixture.repaint_delay, Duration::ZERO);
+    fixture.frame(1.36, Vec::new(), &[]);
+    assert!(!has_highlight(&fixture));
 }

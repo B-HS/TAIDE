@@ -1,6 +1,8 @@
 use std::ops::Range;
 
-use egui::{Color32, Event, EventFilter, FontId, Id, Key, Rect, Stroke, TextEdit, Ui};
+use egui::{
+    Color32, Event, EventFilter, FontId, Id, Key, Rect, Stroke, StrokeKind, TextEdit, Ui, UiBuilder,
+};
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::ViewId;
 
@@ -9,11 +11,12 @@ use crate::editor_surface::{EditorAppearance, WidgetFrame};
 const MIN_COLUMNS: f32 = 20.0;
 const COLUMN_FACTOR: f32 = 1.1;
 const MIN_WIDTH: f32 = 200.0;
-const PADDING: i8 = 3;
+const PADDING: f32 = 3.0;
+const RIGHT_GAP: f32 = 8.0;
 const CORNER_RADIUS: u8 = 4;
 const BORDER_WIDTH: f32 = 1.0;
-const SHADOW_OFFSET: [i8; 2] = [0, 2];
 const SHADOW_BLUR: u8 = 8;
+const SHADOW_SPREAD: u8 = 2;
 const INPUT_FILTER: EventFilter = EventFilter {
     tab: true,
     horizontal_arrows: true,
@@ -41,18 +44,24 @@ pub trait Provider {
 
 #[derive(Clone, Copy)]
 pub struct Colors {
+    pub widget_background: Color32,
+    pub widget_border: Color32,
     pub background: Color32,
     pub foreground: Color32,
     pub border: Color32,
+    pub focus: Color32,
     pub shadow: Color32,
 }
 
 impl From<&crate::editor_find_widget::FindAppearance> for Colors {
     fn from(appearance: &crate::editor_find_widget::FindAppearance) -> Self {
         Self {
+            widget_background: appearance.background,
+            widget_border: appearance.border,
             background: appearance.input_background,
             foreground: appearance.input_foreground,
             border: appearance.input_border,
+            focus: appearance.focus,
             shadow: appearance.shadow,
         }
     }
@@ -196,9 +205,12 @@ impl State {
         });
         let font: FontId = appearance.font.clone();
         let column_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
-        let width = ((session.columns as f32 * COLUMN_FACTOR).max(MIN_COLUMNS) * column_width)
-            .max(MIN_WIDTH);
-        let height = appearance.line_height + f32::from(PADDING) * 2.0;
+        let columns = (session.columns as f32 * COLUMN_FACTOR)
+            .trunc()
+            .max(MIN_COLUMNS);
+        let input_inset = PADDING + BORDER_WIDTH;
+        let width = (columns * column_width + (input_inset + BORDER_WIDTH) * 2.0).max(MIN_WIDTH);
+        let height = appearance.line_height + (input_inset + BORDER_WIDTH) * 2.0;
         let screen = ui.ctx().content_rect();
         let top = if anchor.bottom() + height <= screen.bottom() {
             anchor.bottom()
@@ -214,40 +226,72 @@ impl State {
             egui::vec2(width.min(screen.width()), height),
         );
         egui::Area::new(editor.with("rename-box"))
+            .fade_in(false)
             .order(egui::Order::Foreground)
             .fixed_pos(rect.min)
             .movable(false)
             .show(ui.ctx(), |ui| {
-                egui::Frame::NONE
-                    .fill(colors.background)
-                    .stroke(Stroke::new(BORDER_WIDTH, colors.border))
-                    .corner_radius(CORNER_RADIUS)
-                    .inner_margin(PADDING)
-                    .shadow(egui::epaint::Shadow {
-                        offset: SHADOW_OFFSET,
-                        blur: SHADOW_BLUR,
-                        spread: 0,
-                        color: colors.shadow,
-                    })
-                    .show(ui, |ui| {
-                        let output = TextEdit::singleline(&mut self.text)
+                ui.allocate_exact_size(rect.size(), egui::Sense::hover());
+                let shadow = egui::epaint::Shadow {
+                    offset: [0, 0],
+                    blur: SHADOW_BLUR,
+                    spread: SHADOW_SPREAD,
+                    color: colors.shadow,
+                };
+                ui.painter().add(shadow.as_shape(rect, CORNER_RADIUS));
+                ui.painter().rect(
+                    rect,
+                    CORNER_RADIUS,
+                    colors.widget_background,
+                    Stroke::new(BORDER_WIDTH, colors.widget_border),
+                    StrokeKind::Inside,
+                );
+                let inner = rect.shrink(BORDER_WIDTH);
+                let input = inner.with_max_x(inner.right() - RIGHT_GAP);
+                let is_focused = ui.memory(|memory| memory.has_focus(id));
+                ui.painter().rect(
+                    input,
+                    CORNER_RADIUS,
+                    colors.background,
+                    Stroke::new(
+                        BORDER_WIDTH,
+                        if is_focused {
+                            colors.focus
+                        } else {
+                            colors.border
+                        },
+                    ),
+                    StrokeKind::Inside,
+                );
+                let content = input.shrink(input_inset);
+                let line = crate::line_text::InputLine {
+                    font,
+                    line_height: appearance.line_height,
+                    color: colors.foreground,
+                    align: egui::Align::Min,
+                };
+                let output = ui
+                    .scope_builder(UiBuilder::new().max_rect(content), |ui| {
+                        TextEdit::singleline(&mut self.text)
                             .id(id)
-                            .font(font)
+                            .layouter(&mut |ui: &Ui, text: &dyn egui::TextBuffer, _: f32| {
+                                line.text(ui, text.as_str().to_owned())
+                            })
+                            .font(line.font.clone())
                             .text_color(colors.foreground)
                             .frame(egui::Frame::NONE)
                             .margin(egui::Margin::ZERO)
-                            .desired_width((rect.width() - f32::from(PADDING) * 2.0).max(0.0))
+                            .desired_width((content.width() - RIGHT_GAP).max(0.0))
                             .event_filter(INPUT_FILTER)
-                            .show(ui);
-                        if fresh {
-                            ui.memory_mut(|memory| {
-                                memory.request_focus_with_filter(id, INPUT_FILTER)
-                            });
-                        }
-                        if output.response.lost_focus() && action.is_none() {
-                            action = Some(false);
-                        }
-                    });
+                            .show(ui)
+                    })
+                    .inner;
+                if fresh {
+                    ui.memory_mut(|memory| memory.request_focus_with_filter(id, INPUT_FILTER));
+                }
+                if output.response.lost_focus() && action.is_none() {
+                    action = Some(false);
+                }
             });
         ui.input_mut(|input| input.events.retain(|event| !is_keyboard(event)));
         let output = match action {

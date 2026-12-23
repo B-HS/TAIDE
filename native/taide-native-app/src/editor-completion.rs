@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use taide_lsp::native::Failure;
+use taide_lsp::native::protocol::lsp_types::{CompletionContext, CompletionTriggerKind};
 use taide_model::ids::ProjectId;
 use taide_native_editor::completion::Candidates;
 use taide_native_editor::completion_model::Model;
@@ -53,6 +54,16 @@ pub(crate) struct Context {
     pub word: Range<usize>,
     pub viewport: eframe::egui::ViewportId,
     pub automatic: bool,
+    pub trigger: Option<TriggerCharacter>,
+}
+
+/// The typed character that started a session and the language servers that declare it. Only the
+/// providers declaring the character supply such a session, never the snippets or the words of the
+/// open documents, as monaco `suggestModel.js` passes them on as its `providerFilter`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TriggerCharacter {
+    pub character: String,
+    pub providers: HashSet<ProviderIdentity>,
 }
 
 #[derive(Clone)]
@@ -74,9 +85,43 @@ pub struct Request {
     pub(crate) cancelled: watch::Receiver<bool>,
     pub(crate) viewport: eframe::egui::ViewportId,
     pub(crate) automatic: bool,
+    pub(crate) trigger: Option<TriggerCharacter>,
+    pub(crate) trigger_kind: CompletionTriggerKind,
 }
 
 impl Request {
+    /// The `context` of the `textDocument/completion` request, which the client capability
+    /// `contextSupport` announces.
+    pub(crate) fn lsp_context(&self) -> CompletionContext {
+        CompletionContext {
+            trigger_kind: self.trigger_kind,
+            trigger_character: self
+                .trigger
+                .as_ref()
+                .filter(|_| self.trigger_kind == CompletionTriggerKind::TRIGGER_CHARACTER)
+                .map(|trigger| trigger.character.clone()),
+        }
+    }
+
+    /// Whether a built-in provider that declares these trigger characters supplies the session.
+    fn asks(&self, declared: &[&str]) -> bool {
+        self.trigger
+            .as_ref()
+            .is_none_or(|trigger| declared.contains(&trigger.character.as_str()))
+    }
+
+    /// The language servers a session asks from its start.
+    fn asked_providers(&self) -> HashSet<ProviderIdentity> {
+        match &self.trigger {
+            Some(trigger) => self
+                .providers
+                .intersection(&trigger.providers)
+                .copied()
+                .collect(),
+            None => self.providers.clone(),
+        }
+    }
+
     pub(crate) fn is_cancelled(&self) -> bool {
         *self.cancelled.borrow() || self.cancelled.has_changed().is_err()
     }
@@ -245,7 +290,7 @@ impl State {
             return Err(EditorError::InvalidBoundary);
         }
         let (cancel, cancelled) = watch::channel(false);
-        let request = Request {
+        let mut request = Request {
             project: context.project,
             snapshot,
             source: context.source,
@@ -258,23 +303,34 @@ impl State {
             word: LspRange::new(start, position),
             replace_word: LspRange::new(start, end),
             token: Uuid::new_v4(),
-            query_providers: providers.clone(),
+            query_providers: HashSet::new(),
             providers,
             cancelled,
             viewport: context.viewport,
             automatic: context.automatic,
+            trigger_kind: if context.trigger.is_some() {
+                CompletionTriggerKind::TRIGGER_CHARACTER
+            } else {
+                CompletionTriggerKind::INVOKED
+            },
+            trigger: context.trigger,
+        };
+        request.query_providers = request.asked_providers();
+        let reused = match self.entries.remove(&request.source) {
+            Some(entry) if request.trigger.is_some() => cache::reuse(entry, store, &request, byte)?,
+            _ => cache::Reused::default(),
         };
         self.entries.insert(
             request.source,
             Entry {
                 request: request.clone(),
                 cancel,
-                complete: request.providers.is_empty(),
-                groups: BTreeMap::new(),
-                snippets: Vec::new(),
-                emmet: Vec::new(),
+                complete: request.query_providers.is_empty(),
+                groups: reused.groups,
+                snippets: reused.snippets,
+                emmet: reused.emmet,
                 emmet_context: None,
-                words: Vec::new(),
+                words: reused.words,
                 word_result: None,
                 json: None,
                 supplied: false,

@@ -116,6 +116,7 @@ fn begin(
                 word: start..start + "method".len(),
                 viewport: eframe::egui::ViewportId::ROOT,
                 automatic: false,
+                trigger: None,
             },
             bridge.completion_providers(project, &snapshot),
         )
