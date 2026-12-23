@@ -3,6 +3,7 @@ export const meta = {
   description:
     "출시 직전 재확인: 영역마다 실제 앱을 창 없이 눌러 고친 결함이 사라졌는지와 새로 생긴 결함이 없는지 확인(제품 코드 읽기 전용)",
   phases: [
+    { title: "Wait", detail: "모든 병합이 끝났다는 신호를 기다림", model: "sonnet" },
     {
       title: "Recheck",
       detail: "고친 결함을 다시 누르고 주요 흐름을 훑음",
@@ -304,6 +305,20 @@ const verifyArea = async (audit, key) => {
   );
   return { key, audit, verdicts: verified ? verified.verdicts : [] };
 };
+
+const MARKER = PARITY + "/wave4/go-verify";
+const WAIT_SCHEMA = {
+  type: "object",
+  properties: { state: { type: "string", enum: ["go", "stop"] } },
+  required: ["state"],
+};
+const signal = await agent(
+  "파일이 생기기를 기다리는 일만 합니다. 다른 파일을 읽거나 고치지 않고 다른 명령을 실행하지 않습니다.\n" +
+    "다음 명령을 제한 시간 600000ms 로 실행합니다: bash " + ROOT + "/docs/utils/2026-12-23-wait-for-marker.sh " + MARKER + "\n" +
+    "출력이 waiting 이면 같은 명령을 다시 실행합니다. 몇 번이든 되풀이합니다. 출력이 go 또는 stop 이면 그 값을 state 로 답합니다.",
+  { label: "wait:verify", phase: "Wait", schema: WAIT_SCHEMA, model: "sonnet", effort: "low" },
+);
+if (!signal || signal.state !== "go") return { skipped: true };
 
 const results = await pipeline(Object.keys(AREAS), auditArea, verifyArea);
 const done = results.filter(Boolean);
