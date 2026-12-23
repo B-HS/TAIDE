@@ -210,7 +210,7 @@ fn open_graph(
     show_git(application, context);
     let graph = text(application, "git.graph");
     until(application, context, "graph rows", |_, output| {
-        button(output, &graph).is_some() && has_text(output, SECOND)
+        button(output, &graph).is_some() && button(output, SECOND).is_some()
     });
     let output = settle(application, context);
     let header = button(&output, &graph).unwrap();

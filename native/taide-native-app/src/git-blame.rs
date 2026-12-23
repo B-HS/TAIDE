@@ -11,6 +11,7 @@ pub(crate) const DEBOUNCE: Duration = Duration::from_millis(300);
 /// The footer bar under a file editor (`blame-footer-bar.tsx` `h-6`).
 pub(crate) const FOOTER_HEIGHT: f32 = 24.0;
 const FOOTER_FONT_SIZE: f32 = 11.0;
+const FOOTER_LINE_HEIGHT: f32 = 16.0;
 const FOOTER_PADDING_X: f32 = 8.0;
 const FOOTER_BORDER_WIDTH: f32 = 1.0;
 const MESSAGE_MAX_UTF16_UNITS: usize = 50;
@@ -186,8 +187,9 @@ pub(crate) fn paint_footer(
 ) {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, background);
-    painter.line_segment(
-        [rect.left_top(), rect.right_top()],
+    painter.hline(
+        rect.x_range(),
+        rect.top() + FOOTER_BORDER_WIDTH / 2.0,
         Stroke::new(FOOTER_BORDER_WIDTH, border),
     );
     let mut job = egui::text::LayoutJob::simple(
@@ -199,10 +201,17 @@ pub(crate) fn paint_footer(
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
     job.wrap.overflow_character = Some(ELLIPSIS);
+    for section in &mut job.sections {
+        section.format.line_height = Some(FOOTER_LINE_HEIGHT);
+    }
     let galley = painter.layout_job(job);
-    let top = rect.center().y - galley.size().y / 2.0;
-    painter.galley(
-        egui::pos2(rect.left() + FOOTER_PADDING_X, top),
+    let center = rect.center().y + FOOTER_BORDER_WIDTH / 2.0;
+    taide_native_ui::line_text::paint(
+        &painter,
+        egui::pos2(
+            rect.left() + FOOTER_PADDING_X,
+            center - galley.size().y / 2.0,
+        ),
         galley,
         foreground,
     );

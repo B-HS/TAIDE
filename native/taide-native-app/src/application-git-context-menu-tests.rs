@@ -123,7 +123,7 @@ fn check(
     context: &egui::Context,
     target: &Target,
     neutral: egui::Pos2,
-) -> egui::FullOutput {
+) {
     let secondary = egui::PointerButton::Secondary;
     frame(
         application,
@@ -188,7 +188,6 @@ fn check(
         "{}: not reopened",
         target.name
     );
-    released
 }
 
 fn target(name: &'static str, position: egui::Pos2, probe: &str, excluded: &[&str]) -> Target {
@@ -363,8 +362,11 @@ fn 실제_app_우클릭_메뉴는_macos에서_누를_때_그_자리에_열고_�
         ),
     ];
     for target in &git_targets {
-        let released = check(application, &context, target, git_neutral);
-        assert_items_without_icons(&released, target.name);
+        check(application, &context, target, git_neutral);
+        let shown = until(application, &context, "the menu settles", |_, _| {
+            !taide_native_ui::ui_menu::is_moving(&context)
+        });
+        assert_items_without_icons(&shown, target.name);
     }
     frame(
         application,

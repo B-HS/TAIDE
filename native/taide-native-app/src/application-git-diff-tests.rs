@@ -1624,3 +1624,122 @@ fn 실제_app_개명_diff_탭은_before_path의_원래_경로_blob을_원본으�
         "staged 쪽 원본은 원래 경로의 HEAD blob입니다"
     );
 }
+
+const MONACO_FONT_SIZE: f32 = 12.0;
+const MONACO_LINE_HEIGHT: f32 = 18.0;
+const MONACO_DECORATIONS_WIDTH: f32 = 10.0;
+const LARGE_EDITOR_FONT: u32 = 20;
+const FIRST_BRACKET_COLOR: egui::Color32 = egui::Color32::from_rgb(255, 215, 0);
+const BRACKETS_COMMITTED: &str = "fn alpha(first: u32) {}\n\nfn gamma() {}\n";
+const BRACKETS_EDITED: &str = "fn alpha(first: u32) {}\n\nfn GAMMA() {}\n";
+const BRACKETS_LINE: &str = "fn alpha(first: u32) {}";
+
+#[test]
+fn 실제_app_diff_탭은_파일_편집기_설정과_상관없이_원본_monaco_기본값인_12px_18px_줄과_줄_번호와_괄호_색과_overview_ruler로_그린다()
+ {
+    let mut workspace = Workspace::new("diff-defaults", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    let long = format!("{BRACKETS_EDITED}// {}\n", "word ".repeat(80));
+    fixture::repository(&root, &empty, &[("a.rs", BRACKETS_COMMITTED)]);
+    std::fs::write(root.join("a.rs"), &long).unwrap();
+    let context = launch_diff(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    assert!(
+        application.submit(HostCommand::Git(Command::PatchSettings(Box::new(
+            taide_model::settings::SettingsPatch {
+                editor_font_size: Some(LARGE_EDITOR_FONT),
+                editor_word_wrap: Some(true),
+                editor_line_numbers: Some(false),
+                editor_bracket_pair_colorization: Some(false),
+                ..Default::default()
+            }
+        ))))
+    );
+    until(
+        application,
+        &context,
+        "settings applied",
+        |application, _| application.editor.appearance.font.size == LARGE_EDITOR_FONT as f32,
+    );
+    open(
+        application,
+        &context,
+        &project,
+        diff_kind(real(&root.join("a.rs")), false, None),
+    );
+    let output = until(application, &context, "colored diff", |_, output| {
+        text_shapes(output, BRACKETS_LINE).count() == 2
+            && text_shapes(output, BRACKETS_LINE).all(|shape| {
+                shape
+                    .galley
+                    .job
+                    .sections
+                    .iter()
+                    .any(|section| section.format.color == FIRST_BRACKET_COLOR)
+            })
+    });
+    let first = text_shapes(&output, BRACKETS_LINE)
+        .max_by(|left, right| left.pos.x.total_cmp(&right.pos.x))
+        .unwrap();
+    for section in &first.galley.job.sections {
+        assert_eq!(section.format.font_id.size, MONACO_FONT_SIZE);
+    }
+    let changed = text_shapes(&output, "fn GAMMA() {}").next().unwrap();
+    assert_eq!(changed.pos.y - first.pos.y, 2.0 * MONACO_LINE_HEIGHT);
+    let number = text_shapes(&output, "1")
+        .filter(|shape| shape.pos.x < first.pos.x)
+        .max_by(|left, right| left.pos.x.total_cmp(&right.pos.x))
+        .expect("diff 의 줄 번호");
+    assert_eq!(
+        first.pos.x - (number.pos.x + number.galley.size().x),
+        MONACO_DECORATIONS_WIDTH
+    );
+    assert_eq!(
+        text_shapes(&output, long.lines().last().unwrap()).count(),
+        1,
+        "줄바꿈 설정을 따르지 않습니다"
+    );
+    let border = application.editor_state.editor_overview_colors.border;
+    let rulers = output
+        .shapes
+        .iter()
+        .filter(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) => rect.fill == border || rect.stroke.color == border,
+            egui::Shape::LineSegment { stroke, .. } => stroke.color == border,
+            _ => false,
+        })
+        .count();
+    assert!(rulers >= 2, "양쪽 편집기의 overview ruler 테두리: {rulers}");
+}
+
+#[test]
+fn 실제_app_diff_탭의_문서는_원본_monaco_모델처럼_내용에서_들여쓰기를_추정한다() {
+    const NARROW_INDENT: u32 = 2;
+    let source =
+        |name: &str| format!("fn {name}() {{\n  if true {{\n    call();\n  }}\n  call();\n}}\n");
+    let mut workspace = Workspace::new("diff-indent", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    fixture::repository(&root, &empty, &[("a.rs", source("alpha").as_str())]);
+    std::fs::write(root.join("a.rs"), source("omega")).unwrap();
+    let context = launch_diff(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    open(
+        application,
+        &context,
+        &project,
+        diff_kind(real(&root.join("a.rs")), false, None),
+    );
+    until(application, &context, "diff", |_, output| {
+        has_text(output, "fn omega() {")
+    });
+    let sizes = application
+        .store
+        .documents()
+        .snapshots()
+        .filter(|snapshot| matches!(snapshot.key, DocumentKey::Virtual(_)))
+        .map(|snapshot| snapshot.indent_options.map(|options| options.tab_size))
+        .collect::<Vec<_>>();
+    assert_eq!(sizes, [Some(NARROW_INDENT); 2]);
+}

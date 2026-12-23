@@ -1,5 +1,4 @@
-use std::sync::Arc;
-
+use egui::emath::GuiRounding;
 use egui::{self, Color32, FontId, Id, Key, Rect, Sense, Ui, pos2, vec2};
 use taide_model::error::AppResult;
 use taide_model::git::GitBranch;
@@ -7,19 +6,23 @@ use taide_model::ids::ProjectId;
 use taide_model::locale::ResolvedLocale;
 
 use crate::commands::ShellIntent;
+use crate::file_group_header::TEXT_XS_LINE_HEIGHT;
+use crate::git_scm::Line;
 use crate::intents::git::Intent;
 use crate::modal::Composition;
 use crate::tooltips;
 use crate::ui_command_list::{self, GROUP_PADDING, Navigation};
-use crate::ui_popover;
-use crate::ui_tokens::Tokens;
+use crate::ui_tokens::{RADIUS_SM, Tokens};
+use crate::{ui_focus, ui_menu, ui_popover};
 
-pub const TRIGGER_HEIGHT: f32 = 20.0;
+const TRIGGER_PADDING_Y: f32 = 2.0;
+/// The `py-0.5 text-xs` switcher button.
+pub const TRIGGER_HEIGHT: f32 = 2.0 * TRIGGER_PADDING_Y + TEXT_XS_LINE_HEIGHT;
+const LAYOUT_UNIT: f32 = 1.0 / 64.0;
 const TRIGGER_PADDING_X: f32 = 4.0;
 const TRIGGER_ICON_SIZE: f32 = 14.0;
 const TRIGGER_GAP: f32 = 6.0;
 const TRIGGER_TEXT_SIZE: f32 = 12.0;
-const TRIGGER_RADIUS: u8 = 2;
 const DISABLED_OPACITY: f32 = 0.5;
 const POPUP_WIDTH: f32 = 256.0;
 const BORDER_WIDTH: f32 = 1.0;
@@ -29,7 +32,6 @@ const ITEM_GAP: f32 = 8.0;
 const ITEM_ICON_SIZE: f32 = 16.0;
 const ITEM_TEXT_SIZE: f32 = 14.0;
 const CHECKOUT_TEXT_SIZE: f32 = 10.0;
-const ELLIPSIS: char = '…';
 const INPUT_EVENTS: egui::EventFilter = egui::EventFilter {
     tab: false,
     horizontal_arrows: true,
@@ -45,6 +47,7 @@ pub struct Appearance {
     pub muted: Color32,
     pub hover: Color32,
     pub accent: Color32,
+    pub focus_border: Color32,
     pub button_hover_foreground: Color32,
 }
 
@@ -83,11 +86,11 @@ pub trait PaintBranchIcon {
     ) -> AppResult<()>;
 }
 
-/// The branch picker's filter, open state and highlighted item: popover-local state kept for as
-/// long as the panel stays mounted (`branch-switcher.tsx`, cmdk's selected value).
+/// The branch picker's filter and highlighted item: popover-local state kept for as long as the
+/// panel stays mounted (`branch-switcher.tsx`, cmdk's selected value). Whether it is open is in
+/// egui's memory.
 #[derive(Clone, Default)]
 struct Picker {
-    is_open: bool,
     filter: String,
     active: usize,
     focus_input: bool,
@@ -156,30 +159,13 @@ fn trigger_font(ui: &Ui) -> FontId {
 
 /// The switcher button's natural width before the header shrinks it.
 pub fn trigger_width<V: BranchView + ?Sized>(ui: &Ui, view: &V, branch: Option<&str>) -> f32 {
-    let text = ui
-        .painter()
-        .layout_no_wrap(
-            label(view, branch),
-            trigger_font(ui),
-            view.appearance().foreground,
-        )
-        .size()
-        .x;
-    2.0 * TRIGGER_PADDING_X + TRIGGER_ICON_SIZE + TRIGGER_GAP + text
-}
-
-fn truncated(
-    ui: &Ui,
-    text: String,
-    font: FontId,
-    color: egui::Color32,
-    width: f32,
-) -> Arc<egui::Galley> {
-    let mut job = egui::text::LayoutJob::simple(text, font, color, width.max(0.0));
-    job.wrap.max_rows = 1;
-    job.wrap.break_anywhere = true;
-    job.wrap.overflow_character = Some(ELLIPSIS);
-    ui.painter().layout_job(job)
+    let text = Line::fixed(
+        ui,
+        label(view, branch),
+        trigger_font(ui),
+        view.appearance().foreground,
+    );
+    2.0 * TRIGGER_PADDING_X + TRIGGER_ICON_SIZE + TRIGGER_GAP + text.width
 }
 
 /// The header's branch switcher (`branch-switcher.tsx`): a trigger showing the current branch,
@@ -197,6 +183,7 @@ where
     I: PaintBranchIcon + ?Sized,
 {
     let id = view.mounted_id("git-branch-switcher");
+    let popup_id = id.with("popup");
     let mut picker: Picker = ui.data(|data| data.get_temp(id)).unwrap_or_default();
     let appearance = view.appearance();
     let is_enabled = branch.is_some();
@@ -211,8 +198,9 @@ where
         },
     );
     trigger.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, is_enabled, &aria));
+    let is_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
     ui.ctx().accesskit_node_builder(trigger.id, |node| {
-        node.set_expanded(picker.is_open);
+        node.set_expanded(is_open);
     });
     if is_enabled {
         view.tooltips().show(
@@ -223,16 +211,15 @@ where
         );
     }
     if is_enabled && trigger.hovered() {
-        ui.painter()
-            .rect_filled(rect, TRIGGER_RADIUS, appearance.hover);
+        ui.painter().rect_filled(rect, RADIUS_SM, appearance.hover);
     }
+    ui_focus::paint_outline(ui, &trigger, rect, RADIUS_SM, appearance.focus_border);
     let opacity = if is_enabled { 1.0 } else { DISABLED_OPACITY };
     let color = appearance.foreground.gamma_multiply(opacity);
-    let painter = ui.painter_at(rect);
     let icon = Rect::from_min_size(
         pos2(
             rect.left() + TRIGGER_PADDING_X,
-            rect.center().y - TRIGGER_ICON_SIZE / 2.0,
+            rect.center().y - TRIGGER_ICON_SIZE / 2.0 - LAYOUT_UNIT,
         ),
         vec2(TRIGGER_ICON_SIZE, TRIGGER_ICON_SIZE),
     );
@@ -240,28 +227,21 @@ where
         icons.paint_branch_icon(ui, icon, Icon::GitBranch, color, 0.0)?;
     }
     let text_left = icon.right() + TRIGGER_GAP;
-    let name = truncated(
+    Line::truncated(
         ui,
         label(view, branch),
         trigger_font(ui),
         color,
         rect.right() - TRIGGER_PADDING_X - text_left,
-    );
-    painter.galley(
-        pos2(text_left, rect.center().y - name.size().y / 2.0),
-        name,
-        color,
-    );
+    )
+    .paint(ui, text_left, rect.center().y, color);
     if trigger.clicked() {
-        picker.is_open = !picker.is_open;
-        if picker.is_open {
-            picker.active = 0;
-            picker.focus_input = true;
-        }
+        egui::Popup::toggle_id(ui.ctx(), popup_id);
+        picker.composition.reset();
+        picker.active = 0;
+        picker.focus_input = egui::Popup::is_id_open(ui.ctx(), popup_id);
     }
-    if picker.is_open {
-        popup(ui, &trigger, id, view, &mut picker, icons, intents)?;
-    }
+    popup(ui, &trigger, id, view, &mut picker, icons, intents)?;
     ui.data_mut(|data| data.insert_temp(id, picker));
     Ok(())
 }
@@ -282,10 +262,28 @@ where
     V: BranchView + ?Sized,
     I: PaintBranchIcon + ?Sized,
 {
+    let popup_id = id.with("popup");
+    let top =
+        (trigger.rect.bottom() + ui_popover::SIDE_OFFSET).round_to_pixels(ui.pixels_per_point());
+    let popover = egui::Popup::new(
+        popup_id,
+        ui.ctx().clone(),
+        egui::PopupAnchor::ParentRect(trigger.rect.with_max_y(top - ui_popover::SIDE_OFFSET)),
+        ui.layer_id(),
+    )
+    .open_memory(None)
+    .align(egui::RectAlign::BOTTOM_START)
+    .gap(ui_popover::SIDE_OFFSET)
+    .width(POPUP_WIDTH)
+    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+    .frame(egui::Frame::NONE);
+    if !egui::Popup::is_id_open(ui.ctx(), popup_id) {
+        ui_menu::show_popover(popover, |_| ());
+        return Ok(());
+    }
     let appearance = view.appearance();
     let input_id = id.with("filter");
-    let events = ui.input(|input| input.events.clone());
-    let is_composing = picker.composition.observe(&events);
+    let is_composing = ui_popover::guard_composition_escape(ui.ctx(), &mut picker.composition);
     let filter = picker.filter.clone();
     let listing = listing(view.branches(), &filter);
     let choices = listing.choices();
@@ -307,78 +305,71 @@ where
     }
     picker.active = picker.active.min(last);
     let tokens = Tokens::resolve(ui.ctx());
-    let shown = egui::Popup::new(
-        id.with("popup"),
-        ui.ctx().clone(),
-        egui::PopupAnchor::ParentRect(trigger.rect),
-        ui.layer_id(),
-    )
-    .open(true)
-    .align(egui::RectAlign::BOTTOM_START)
-    .gap(ui_popover::SIDE_OFFSET)
-    .width(POPUP_WIDTH)
-    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-    .frame(egui::Frame::NONE)
-    .show(|ui| -> AppResult<Option<(usize, Option<Choice>)>> {
-        ui_popover::frame(&tokens)
-            .inner_margin(0)
-            .fill(appearance.panel)
-            .show(ui, |ui| {
-                let width = POPUP_WIDTH - 2.0 * BORDER_WIDTH;
-                ui.set_width(width);
-                ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
-                let (row, _) = ui.allocate_exact_size(
-                    vec2(width, ui_command_list::INPUT_HEIGHT),
-                    Sense::hover(),
-                );
-                let layout = ui_command_list::paint_input(
-                    ui.painter(),
-                    row,
-                    tokens.popover_separator,
-                    appearance.foreground,
-                );
-                let input = ui_command_list::show_field(
-                    ui,
-                    layout.field,
-                    ui_command_list::field(
-                        &mut picker.filter,
-                        input_id,
-                        ui_command_list::TextSize::Sm,
+    let shown = ui_menu::show_popover(
+        popover,
+        |ui| -> AppResult<Option<(usize, Option<Choice>)>> {
+            ui_popover::frame(&tokens)
+                .inner_margin(0)
+                .fill(appearance.panel)
+                .show(ui, |ui| {
+                    let width = POPUP_WIDTH - 2.0 * BORDER_WIDTH;
+                    ui.set_width(width);
+                    ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+                    let (row, _) = ui.allocate_exact_size(
+                        vec2(width, ui_command_list::INPUT_HEIGHT),
+                        Sense::hover(),
+                    );
+                    let layout = ui_command_list::paint_input(
+                        ui.painter(),
+                        row,
+                        tokens.popover_separator,
                         appearance.foreground,
-                        &view.text("git.branchFilterPlaceholder"),
-                    ),
-                    appearance.muted,
-                );
-                if input.changed() {
-                    picker.active = 0;
-                }
-                if picker.focus_input && !ui.is_sizing_pass() {
-                    input.request_focus();
-                    picker.focus_input = false;
-                }
-                if input.has_focus() {
-                    ui.memory_mut(|memory| memory.set_focus_lock_filter(input_id, INPUT_EVENTS));
-                }
-                egui::ScrollArea::vertical()
-                    .id_salt(id.with("list"))
-                    .max_height(ui_command_list::LIST_MAX_HEIGHT)
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                    .show(ui, |ui| {
-                        Items {
-                            view,
-                            tokens: &tokens,
-                            id,
-                            active: picker.active,
-                            is_moved,
-                            width,
-                            index: 0,
-                        }
-                        .show(ui, &listing, &choices, icons)
-                    })
-                    .inner
-            })
-            .inner
-    });
+                    );
+                    let input = ui_command_list::show_field(
+                        ui,
+                        layout.field,
+                        ui_command_list::field(
+                            &mut picker.filter,
+                            input_id,
+                            ui_command_list::TextSize::Sm,
+                            appearance.foreground,
+                            &view.text("git.branchFilterPlaceholder"),
+                        ),
+                        appearance.muted,
+                    );
+                    if input.changed() {
+                        picker.active = 0;
+                    }
+                    if picker.focus_input && !ui.is_sizing_pass() {
+                        input.request_focus();
+                        picker.focus_input = false;
+                    }
+                    if input.has_focus() {
+                        ui.memory_mut(|memory| {
+                            memory.set_focus_lock_filter(input_id, INPUT_EVENTS)
+                        });
+                    }
+                    egui::ScrollArea::vertical()
+                        .id_salt(id.with("list"))
+                        .max_height(ui_command_list::LIST_MAX_HEIGHT)
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                        .show(ui, |ui| {
+                            Items {
+                                view,
+                                tokens: &tokens,
+                                id,
+                                active: picker.active,
+                                is_moved,
+                                width,
+                                index: 0,
+                            }
+                            .show(ui, &listing, &choices, icons)
+                        })
+                        .inner
+                })
+                .inner
+        },
+    );
     let Some(shown) = shown else {
         return Ok(());
     };
@@ -387,7 +378,6 @@ where
         picker.active = active;
     }
     let is_escape = ui.input(|input| input.key_pressed(Key::Escape));
-    let closes = shown.response.should_close() && !(is_escape && is_composing);
     if let Some(choice) = chosen.or(pointed.and_then(|(_, choice)| choice)) {
         let project = view.project().clone();
         intents.push(ShellIntent::Git(match choice {
@@ -399,9 +389,9 @@ where
             },
         }));
         *picker = Picker::default();
+        egui::Popup::close_id(ui.ctx(), popup_id);
         trigger.request_focus();
-    } else if closes {
-        picker.is_open = false;
+    } else if !egui::Popup::is_id_open(ui.ctx(), popup_id) {
         picker.composition.reset();
         if is_escape {
             ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape));
@@ -552,17 +542,14 @@ impl<V: BranchView + ?Sized> Items<'_, V> {
             right -= ITEM_GAP;
         }
         if branch.is_some_and(|branch| branch.is_remote) {
-            let hint = ui.painter().layout_no_wrap(
+            let hint = Line::fixed(
+                ui,
                 self.view.text("git.checkoutRemoteBranch"),
                 FontId::proportional(CHECKOUT_TEXT_SIZE),
                 appearance.muted,
             );
-            right -= hint.size().x;
-            ui.painter().galley(
-                pos2(right, rect.center().y - hint.size().y / 2.0),
-                hint,
-                appearance.muted,
-            );
+            right -= hint.width;
+            hint.paint(ui, right, rect.center().y, appearance.muted);
             right -= ITEM_GAP;
         }
         let color = if is_active {
@@ -571,18 +558,14 @@ impl<V: BranchView + ?Sized> Items<'_, V> {
             appearance.foreground
         };
         let left = glyph.right() + ITEM_GAP;
-        let name = truncated(
+        Line::truncated(
             ui,
             text.to_owned(),
             FontId::proportional(ITEM_TEXT_SIZE),
             color,
             right - left,
-        );
-        ui.painter().galley(
-            pos2(left, rect.center().y - name.size().y / 2.0),
-            name,
-            color,
-        );
+        )
+        .paint(ui, left, rect.center().y, color);
         let is_pointer_moving = ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO);
         if response.clicked() {
             return Ok(Some((index, Some(choice.clone()))));

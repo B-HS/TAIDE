@@ -111,15 +111,20 @@ pub fn context_menu<R>(
 /// its top at the pointer unless the window ends too soon.
 pub fn context_popup(response: &Response) -> (Popup<'_>, bool) {
     let is_opening = context_requested(response);
-    let menu = Popup::context_menu(response)
-        .gap(CONTEXT_SIDE_OFFSET)
-        .open_memory(if is_opening {
-            Some(SetOpenCommand::Bool(true))
-        } else {
-            response.clicked().then_some(SetOpenCommand::Bool(false))
-        });
+    let menu = Popup::context_menu(response).open_memory(if is_opening {
+        Some(SetOpenCommand::Bool(true))
+    } else {
+        response.clicked().then_some(SetOpenCommand::Bool(false))
+    });
+    (place_context(menu), is_opening)
+}
+
+/// Puts a context menu anchored at the pointer where [`context_popup`] opens one, for a list whose
+/// rows share one menu.
+pub fn place_context(menu: Popup<'_>) -> Popup<'_> {
+    let menu = menu.gap(CONTEXT_SIDE_OFFSET);
     let side = context_side(&menu);
-    (menu.align(side).align_alternatives(&[]), is_opening)
+    menu.align(side).align_alternatives(&[])
 }
 
 fn context_side(menu: &Popup<'_>) -> RectAlign {
@@ -227,12 +232,21 @@ pub fn register_choice(response: &Response) {
 /// and slide in, 150ms of fade and zoom out. The popup keeps its open state in egui's memory, and
 /// its owner calls this every pass, open or not, so the menu can close with its transition.
 pub fn show<R>(popup: Popup<'_>, add: impl FnOnce(&mut Ui) -> R) -> Option<InnerResponse<R>> {
-    show_moving(popup, false, add)
+    show_moving(popup, false, true, add)
+}
+
+/// [`show`] for a Radix popover (`PopoverContent`), which fades and zooms without sliding.
+pub fn show_popover<R>(
+    popup: Popup<'_>,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<InnerResponse<R>> {
+    show_moving(popup, false, false, add)
 }
 
 fn show_moving<R>(
     popup: Popup<'_>,
     is_reopened: bool,
+    slides: bool,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<InnerResponse<R>> {
     let context = popup.ctx().clone();
@@ -250,6 +264,7 @@ fn show_moving<R>(
                 align,
                 parent: None,
                 is_reopened,
+                slides,
             },
         ),
         (Some(_), None) => motion::measure(&context),
@@ -269,7 +284,9 @@ pub fn show_context<R>(
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<InnerResponse<R>> {
     let press = is_opening.then_some(PointerButton::Secondary);
-    show_pressed(popup, press, |popup| show_moving(popup, is_opening, add))
+    show_pressed(popup, press, |popup| {
+        show_moving(popup, is_opening, true, add)
+    })
 }
 
 /// [`show_context`] for a menu Monaco draws, which closes at once (Monaco `contextMenuHandler`
@@ -439,7 +456,7 @@ pub fn dropdown<R>(
     );
     let press = is_opening.then_some(PointerButton::Primary);
     show_pressed(menu, press, |menu| {
-        show_moving(menu, is_opening, |ui| content(ui, add))
+        show_moving(menu, is_opening, true, |ui| content(ui, add))
     })
 }
 
@@ -785,6 +802,7 @@ fn show_submenu<R>(
                     },
                     parent: Some(ui.layer_id().id),
                     is_reopened: false,
+                    slides: true,
                 },
             );
         }
@@ -1331,6 +1349,16 @@ pub fn is_open(context: &egui::Context) -> bool {
 /// Items taller than the window scroll vertically with a hidden scrollbar and the keyboard-focused
 /// item is scrolled into view (`max-h-(--radix-…-available-height) overflow-y-auto scrollbar-hidden`).
 pub fn content<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui, &mut Menu) -> R) -> R {
+    content_from(ui, false, add)
+}
+
+/// [`content`] whose first item, not the menu itself, takes focus when the menu opens (Monaco
+/// `autoSelectFirstItem`).
+pub fn content_from_first_item<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui, &mut Menu) -> R) -> R {
+    content_from(ui, true, add)
+}
+
+fn content_from<R>(ui: &mut Ui, focus_first: bool, add: impl FnOnce(&mut Ui, &mut Menu) -> R) -> R {
     let owner = ui.id().with(OWNER_SALT);
     let level_id = owner.with(ui.ctx().viewport_id());
     let pass = ui.ctx().cumulative_pass_nr();
@@ -1343,7 +1371,8 @@ pub fn content<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui, &mut Menu) -> R) -> R {
     if is_opening {
         level = Level {
             restore: ui.memory(|memory| memory.focused()),
-            focus_owner: true,
+            focus_owner: !focus_first,
+            focus_first,
             ..Level::default()
         };
     }

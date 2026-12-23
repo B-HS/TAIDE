@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use egui::emath::GuiRounding;
 use egui::{
     self, Color32, FontId, Id, Rect, Sense, Ui, pos2,
     text::{LayoutJob, TextFormat},
@@ -10,7 +11,9 @@ use taide_model::locale::ResolvedLocale;
 use taide_model::search::{SearchFileMatches, SearchLineMatch};
 
 use crate::explorer::PaintIcon;
+use crate::file_group_header::{TEXT_XS_LINE_HEIGHT, TabularText};
 use crate::icons::glyphs::Glyph;
+use crate::line_text;
 
 const GROUP_HEADER_HEIGHT: f32 = 20.0;
 const MATCH_LINE_HEIGHT: f32 = 16.0;
@@ -215,12 +218,14 @@ fn paint_line(ui: &Ui, rect: Rect, job: LayoutJob) -> f32 {
     job.wrap.max_width = rect.width().max(0.0);
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
+    for section in &mut job.sections {
+        section.format.line_height = Some(TEXT_XS_LINE_HEIGHT);
+    }
     let galley = ui.painter().layout_job(job);
     let width = galley.size().x;
     let position = rect.left_center() - vec2(0.0, galley.size().y / 2.0);
-    ui.painter()
-        .with_clip_rect(rect.intersect(ui.clip_rect()))
-        .galley(position, galley, Color32::PLACEHOLDER);
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    line_text::paint(&painter, position, galley, Color32::PLACEHOLDER);
     width
 }
 
@@ -230,15 +235,19 @@ fn text_job(text: &str, font: FontId, color: Color32) -> LayoutJob {
 
 fn paint_numbered(ui: &Ui, rect: Rect, line: u32, text: LayoutJob, color: Color32) {
     let number = Rect::from_min_size(rect.min, vec2(LINE_NUMBER_WIDTH, rect.height()));
-    ui.painter()
-        .with_clip_rect(number.intersect(ui.clip_rect()))
-        .text(
-            number.right_center(),
-            egui::Align2::RIGHT_CENTER,
-            line.to_string(),
-            FontId::proportional(TEXT_SIZE),
-            color,
-        );
+    let text_line = TabularText::new(
+        ui,
+        &line.to_string(),
+        FontId::proportional(TEXT_SIZE),
+        TEXT_XS_LINE_HEIGHT,
+        color,
+    );
+    let left = number.right() - text_line.width;
+    text_line.paint(
+        &ui.painter()
+            .with_clip_rect(number.intersect(ui.clip_rect())),
+        pos2(left, number.center().y),
+    );
     let content = Rect::from_min_max(pos2(number.right() + LINE_NUMBER_GAP, rect.top()), rect.max);
     paint_line(ui, content, text);
 }
@@ -272,6 +281,8 @@ where
     let mut actions = Vec::new();
     let mut inputs = crate::file_group_header::ActivationInputs::new(ui);
     ui.spacing_mut().item_spacing.y = 0.0;
+    let list_top = ui.max_rect().top();
+    let pixel_rounding = list_top.round_to_pixels(ui.pixels_per_point()) - list_top;
     crate::ui_scroll::show_viewport(
         ui,
         id,
@@ -289,7 +300,7 @@ where
                 .partition_point(|top| *top < viewport.max.y)
                 .saturating_add(OVERSCAN)
                 .min(rows.len());
-            let origin = ui.max_rect().min;
+            let origin = ui.max_rect().min - vec2(0.0, pixel_rounding);
             let width = ui.available_width();
             for index in start..end {
                 let rect = Rect::from_min_size(
@@ -334,6 +345,7 @@ where
                                 foreground: colors.foreground,
                                 muted: colors.muted,
                                 hover: colors.hover,
+                                focus: colors.focus_border,
                             },
                             icons,
                         )?;
@@ -355,9 +367,16 @@ where
                                 format!("{} {}", found.line, found.preview),
                             )
                         });
-                        if response.hovered() || response.has_focus() {
+                        if response.hovered() {
                             ui.painter().rect_filled(rect, 0.0, colors.hover);
                         }
+                        crate::ui_focus::paint_outline(
+                            ui,
+                            &response,
+                            rect,
+                            0.0,
+                            colors.focus_border,
+                        );
                         let content = Rect::from_min_max(
                             pos2(
                                 rect.left() + MATCH_INDENT,

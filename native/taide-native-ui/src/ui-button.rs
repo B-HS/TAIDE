@@ -163,6 +163,25 @@ impl<'a> Spec<'a> {
         self.width = width;
         self
     }
+
+    /// How wide the button is without `width`, for a row that shares its space before drawing it.
+    pub fn natural_width(&self, ui: &Ui) -> f32 {
+        let icon = self
+            .icon
+            .as_ref()
+            .map(|_| self.icon_size.unwrap_or(self.size.icon()));
+        let text = self.label.map(|label| {
+            label_galley(ui, label, self.size, Color32::PLACEHOLDER, None)
+                .size()
+                .x
+        });
+        let (gap, has_both) = (self.size.gap(), icon.is_some() && text.is_some());
+        let content = [icon, text, has_both.then_some(gap)]
+            .into_iter()
+            .flatten()
+            .sum::<f32>();
+        content + (self.size.padding(has_both) + self.variant.border()) * SIDES
+    }
 }
 
 fn foreground(spec: &Spec<'_>, hovered: bool, tokens: &Tokens) -> Color32 {

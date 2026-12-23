@@ -1185,10 +1185,10 @@ struct Parts<'a> {
     store: &'a mut taide_native_editor::store::EditorStore,
     editor: &'a taide_native_ui::editor_surface::NativeEditor,
     syntax: &'a mut crate::editor_syntax::EditorSyntax,
-    services: &'a AppServices,
     display: taide_native_ui::editor_display::EditorDisplayColors,
     brackets: taide_native_ui::editor_brackets::EditorBracketColors,
     sticky: taide_native_ui::editor_sticky_scroll::EditorStickyColors,
+    overview: taide_native_ui::editor_overview::OverviewColors,
     /// The editor's document symbol supply and the surface's project, for the collapsed region
     /// breadcrumbs over the modified document and each side's sticky scroll.
     outline: Option<(&'a crate::editor_symbols::State, &'a ProjectId)>,
@@ -1236,6 +1236,9 @@ fn open_surface(
                 .open_virtual(key, text, surface.language_id.to_owned(), false)
                 .map_err(editor_error)?,
         };
+        store
+            .configure_indentation(document, crate::git_diff::INDENTATION)
+            .map_err(editor_error)?;
         let view = store
             .attach_view(
                 ViewKey {
@@ -1267,19 +1270,19 @@ fn paint_surface(
         store,
         editor,
         syntax,
-        services,
         display,
         brackets,
         sticky,
+        overview,
         outline,
     } = parts;
     let editor_error = crate::application::editor_error;
-    let settings = services.state.settings.read();
-    let mut editor_presentation = crate::presentation_refresh::editor_presentation(&settings);
-    drop(settings);
+    let editor = &crate::git_diff::editor(ui, &editor.appearance);
+    let mut editor_presentation = crate::git_diff::presentation();
     editor_presentation.options.colors = Some(display);
     editor_presentation.options.bracket_colors = Some(brackets);
     editor_presentation.options.sticky_colors = Some(sticky);
+    editor_presentation.options.overview_colors = Some(overview);
     let original_snapshot = store
         .documents()
         .snapshot(documents[0])
@@ -2671,10 +2674,10 @@ impl NativeApplication {
             store: &mut self.store,
             editor: &self.editor,
             syntax: &mut self.editor_state.editor_syntax,
-            services: &self.services,
             display: self.editor_display_colors,
             brackets: self.editor_bracket_colors,
             sticky: self.editor_sticky_colors,
+            overview: self.editor_state.editor_overview_colors,
             outline: Some((&self.editor_state.editor_symbols, &project)),
         };
         let label = crate::presentation::message(&self.locale, "git.fileHistory", &[]);
@@ -3144,10 +3147,10 @@ impl AppSurfaces<'_> {
                 store: self.store,
                 editor: self.editor,
                 syntax: self.editor_syntax,
-                services: self.services,
                 display: self.editor_display_colors,
                 brackets: self.editor_bracket_colors,
                 sticky: self.editor_sticky_colors,
+                overview: self.editor_overview_colors,
                 outline: Some((self.editor_symbols, shown.project)),
             },
             &surface,
@@ -3248,10 +3251,10 @@ impl AppSurfaces<'_> {
                     store: self.store,
                     editor: self.editor,
                     syntax: self.editor_syntax,
-                    services: self.services,
                     display: self.editor_display_colors,
                     brackets: self.editor_bracket_colors,
                     sticky: self.editor_sticky_colors,
+                    overview: self.editor_overview_colors,
                     outline: Some((self.editor_symbols, project)),
                 },
                 &surface,

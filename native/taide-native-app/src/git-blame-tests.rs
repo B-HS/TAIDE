@@ -177,3 +177,50 @@ fn footer_칸은_파일_편집기_아래_24px을_떼어낸다() {
     assert_eq!(editor.bottom(), 86.0);
     assert_eq!(footer.unwrap().height(), super::FOOTER_HEIGHT);
 }
+
+const FOOTER: eframe::egui::Rect = eframe::egui::Rect::from_min_max(
+    eframe::egui::pos2(0.0, 40.0),
+    eframe::egui::pos2(200.0, 64.0),
+);
+const FOOTER_CENTER: f32 = 52.5;
+const FOOTER_TOLERANCE: f32 = 0.5;
+
+#[test]
+fn footer의_위_테두리는_원본_border_t처럼_상자_안_첫_1px_전부이고_글은_그_아래_23px의_가운데다() {
+    use eframe::egui::{self, Color32, Shape};
+    let (foreground, background, border) = (Color32::RED, Color32::BLUE, Color32::GREEN);
+    let context = egui::Context::default();
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        super::paint_footer(
+            ui,
+            FOOTER,
+            "Synthetic, 1 day ago".into(),
+            (foreground, background, border),
+        );
+    });
+    output.textures_delta.clear();
+    let lines = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::LineSegment { points, stroke } if stroke.color == border => Some((
+                points[0].y - stroke.width / 2.0,
+                points[0].y + stroke.width / 2.0,
+            )),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(lines, [(FOOTER.top(), FOOTER.top() + 1.0)]);
+    let text = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            Shape::Text(text) => Some(taide_native_ui::line_text::content_area(text)),
+            _ => None,
+        })
+        .expect("the footer text");
+    assert!(
+        (text.center().y - FOOTER_CENTER).abs() <= FOOTER_TOLERANCE,
+        "{text:?}"
+    );
+}

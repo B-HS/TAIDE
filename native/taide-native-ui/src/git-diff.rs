@@ -1,12 +1,17 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::diff_view::Colors;
-use egui::{Color32, Event, Key, Ui};
+use crate::editor_surface::{
+    CursorBlinking, CursorStyle, EditorAppearance, EditorDisplayOptions, EditorPresentation,
+    NativeEditor, RenderWhitespace,
+};
+use egui::{Color32, Event, FontFamily, FontId, Key, Ui};
 use taide_model::error::AppResult;
 use taide_model::git::StatusRow;
 use taide_model::ids::TabId;
 use taide_model::theme::{ResolvedTheme, ThemeType};
 use taide_native_editor::document::{DocumentId, DocumentKey, EditorError, VirtualSide};
+use taide_native_editor::indent::{IndentConfiguration, IndentOptions};
 use taide_native_editor::store::EditorStore;
 
 const DIAGONAL_FILL_DARK: Color32 = Color32::from_rgba_unmultiplied_const(0xcc, 0xcc, 0xcc, 0x33);
@@ -23,9 +28,53 @@ const DISABLED_FOREGROUND_LIGHT: Color32 =
 const OVERVIEW_BACKGROUND_DARK: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 3);
 const OVERVIEW_BACKGROUND_LIGHT: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 8);
 const OVERVIEW_ALPHA_FACTOR: u8 = 2;
+const FONT_SIZE: f32 = 12.0;
+const LINE_HEIGHT: f32 = 18.0;
+const TAB_SIZE: u32 = 4;
 pub const FAILED_TEXT_SIZE: f32 = 14.0;
 pub const ORIGINAL_WINDOW: &str = "taide-diff-original";
 pub const MODIFIED_WINDOW: &str = "taide-diff-modified";
+/// The indentation of a model Monaco creates itself: guessed from its text, four spaces otherwise.
+pub const INDENTATION: IndentConfiguration = IndentConfiguration {
+    defaults: IndentOptions {
+        tab_size: TAB_SIZE,
+        insert_spaces: true,
+    },
+    detect_indentation: true,
+};
+
+/// The editor of a diff surface in the colors of the file editor's `appearance`. The original
+/// creates its diff editors without font or display options (`diff-view.tsx`,
+/// `claude-diff-pane.tsx`), so they keep Monaco's defaults and never follow the editor settings.
+pub fn editor(ui: &Ui, appearance: &EditorAppearance) -> NativeEditor {
+    NativeEditor {
+        appearance: EditorAppearance {
+            font: FontId::new(FONT_SIZE, crate::font_families::diff(ui)),
+            line_height: LINE_HEIGHT,
+            line_numbers: true,
+            indent: " ".repeat(TAB_SIZE as usize),
+            ..appearance.clone()
+        },
+    }
+}
+
+/// Monaco's default display options, which every diff surface keeps like its font ([`editor`]).
+pub fn presentation() -> EditorPresentation {
+    EditorPresentation {
+        options: EditorDisplayOptions {
+            render_whitespace: RenderWhitespace::Selection,
+            cursor_style: CursorStyle::Line,
+            cursor_blinking: CursorBlinking::Blink,
+            scroll_beyond_last_line: true,
+            bracket_pair_colorization: true,
+            sticky_scroll: true,
+            bold_family: Some(FontFamily::Name(
+                crate::font_families::DIFF_BOLD_FAMILY.into(),
+            )),
+            ..Default::default()
+        },
+    }
+}
 
 /// Theme colors of the diff tab surface (`diff-pane.tsx`, monaco diff colors from `theme.ts`).
 #[derive(Debug, Clone, Copy, PartialEq)]

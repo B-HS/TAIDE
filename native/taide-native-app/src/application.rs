@@ -328,6 +328,7 @@ impl NativeApplication {
         presentation::apply_visuals(&egui, &appearances.visuals);
         presentation::apply_text_styles(&egui);
         presentation::disable_label_text_selection(&egui);
+        presentation::disable_scroll_fade(&egui);
         taide_native_ui::ui_focus::install(&egui);
         appearances.tokens.store(&egui);
         let shell = NativeShell {

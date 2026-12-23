@@ -25,6 +25,10 @@ const BODY_LEFT: f32 = 20.0;
 const BODY_RIGHT: f32 = 12.0;
 const BODY_TOP: f32 = 8.0;
 const HEADER_MARGIN: f32 = 4.0;
+const TITLE_SIZE: f32 = 13.0;
+const DETAIL_EM: f32 = 0.9;
+const DETAIL_MARGIN_EM: f32 = 0.5;
+const ACTIONS_RIGHT: f32 = 2.0;
 const PREVIOUS_ICON: char = '\u{eaa1}';
 const NEXT_ICON: char = '\u{ea9a}';
 const CLOSE_ICON: char = '\u{ea76}';
@@ -300,7 +304,11 @@ pub(crate) fn paint(ui: &mut Ui, frame: Frame<'_>) -> Output {
         .round()
         .min(frame.rect.width().max(0.0) / 2.0);
     let top = frame.rect.top() + arrow_height;
-    let body = Rect::from_min_max(pos2(frame.rect.left(), top), frame.rect.max);
+    let bottom = frame.rect.bottom() - arrow_height - BORDER_WIDTH * 2.0;
+    let body = Rect::from_min_max(
+        pos2(frame.rect.left(), top),
+        pos2(frame.rect.right(), bottom.max(top)),
+    );
     let arrow_x = frame
         .arrow_x
         .clamp(body.left() + arrow_height, body.right() - arrow_height);
@@ -314,18 +322,19 @@ pub(crate) fn paint(ui: &mut Ui, frame: Frame<'_>) -> Output {
         Stroke::NONE,
     ));
     painter.rect_filled(body, 0.0, frame.colors.background);
-    painter.rect_stroke(
-        body,
-        0.0,
-        Stroke::new(BORDER_WIDTH, border),
-        StrokeKind::Inside,
-    );
     let header_height = (frame.line_height * HEADER_RATIO).ceil();
-    let header = Rect::from_min_max(
-        body.min + vec2(BORDER_WIDTH, BORDER_WIDTH),
-        pos2(body.right() - BORDER_WIDTH, top + header_height),
+    let header = Rect::from_min_size(
+        body.min + vec2(0.0, BORDER_WIDTH),
+        vec2(body.width(), header_height),
     );
     painter.rect_filled(header, 0.0, border.gamma_multiply(HEADER_OPACITY));
+    for rule in [body.top(), header.bottom(), body.bottom() - BORDER_WIDTH] {
+        painter.hline(
+            body.x_range(),
+            rule + BORDER_WIDTH / 2.0,
+            Stroke::new(BORDER_WIDTH, border),
+        );
+    }
     let icon_font = if ui.fonts(|fonts| {
         fonts.definitions().families.contains_key(&FontFamily::Name(
             crate::editor_find_widget::ICON_FAMILY.into(),
@@ -345,7 +354,7 @@ pub(crate) fn paint(ui: &mut Ui, frame: Frame<'_>) -> Output {
     };
     painter.text(
         pos2(
-            header.left() + HEADER_MARGIN + ICON_SIZE / 2.0,
+            header.left() + BODY_LEFT + ICON_SIZE / 2.0,
             header.center().y,
         ),
         Align2::CENTER_CENTER,
@@ -355,10 +364,13 @@ pub(crate) fn paint(ui: &mut Ui, frame: Frame<'_>) -> Output {
     );
     let label_rect = Rect::from_min_max(
         pos2(
-            header.left() + ICON_SIZE + HEADER_MARGIN * 2.0,
+            header.left() + BODY_LEFT + ICON_SIZE + HEADER_MARGIN,
             header.top(),
         ),
-        pos2(header.right() - BUTTON_SIZE * BUTTON_COUNT, header.bottom()),
+        pos2(
+            header.right() - ACTIONS_RIGHT - BUTTON_SIZE * BUTTON_COUNT,
+            header.bottom(),
+        ),
     );
     let count = &frame.widget.coordinate;
     let detail = format!(
@@ -376,23 +388,25 @@ pub(crate) fn paint(ui: &mut Ui, frame: Frame<'_>) -> Output {
         &frame.widget.title,
         0.0,
         TextFormat {
-            font_id: frame.font.clone(),
+            font_id: FontId::proportional(TITLE_SIZE),
             color: frame.colors.heading,
             ..Default::default()
         },
     );
+    let detail_size = TITLE_SIZE * DETAIL_EM;
     title.append(
         &detail,
-        HEADER_MARGIN,
+        detail_size * DETAIL_MARGIN_EM,
         TextFormat {
-            font_id: frame.font.clone(),
+            font_id: FontId::proportional(detail_size),
             color: frame.colors.detail,
             ..Default::default()
         },
     );
     let title_painter = painter.with_clip_rect(label_rect.intersect(ui.clip_rect()));
     let galley = title_painter.layout_job(title);
-    title_painter.galley(
+    crate::line_text::paint(
+        &title_painter,
         pos2(
             label_rect.left(),
             label_rect.center().y - galley.size().y / 2.0,
@@ -410,7 +424,7 @@ pub(crate) fn paint(ui: &mut Ui, frame: Frame<'_>) -> Output {
     {
         let rect = Rect::from_center_size(
             pos2(
-                header.right() - BUTTON_SIZE * (BUTTON_COUNT - index as f32 - 0.5),
+                header.right() - ACTIONS_RIGHT - BUTTON_SIZE * (BUTTON_COUNT - index as f32 - 0.5),
                 header.center().y,
             ),
             vec2(BUTTON_SIZE, BUTTON_SIZE),
@@ -453,7 +467,10 @@ pub(crate) fn paint(ui: &mut Ui, frame: Frame<'_>) -> Output {
             .on_hover_cursor(egui::CursorIcon::PointingHand);
     }
     let content = Rect::from_min_max(
-        pos2(body.left() + BODY_LEFT, header.bottom() + BODY_TOP),
+        pos2(
+            body.left() + BODY_LEFT,
+            header.bottom() + BORDER_WIDTH + BODY_TOP,
+        ),
         pos2(body.right() - BODY_RIGHT, body.bottom() - BORDER_WIDTH),
     );
     let mut message_ui = ui.new_child(
@@ -491,11 +508,7 @@ pub(crate) fn paint(ui: &mut Ui, frame: Frame<'_>) -> Output {
                     ..format
                 },
             );
-            ui.add(
-                egui::Label::new(job)
-                    .selectable(true)
-                    .wrap_mode(egui::TextWrapMode::Extend),
-            );
+            ui.add(crate::line_text::Label::new(job).selectable(true).extend());
         });
     output
 }

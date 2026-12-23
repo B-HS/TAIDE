@@ -58,6 +58,8 @@ struct Scene {
     files: Option<Result<Vec<CommitFile>, AppError>>,
     graph_size: f32,
     width: f32,
+    height: f32,
+    branches: Vec<GitBranch>,
     resized: Vec<Option<f32>>,
 }
 
@@ -117,6 +119,8 @@ impl Scene {
             files: None,
             graph_size: GRAPH_SIZE,
             width,
+            height: HEIGHT,
+            branches: Vec::new(),
             resized: Vec::new(),
         }
     }
@@ -136,7 +140,7 @@ impl Scene {
             panel: panels.panel(&harness.project, &harness.slot),
             is_initializing: false,
             remotes: &[],
-            branches: &[],
+            branches: &self.branches,
             stashes: &self.stashes,
             is_stashing: self.is_stashing,
             is_syncing: false,
@@ -163,19 +167,28 @@ impl Scene {
         };
         let mut intents = Vec::new();
         let (glyphs, icons) = (&mut harness.glyphs, &mut harness.icons);
-        let mut output =
-            harness
-                .context
-                .run_ui(scaled_input(egui::vec2(self.width, HEIGHT), events), |ui| {
-                    let mut deferred = crate::navigation_icons::Deferred::default();
-                    show(ui, &view, &mut deferred, &mut intents).unwrap();
-                    deferred.fill(glyphs, icons).unwrap();
-                });
+        let mut output = harness.context.run_ui(
+            scaled_input(egui::vec2(self.width, self.height), events),
+            |ui| {
+                let mut deferred = crate::navigation_icons::Deferred::default();
+                show(ui, &view, &mut deferred, &mut intents).unwrap();
+                deferred.fill(glyphs, icons).unwrap();
+            },
+        );
         output.textures_delta.clear();
         for intent in intents {
-            if let ShellIntent::Git(Intent::ResizeGraph { height, .. }) = intent {
-                self.resized.push(height);
-                panels.resize_graph(&harness.project, &harness.slot, height, Instant::now());
+            match intent {
+                ShellIntent::Git(Intent::ResizeGraph { height, .. }) => {
+                    self.resized.push(height);
+                    panels.resize_graph(&harness.project, &harness.slot, height, Instant::now());
+                }
+                ShellIntent::Git(Intent::RowMenu { target, .. }) => {
+                    panels.open_menu(&harness.project, &harness.slot, target);
+                }
+                ShellIntent::Git(Intent::GraphMenu { commit, .. }) => {
+                    panels.open_graph_menu(&harness.project, &harness.slot, commit);
+                }
+                _ => {}
             }
         }
         panels.finish_frame();
@@ -226,7 +239,7 @@ impl Scene {
     }
 
     fn screen(&self) -> Rect {
-        Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(self.width, HEIGHT))
+        Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(self.width, self.height))
     }
 
     fn buttons(&self, output: &egui::FullOutput) -> Vec<Button> {
@@ -1421,3 +1434,6 @@ fn 그래프_분리선은_화살표로_조절하는_동안_변경_목록_초점�
 
 #[path = "git-tag-dialog-tests.rs"]
 mod tag_dialog_tests;
+
+#[path = "git-scm-parity-tests.rs"]
+mod parity_tests;

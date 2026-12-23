@@ -2962,3 +2962,258 @@ fn problems_머리의_심각도_필터와_닫기_버튼은_원본_items_center�
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+const ORIGINAL_ROW_HEIGHT: f32 = 20.0;
+const ORIGINAL_TEXT_LINE_HEIGHT: f32 = 16.0;
+const ORIGINAL_BORDER_WIDTH: f32 = 1.0;
+const ORIGINAL_SEVERITY_ICON_CENTER: f32 = 11.0;
+const ORIGINAL_SEVERITY_ICON_SIZE: f32 = 14.0;
+const LAYOUT_TOLERANCE: f32 = 0.05;
+
+fn parity_store() -> Store {
+    batch_store(Path::new("/tmp/한글.rs"), 2)
+}
+
+fn parity_frame(
+    context: &egui::Context,
+    views: &mut Views,
+    slot: &ShellSlotId,
+    store: &Store,
+    (appearance, locale): (&Appearance, &ResolvedLocale),
+) -> egui::FullOutput {
+    let mut output = egui::FullOutput::default();
+    for _ in 0..2 {
+        output = context.run_ui(input(Vec::new()), |ui| {
+            show_panel(views, ui, slot, store, locale, appearance).unwrap();
+        });
+        output.textures_delta.clear();
+    }
+    output
+}
+
+fn row_bounds(output: &egui::FullOutput) -> Vec<Rect> {
+    let mut rows = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .unwrap()
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.role() == egui::accesskit::Role::Button)
+        .filter_map(|(_, node)| node.bounds())
+        .map(|bounds| {
+            Rect::from_min_max(
+                egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+            )
+        })
+        .filter(|rect| rect.width() == WIDTH)
+        .collect::<Vec<_>>();
+    rows.sort_by(|a, b| a.top().total_cmp(&b.top()));
+    rows
+}
+
+#[test]
+fn problems_머리_아래_선은_원본_border_b처럼_내용_32px_바로_아래_1px이고_목록은_33px에서_시작하며_심각도_아이콘은_mt_0_5만큼_내려간다()
+ {
+    let (appearance, locale) = batch_appearance_locale();
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let slot = ShellSlotId::new();
+    let mut views = Views::new("en-US").unwrap();
+    views.toggle(&slot);
+    let theme = (&appearance, &locale);
+    let output = parity_frame(&context, &mut views, &slot, &parity_store(), theme);
+    let border = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::LineSegment { points, stroke } if stroke.color == appearance.border => {
+                Some(points[0].y)
+            }
+            _ => None,
+        })
+        .expect("the header border");
+    let header = ORIGINAL_HEADER_PADDING_Y * 2.0 + ORIGINAL_HEADER_CONTENT_HEIGHT;
+    let rows = row_bounds(&output);
+    let mut failures = Vec::new();
+    if (border - header - ORIGINAL_BORDER_WIDTH / 2.0).abs() > LAYOUT_TOLERANCE {
+        failures.push(format!("border at {border} under a {header} header"));
+    }
+    if rows.len() != 3 {
+        failures.push(format!("rows {rows:?}"));
+    }
+    for (index, row) in rows.iter().enumerate() {
+        let top = header + ORIGINAL_BORDER_WIDTH + ORIGINAL_ROW_HEIGHT * index as f32;
+        if (row.top() - top).abs() > LAYOUT_TOLERANCE {
+            failures.push(format!("row {index} starts at {} not {top}", row.top()));
+        }
+        if index == 0 {
+            continue;
+        }
+        let icons = taide_native_ui::button_audit::content(&output, *row)
+            .into_iter()
+            .filter(|content| {
+                content.kind == taide_native_ui::button_audit::Kind::Icon
+                    && content.rect.width() == ORIGINAL_SEVERITY_ICON_SIZE
+            })
+            .map(|content| content.rect.center().y - row.top())
+            .collect::<Vec<_>>();
+        if icons != [ORIGINAL_SEVERITY_ICON_CENTER] {
+            failures.push(format!("row {index} icon centers {icons:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn problems_머리와_행의_글은_원본_text_xs_16px_줄_상자_가운데에_그린다() {
+    let (appearance, locale) = batch_appearance_locale();
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let slot = ShellSlotId::new();
+    let mut views = Views::new("en-US").unwrap();
+    views.toggle(&slot);
+    let theme = (&appearance, &locale);
+    let output = parity_frame(&context, &mut views, &slot, &parity_store(), theme);
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(WIDTH, HEIGHT));
+    let mut failures = taide_native_ui::button_audit::line_box_findings(&output, screen);
+    let mut measured = 0;
+    for content in taide_native_ui::button_audit::content(&output, screen) {
+        if content.kind != taide_native_ui::button_audit::Kind::Text {
+            continue;
+        }
+        measured += 1;
+        if (content.rect.height() - ORIGINAL_TEXT_LINE_HEIGHT).abs() > LAYOUT_TOLERANCE {
+            failures.push(format!("{:?} is not one text-xs line", content.rect));
+        }
+    }
+    if measured == 0 {
+        failures.push("no text is drawn".into());
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn problems_필터의_개수는_시스템_ui_글꼴에서도_원본_tabular_nums처럼_0과_1의_폭이_같아_단추_폭이_바뀌지_않는다()
+ {
+    let families = crate::editor_fonts::Families {
+        terminal: crate::terminal_fonts::Requested::Default,
+        editor: crate::terminal_fonts::Requested::Default,
+        language: "en".into(),
+    };
+    let fonts = crate::terminal_fonts::load(&families).unwrap();
+    let (appearance, locale) = batch_appearance_locale();
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    context.set_fonts(fonts.definitions.clone());
+    let slot = ShellSlotId::new();
+    let mut views = Views::new("en-US").unwrap();
+    views.toggle(&slot);
+    let theme = (&appearance, &locale);
+    let one = batch_store(Path::new("/tmp/a.rs"), 1);
+    let [empty, counted] = [&Store::default(), &one].map(|store| {
+        let output = parity_frame(&context, &mut views, &slot, store, theme);
+        let header = Rect::from_min_size(egui::Pos2::ZERO, vec2(WIDTH, 32.0));
+        let mut buttons = taide_native_ui::button_audit::buttons(&output, header)
+            .iter()
+            .map(|button| button.rect.x_range())
+            .collect::<Vec<_>>();
+        buttons.sort_by(|a, b| a.min.total_cmp(&b.min));
+        buttons
+    });
+    assert_eq!(empty.len(), HEADER_MIN_BUTTONS);
+    assert!(
+        empty.iter().zip(&counted).all(|(empty, counted)| {
+            (empty.min - counted.min).abs() <= LAYOUT_TOLERANCE
+                && (empty.max - counted.max).abs() <= LAYOUT_TOLERANCE
+        }),
+        "{empty:?} {counted:?}"
+    );
+    let digit = |digit: &str| {
+        context.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(
+                    digit.into(),
+                    FontId::proportional(TEXT_SIZE),
+                    Color32::WHITE,
+                )
+                .size()
+                .x
+        })
+    };
+    assert!(
+        digit("1") < digit("0"),
+        "the font draws proportional digits"
+    );
+}
+
+#[test]
+fn problems_행과_닫기_버튼의_키보드_초점은_원본처럼_hover_바탕_없이_app_focus_border_테두리만_그린다()
+ {
+    let (appearance, locale) = batch_appearance_locale();
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    taide_native_ui::ui_focus::install(&context);
+    let slot = ShellSlotId::new();
+    let mut views = Views::new("en-US").unwrap();
+    views.toggle(&slot);
+    let theme = (&appearance, &locale);
+    let store = parity_store();
+    let output = parity_frame(&context, &mut views, &slot, &store, theme);
+    let close = crate::presentation::message(&locale, "common.close", &[]);
+    let nodes = output
+        .platform_output
+        .accesskit_update
+        .unwrap()
+        .nodes
+        .into_iter()
+        .filter(|(_, node)| {
+            node.role() == egui::accesskit::Role::Button
+                && (node.label() == Some(close.as_str())
+                    || node
+                        .bounds()
+                        .is_some_and(|bounds| (bounds.x1 - bounds.x0) as f32 == WIDTH))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(nodes.len(), 4);
+    let mut failures = Vec::new();
+    for (id, node) in nodes {
+        let label = node.label().unwrap_or_default().to_owned();
+        let mut moved = context.run_ui(
+            input(vec![egui::Event::AccessKitActionRequest(
+                egui::accesskit::ActionRequest {
+                    action: egui::accesskit::Action::Focus,
+                    target_tree: egui::accesskit::TreeId::ROOT,
+                    target_node: id,
+                    data: None,
+                },
+            )]),
+            |ui| {
+                show_panel(&mut views, ui, &slot, &store, &locale, &appearance).unwrap();
+            },
+        );
+        moved.textures_delta.clear();
+        let output = parity_frame(&context, &mut views, &slot, &store, theme);
+        let rects = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(shape) => Some(shape.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let outlines = rects
+            .iter()
+            .filter(|shape| shape.stroke == Stroke::new(ORIGINAL_BORDER_WIDTH, appearance.focus))
+            .count();
+        let fills = rects
+            .iter()
+            .filter(|shape| shape.fill == appearance.hover)
+            .count();
+        if (outlines, fills) != (1, 0) {
+            failures.push(format!("{label}: {outlines} outlines, {fills} hover fills"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

@@ -65,8 +65,26 @@ impl FoldControlFade {
     }
 }
 
+/// The columns before an editor's text (monaco `lineNumbersMinChars` and `glyphMargin`). The default
+/// is what the file editors set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GutterOptions {
+    pub line_numbers_min_chars: usize,
+    pub glyph_margin: bool,
+}
+
+impl Default for GutterOptions {
+    fn default() -> Self {
+        Self {
+            line_numbers_min_chars: LINE_NUMBERS_MIN_CHARS,
+            glyph_margin: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Gutter {
+    glyph_margin_width: f32,
     line_numbers_width: f32,
     decorations_width: f32,
 }
@@ -77,9 +95,13 @@ impl Gutter {
         line_count: usize,
         appearance: &EditorAppearance,
         has_folding: bool,
+        options: GutterOptions,
     ) -> Self {
         let line_numbers_width = if appearance.line_numbers {
-            let digits = line_count.to_string().len().max(LINE_NUMBERS_MIN_CHARS);
+            let digits = line_count
+                .to_string()
+                .len()
+                .max(options.line_numbers_min_chars);
             (digits as f32 * max_digit_width(painter, appearance)).round()
         } else {
             0.0
@@ -90,13 +112,22 @@ impl Gutter {
             0.0
         };
         Self {
+            glyph_margin_width: if options.glyph_margin {
+                appearance.line_height
+            } else {
+                0.0
+            },
             line_numbers_width,
             decorations_width: LINE_DECORATIONS_WIDTH + folding_controls_width,
         }
     }
 
     pub(crate) fn width(&self) -> f32 {
-        self.line_numbers_width + self.decorations_width
+        self.glyph_margin_width + self.line_numbers_width + self.decorations_width
+    }
+
+    fn lane_left(&self, left: f32) -> f32 {
+        left + self.glyph_margin_width + self.line_numbers_width
     }
 
     pub(crate) fn line_numbers_width(&self) -> f32 {
@@ -104,12 +135,12 @@ impl Gutter {
     }
 
     pub(crate) fn is_line_number(&self, left: f32, x: f32) -> bool {
-        left <= x && x < left + self.line_numbers_width
+        left + self.glyph_margin_width <= x && x < self.lane_left(left)
     }
 
     pub(crate) fn fold_click_zone(&self, left: f32) -> Rangef {
         Rangef::new(
-            left + self.line_numbers_width + FOLD_CONTROL_MARGIN + FOLD_CONTROL_CLICK_INSET,
+            self.lane_left(left) + FOLD_CONTROL_MARGIN + FOLD_CONTROL_CLICK_INSET,
             left + self.width(),
         )
     }
@@ -122,7 +153,7 @@ impl Gutter {
     ) -> Rect {
         Rect::from_center_size(
             pos2(
-                left + self.line_numbers_width
+                self.lane_left(left)
                     + FOLD_CONTROL_MARGIN
                     + self.decorations_width / CENTER_DIVISOR,
                 row.origin.y + appearance.line_height / CENTER_DIVISOR,
@@ -140,7 +171,7 @@ impl Gutter {
         decorations: &[FrameDecoration],
         line_number_color: Color32,
     ) {
-        let lane_left = left + self.line_numbers_width;
+        let lane_left = self.lane_left(left);
         let top = row.origin.y;
         let mut painted = Vec::new();
         for decoration in decorations {

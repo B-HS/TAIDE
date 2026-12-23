@@ -4,11 +4,14 @@ use eframe::egui::{FontData, FontDefinitions, FontFamily};
 use resvg::usvg::fontdb::{Database, Family, ID, Query, Weight};
 use taide_model::error::{AppError, AppResult};
 use taide_model::settings::Settings;
-use taide_native_ui::font_families::{EDITOR_BOLD_FAMILY, EDITOR_FAMILY};
+use taide_native_ui::font_families::{
+    DIFF_BOLD_FAMILY, DIFF_FAMILY, EDITOR_BOLD_FAMILY, EDITOR_FAMILY,
+};
 
 use crate::system_fonts::{Budget, Ledger};
 use crate::terminal_fonts::{Requested, face_data, fallback_names, named, requested, ui_monospace};
 
+const DIFF_FACE: &str = "Menlo";
 pub(crate) const WEIGHT_AXIS: &[u8; 4] = b"wght";
 
 pub(crate) fn family() -> FontFamily {
@@ -174,24 +177,46 @@ pub(crate) fn prepare(
             }
         }
     }
-    let mut bold: Vec<String> = Vec::new();
-    for (id, regular) in &slots {
+    let mut faces: Vec<(ID, String, String)> = Vec::new();
+    for (id, regular) in slots {
         let name = registry
             .face(
-                bold_face(database, *id),
+                bold_face(database, id),
                 Weight::BOLD,
-                format!("{EDITOR_BOLD_FAMILY}/{}", bold.len()),
+                format!("{EDITOR_BOLD_FAMILY}/{}", faces.len()),
             )
             .unwrap_or_else(|_| {
                 warnings.push("native editor bold font was refused; using regular weight".into());
                 regular.clone()
             });
-        if !bold.contains(&name) {
-            bold.push(name);
-        }
+        faces.push((id, regular, name));
     }
-    let regular = slots.into_iter().map(|(_, name)| name).collect();
-    for (name, mut chain) in [(EDITOR_FAMILY, regular), (EDITOR_BOLD_FAMILY, bold)] {
+    let chains = |faces: &[(ID, String, String)]| {
+        let regular = faces.iter().map(|(_, name, _)| name.clone()).collect();
+        let mut bold: Vec<String> = Vec::new();
+        for (_, _, name) in faces {
+            if !bold.contains(name) {
+                bold.push(name.clone());
+            }
+        }
+        (regular, bold)
+    };
+    let diff_face = named(database, DIFF_FACE, Weight::NORMAL);
+    let own_face = match requested {
+        Requested::Named(name) => named(database, name, Weight::NORMAL),
+        Requested::Default | Requested::Invalid => None,
+    }
+    .filter(|own| Some(*own) != diff_face);
+    let (regular, bold) = chains(&faces);
+    faces.retain(|(id, _, _)| Some(*id) != own_face);
+    faces.sort_by_key(|(id, _, _)| Some(*id) != diff_face);
+    let (diff, diff_bold) = chains(&faces);
+    for (name, mut chain) in [
+        (EDITOR_FAMILY, regular),
+        (EDITOR_BOLD_FAMILY, bold),
+        (DIFF_FAMILY, diff),
+        (DIFF_BOLD_FAMILY, diff_bold),
+    ] {
         chain.extend(fallback.clone());
         registry
             .definitions
@@ -422,6 +447,33 @@ mod tests {
             );
         }
         render(definitions);
+    }
+
+    #[test]
+    fn diff_글꼴은_편집기_글꼴_설정과_상관없이_원본_monaco_기본값처럼_menlo로_시작하고_사용자_글꼴을_넣지_않는다()
+     {
+        const DIFF_FACES: [usize; 4] = [3, 2, 5, 6];
+        const DIFF_BOLD_FACES: [usize; 4] = [4, 2, 5, 6];
+        let font = builtin();
+        let database = stack(&font);
+        for name in [None, Some(USER_FAMILY), Some(DIFF_FACE)] {
+            let mut definitions = FontDefinitions::default();
+            let mut remaining = usize::MAX;
+            prepare(
+                &database,
+                &mut definitions,
+                (&mut remaining, &mut Ledger::default()),
+                &requested(name),
+                (&[], &[]),
+            );
+            for (family, faces) in [
+                (DIFF_FAMILY, DIFF_FACES),
+                (DIFF_BOLD_FAMILY, DIFF_BOLD_FACES),
+            ] {
+                let names = chain(&definitions, &FontFamily::Name(family.into()));
+                assert_eq!(paddings(&definitions, &names, &font), faces, "{name:?}");
+            }
+        }
     }
 
     #[test]

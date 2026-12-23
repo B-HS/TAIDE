@@ -283,6 +283,12 @@ pub fn disable_label_text_selection(context: &egui::Context) {
     context.all_styles_mut(|style| style.interaction.selectable_labels = false);
 }
 
+/// Leaves the edges of scrolled content as they are: CSS overflow has no fade, egui shades the
+/// cut edges of every `ScrollArea` by default.
+pub fn disable_scroll_fade(context: &egui::Context) {
+    context.all_styles_mut(|style| style.spacing.scroll.fade.strength = 0.0);
+}
+
 pub fn editor_appearance(
     theme: &ResolvedTheme,
     settings: &Settings,

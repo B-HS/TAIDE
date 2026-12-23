@@ -1,12 +1,14 @@
 use std::collections::HashMap;
 
-use egui::{self, Color32, Id, Response, Stroke, Ui, vec2};
+use egui::{self, Color32, Id, Rect, Response, Ui, Vec2, vec2};
 use taide_model::locale::ResolvedLocale;
+
+use crate::lucide_icons::{self, Lucide};
+use crate::ui_focus;
+use crate::ui_tokens::RADIUS_SM;
 
 const BUTTON_SIZE: f32 = 24.0;
 const ICON_SIZE: f32 = 16.0;
-const ICON_VIEWBOX: f32 = 24.0;
-const ICON_STROKE: f32 = 2.0;
 pub const GAP: f32 = 2.0;
 pub const WIDTH: f32 = BUTTON_SIZE * 4.0 + GAP * 3.0;
 pub const KEYS: [&str; 4] = [
@@ -16,7 +18,33 @@ pub const KEYS: [&str; 4] = [
     "explorer.collapseAll",
 ];
 
-pub fn button(ui: &mut Ui, key: &str, id: Id, opacity: f32, locale: &ResolvedLocale) -> Response {
+/// The colors of `TOOLBAR_BUTTON_CLASS` (`file-tree-toolbar.tsx`) and of the keyboard focus outline.
+#[derive(Clone, Copy, Debug)]
+pub struct Colors {
+    pub icon: Color32,
+    pub hovered_icon: Color32,
+    pub hover: Color32,
+    pub focus: Color32,
+}
+
+fn icon(key: &str) -> Option<Lucide> {
+    match key {
+        "explorer.newFile" => Some(Lucide::FilePlus),
+        "explorer.newFolder" => Some(Lucide::FolderPlus),
+        "explorer.refresh" => Some(Lucide::RefreshCw),
+        "explorer.collapseAll" => Some(Lucide::ChevronsDownUp),
+        _ => None,
+    }
+}
+
+pub fn button(
+    ui: &mut Ui,
+    key: &str,
+    id: Id,
+    opacity: f32,
+    colors: Colors,
+    locale: &ResolvedLocale,
+) -> Response {
     let label = crate::presentation::message(locale, key, &[]);
     let (_, rect) = ui.allocate_space(vec2(BUTTON_SIZE, BUTTON_SIZE));
     let response = ui.interact(rect, id, egui::Sense::click());
@@ -26,73 +54,22 @@ pub fn button(ui: &mut Ui, key: &str, id: Id, opacity: f32, locale: &ResolvedLoc
     if ui.is_rect_visible(rect) {
         let mut painter = ui.painter().clone();
         painter.multiply_opacity(opacity);
-        let visuals = ui.style().interact(&response);
-        if response.hovered() || response.has_focus() {
-            painter.rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
+        let is_hovered = response.hovered();
+        if is_hovered {
+            painter.rect_filled(rect, RADIUS_SM, colors.hover);
         }
-        let scale = ICON_SIZE / ICON_VIEWBOX;
-        let origin = rect.center() - vec2(ICON_SIZE, ICON_SIZE) / 2.0;
-        let point = |value: [f32; 2]| origin + vec2(value[0], value[1]) * scale;
-        let stroke = Stroke::new(ICON_STROKE * scale, visuals.fg_stroke.color);
-        let lines = |values: &[[f32; 2]]| {
-            painter.add(egui::Shape::line(
-                values.iter().copied().map(point).collect(),
-                stroke,
-            ));
-        };
-        let curve = |values: [[f32; 2]; 4]| {
-            painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
-                values.map(point),
-                false,
-                Color32::TRANSPARENT,
-                stroke,
-            ));
-        };
-        match key {
-            "explorer.newFile" => {
-                lines(&[[6.0, 22.0], [18.0, 22.0]]);
-                curve([[18.0, 22.0], [19.105, 22.0], [20.0, 21.105], [20.0, 20.0]]);
-                lines(&[[20.0, 20.0], [20.0, 8.0], [14.0, 2.0], [6.0, 2.0]]);
-                curve([[6.0, 2.0], [4.895, 2.0], [4.0, 2.895], [4.0, 4.0]]);
-                lines(&[[4.0, 4.0], [4.0, 20.0]]);
-                curve([[4.0, 20.0], [4.0, 21.105], [4.895, 22.0], [6.0, 22.0]]);
-                lines(&[[14.0, 2.0], [14.0, 7.0]]);
-                curve([[14.0, 7.0], [14.0, 7.552], [14.448, 8.0], [15.0, 8.0]]);
-                lines(&[[15.0, 8.0], [20.0, 8.0]]);
-                lines(&[[9.0, 15.0], [15.0, 15.0]]);
-                lines(&[[12.0, 18.0], [12.0, 12.0]]);
-            }
-            "explorer.newFolder" => {
-                lines(&[[12.0, 10.0], [12.0, 16.0]]);
-                lines(&[[9.0, 13.0], [15.0, 13.0]]);
-                lines(&[[4.0, 20.0], [20.0, 20.0]]);
-                curve([[20.0, 20.0], [21.105, 20.0], [22.0, 19.105], [22.0, 18.0]]);
-                lines(&[[22.0, 18.0], [22.0, 8.0]]);
-                curve([[22.0, 8.0], [22.0, 6.895], [21.105, 6.0], [20.0, 6.0]]);
-                lines(&[[20.0, 6.0], [12.1, 6.0]]);
-                curve([[12.1, 6.0], [11.428, 6.0], [10.8, 5.662], [10.41, 5.1]]);
-                lines(&[[10.41, 5.1], [9.6, 3.9]]);
-                curve([[9.6, 3.9], [9.227, 3.33], [8.58, 3.0], [7.93, 3.0]]);
-                lines(&[[7.93, 3.0], [4.0, 3.0]]);
-                curve([[4.0, 3.0], [2.895, 3.0], [2.0, 3.895], [2.0, 5.0]]);
-                lines(&[[2.0, 5.0], [2.0, 18.0]]);
-                curve([[2.0, 18.0], [2.0, 19.105], [2.895, 20.0], [4.0, 20.0]]);
-            }
-            "explorer.refresh" => {
-                curve([[3.0, 12.0], [3.0, 7.03], [7.03, 3.0], [12.0, 3.0]]);
-                curve([[12.0, 3.0], [14.68, 3.0], [17.09, 4.09], [18.74, 5.74]]);
-                lines(&[[18.74, 5.74], [21.0, 8.0], [21.0, 3.0]]);
-                lines(&[[21.0, 8.0], [16.0, 8.0]]);
-                curve([[21.0, 12.0], [21.0, 16.97], [16.97, 21.0], [12.0, 21.0]]);
-                curve([[12.0, 21.0], [9.32, 21.0], [6.91, 19.91], [5.26, 18.26]]);
-                lines(&[[5.26, 18.26], [3.0, 16.0], [3.0, 21.0]]);
-                lines(&[[3.0, 16.0], [8.0, 16.0]]);
-            }
-            "explorer.collapseAll" => {
-                lines(&[[7.0, 20.0], [12.0, 15.0], [17.0, 20.0]]);
-                lines(&[[7.0, 4.0], [12.0, 9.0], [17.0, 4.0]]);
-            }
-            _ => {}
+        ui_focus::paint_outline(ui, &response, rect, RADIUS_SM, colors.focus);
+        if let Some(icon) = icon(key) {
+            lucide_icons::paint(
+                &painter,
+                Rect::from_center_size(rect.center(), Vec2::splat(ICON_SIZE)),
+                icon,
+                if is_hovered {
+                    colors.hovered_icon
+                } else {
+                    colors.icon
+                },
+            );
         }
     }
     response

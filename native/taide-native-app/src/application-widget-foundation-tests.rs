@@ -35,6 +35,19 @@ fn 실제_app의_모든_창_style은_글자를_원본처럼_덮인_만큼만_칠
 }
 
 #[test]
+fn 실제_app의_스크롤_영역은_원본_scroll_container처럼_가장자리를_흐리지_않는다() {
+    let (mut fixture, context) = launched("scroll-fade");
+    step(fixture.application.as_mut().unwrap(), &context, Vec::new());
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        assert_eq!(
+            context.style_of(theme).spacing.scroll.fade.strength,
+            0.0,
+            "{theme:?}"
+        );
+    }
+}
+
+#[test]
 fn 실제_app은_시작부터_누름과_키를_따라가_마우스_뒤에_준_초점에는_테두리를_그리지_않는다() {
     let (mut fixture, context) = launched("focus-visible");
     let application = fixture.application.as_mut().unwrap();

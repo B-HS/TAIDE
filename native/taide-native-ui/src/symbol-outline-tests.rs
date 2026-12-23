@@ -623,3 +623,54 @@ fn outline_심볼_행은_원본_flex_items_center_gap_1_5처럼_깊이마다_16p
     assert_eq!(measured, SWEEP_MEASURED);
     assert!(found.is_empty(), "{found:#?}");
 }
+
+#[test]
+fn 고른_심볼_행도_포인터를_올리면_원본_hover처럼_item_hover_색으로_바뀐다() {
+    let symbols = symbols();
+    let mut h = Harness::new();
+    let mut panel = Panel::default();
+    h.frame(&mut panel, scope(&symbols), Vec::new());
+    panel.select(0);
+    let (output, _) = h.frame(&mut panel, scope(&symbols), Vec::new());
+    let row = output.rows[0].1.rect;
+    let fill = |drawing: &egui::FullOutput| {
+        drawing
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(shape) if shape.rect == row => Some(shape.fill),
+                _ => None,
+            })
+    };
+    let (_, resting) = h.frame(&mut panel, scope(&symbols), Vec::new());
+    assert_eq!(fill(&resting), Some(h.appearance.focused));
+    let hover = vec![egui::Event::PointerMoved(row.center())];
+    h.frame(&mut panel, scope(&symbols), hover);
+    let (_, hovered) = h.frame(&mut panel, scope(&symbols), Vec::new());
+    assert_eq!(fill(&hovered), Some(h.appearance.hover));
+    assert_ne!(h.appearance.hover, h.appearance.focused);
+}
+
+#[test]
+fn outline_행의_이름과_세부_글은_원본_text_xs_16px_줄_상자_가운데에_그린다() {
+    let symbols = sweep_symbols();
+    let mut h = Harness::new();
+    let mut panel = Panel::default();
+    h.frame(&mut panel, scope(&symbols), Vec::new());
+    let (output, drawing) = h.frame(&mut panel, scope(&symbols), Vec::new());
+    let mut measured = 0;
+    let mut failures = Vec::new();
+    for (index, response) in &output.rows {
+        for content in crate::button_audit::content(&drawing, response.rect) {
+            if content.kind == crate::button_audit::Kind::Text {
+                measured += 1;
+                if content.rect.height() != 16.0 {
+                    failures.push(format!("{index}: {:?}", content.rect));
+                }
+            }
+        }
+    }
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, SCREEN);
+    failures.extend(crate::button_audit::line_box_findings(&drawing, screen));
+    assert!(measured > 0 && failures.is_empty(), "{failures:#?}");
+}
