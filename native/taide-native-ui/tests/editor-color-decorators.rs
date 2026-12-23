@@ -37,6 +37,10 @@ const INSERTED: &str = "xx ";
 const UNKNOWN_REVISION: u64 = 99;
 
 fn fixture() -> (Context, NativeEditor, EditorStore, ViewId, DocumentId) {
+    fixture_with(TEXT)
+}
+
+fn fixture_with(text: &str) -> (Context, NativeEditor, EditorStore, ViewId, DocumentId) {
     let mut store = EditorStore::new(EditorLimits {
         max_documents: 1,
         max_views: 1,
@@ -49,9 +53,9 @@ fn fixture() -> (Context, NativeEditor, EditorStore, ViewId, DocumentId) {
             "/synthetic/colors.css".into(),
             OpenedFile {
                 path: "/synthetic/colors.css".into(),
-                content: TEXT.into(),
+                content: text.into(),
                 language_id: "css".into(),
-                byte_size: TEXT.len().try_into().unwrap(),
+                byte_size: text.len().try_into().unwrap(),
                 line_count: 1,
                 tier: FileSizeTier::Normal,
                 read_only: false,
@@ -101,19 +105,30 @@ fn presentation(decorations: Option<ColorDecorations>) -> EditorPresentation {
 }
 
 fn decorations(document: DocumentId, revision: u64) -> ColorDecorations {
+    decorations_at(document, revision, &[COLOR])
+}
+
+fn decorations_at(
+    document: DocumentId,
+    revision: u64,
+    colors: &[std::ops::Range<usize>],
+) -> ColorDecorations {
     ColorDecorations {
         document,
         layer: Arc::new(DecorationLayer::new(
             revision,
             0,
-            vec![Decoration {
-                bytes: COLOR,
-                kind: DecorationKind::Inline(InlineStyle {
-                    background: Some(RED),
-                    ..Default::default()
-                }),
-                stickiness: Stickiness::AlwaysGrowsWhenTypingAtEdges,
-            }],
+            colors
+                .iter()
+                .map(|bytes| Decoration {
+                    bytes: bytes.clone(),
+                    kind: DecorationKind::Inline(InlineStyle {
+                        background: Some(RED),
+                        ..Default::default()
+                    }),
+                    stickiness: Stickiness::AlwaysGrowsWhenTypingAtEdges,
+                })
+                .collect(),
         )),
     }
 }
@@ -253,4 +268,80 @@ fn 이전_revision의_견본은_편집을_따라_옮겨_그리고_추적할_수_
     let untracked = presentation(Some(decorations(document, UNKNOWN_REVISION)));
     let (_, geometry) = show(&context, &editor, &mut store, view, &untracked);
     assert!(geometry.color_swatches().is_empty());
+}
+
+fn glyphs(shapes: &[ClippedShape]) -> Vec<(char, std::ops::Range<f32>)> {
+    flat(shapes)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            Shape::Text(text) if text.galley.job.text.contains('#') => Some(text),
+            _ => None,
+        })
+        .flat_map(|text| {
+            text.galley.rows.iter().flat_map(|row| {
+                let left = text.pos.x + row.pos.x;
+                row.glyphs.iter().map(move |glyph| {
+                    let start = left + glyph.pos.x;
+                    (glyph.chr, start..start + glyph.advance_width)
+                })
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn 견본은_줄_처음과_가운데와_이어진_색에서_모두_앞_글자와_색_글자_사이의_빈자리에_놓인다() {
+    const MARGIN_EM: f32 = 0.2;
+    const FIRST: std::ops::Range<usize> = 0..7;
+    for (text, colors) in [
+        (TEXT, vec![COLOR]),
+        ("#ff0000 b", vec![FIRST]),
+        ("#ff0000#00ff00", vec![FIRST, 7..14]),
+    ] {
+        let (context, editor, mut store, view, document) = fixture_with(text);
+        let decorated = presentation(Some(decorations_at(document, 0, &colors)));
+        show(&context, &editor, &mut store, view, &decorated);
+        let (shapes, geometry) = show(&context, &editor, &mut store, view, &decorated);
+        let glyphs = glyphs(&shapes);
+        let hashes = glyphs
+            .iter()
+            .enumerate()
+            .filter(|(_, (character, _))| *character == '#')
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        let swatches = geometry.color_swatches();
+        assert_eq!(swatches.len(), colors.len());
+        assert_eq!(hashes.len(), colors.len());
+        let line = geometry.caret_rect(0).unwrap();
+        for ((bytes, (byte, _, swatch)), hash) in colors.iter().zip(swatches).zip(hashes) {
+            assert_eq!(byte, bytes.start);
+            let before = hash
+                .checked_sub(2)
+                .map_or(line.left(), |previous| glyphs[previous].1.end);
+            let color = glyphs[hash].1.clone();
+            assert!(
+                (swatch.left() - before - MARGIN_EM * FONT_SIZE).abs() <= PIXEL_TOLERANCE,
+                "{text}: {swatch:?} is not right after {before}"
+            );
+            assert!(
+                (color.start - swatch.right() - MARGIN_EM * FONT_SIZE).abs() <= PIXEL_TOLERANCE,
+                "{text}: {swatch:?} touches {color:?}"
+            );
+            assert!((caret_x(&geometry, bytes.start) - before).abs() <= PIXEL_TOLERANCE);
+            assert!((caret_x(&geometry, bytes.start + 1) - color.end).abs() <= PIXEL_TOLERANCE);
+            let right_half = color.end - 1.0;
+            assert_eq!(
+                geometry.byte_at(pos2(right_half, line.center().y)),
+                Some(bytes.start + 1)
+            );
+            assert_eq!(
+                geometry.byte_at(pos2(color.start + 1.0, line.center().y)),
+                Some(bytes.start)
+            );
+            let selected = geometry.range_rects(bytes.clone())[0];
+            assert!((selected.left() - before).abs() <= PIXEL_TOLERANCE);
+            let last = glyphs[hash + bytes.len() - 1].1.end;
+            assert!((selected.right() - last).abs() <= PIXEL_TOLERANCE);
+        }
+    }
 }

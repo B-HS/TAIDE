@@ -1,0 +1,1532 @@
+[
+  {
+    "name": "두 번 넣은 줄바꿈",
+    "language": "plaintext",
+    "content": "    abc\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    \n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n\n    \n",
+        "selections": [
+          [
+            13,
+            13
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n\n\n    \n",
+        "selections": [
+          [
+            14,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "    abc\n\n\n    1\n",
+        "selections": [
+          [
+            15,
+            15
+          ]
+        ]
+      },
+      {
+        "key": "cmd+Z",
+        "content": "    abc\n\n    \n",
+        "selections": [
+          [
+            13,
+            13
+          ]
+        ]
+      },
+      {
+        "key": "cmd+Z",
+        "content": "    abc\n    \n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "key": "cmd+Z",
+        "content": "    abc\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "다른 줄로 옮겨 입력",
+    "language": "plaintext",
+    "content": "    abc\nxyz\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\nxyz\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    \nxyz\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "key": "ArrowDown",
+        "content": "    abc\n    \nxyz\n",
+        "selections": [
+          [
+            16,
+            16
+          ]
+        ]
+      },
+      {
+        "text": "12",
+        "content": "    abc\n\nxyz12\n",
+        "selections": [
+          [
+            14,
+            14
+          ]
+        ]
+      },
+      {
+        "key": "cmd+Z",
+        "content": "    abc\n    \nxyz\n",
+        "selections": [
+          [
+            16,
+            16
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "위 줄로 옮겨 입력",
+    "language": "plaintext",
+    "content": "    abc\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    \n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "key": "ArrowUp",
+        "content": "    abc\n    \n",
+        "selections": [
+          [
+            4,
+            4
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "    1abc\n\n",
+        "selections": [
+          [
+            5,
+            5
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "사용자가 친 공백",
+    "language": "plaintext",
+    "content": "    abc\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    \n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "text": " ",
+        "content": "    abc\n     \n",
+        "selections": [
+          [
+            13,
+            13
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n     \n     \n",
+        "selections": [
+          [
+            19,
+            19
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "    abc\n     \n     1\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "자동 들여쓰기 줄에 글자를 이어 침",
+    "language": "plaintext",
+    "content": "    abc\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    \n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "text": "1 ",
+        "content": "    abc\n    1 \n",
+        "selections": [
+          [
+            14,
+            14
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    1 \n    \n",
+        "selections": [
+          [
+            19,
+            19
+          ]
+        ]
+      },
+      {
+        "text": "2",
+        "content": "    abc\n    1 \n    2\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "아래에 줄 넣기",
+    "language": "plaintext",
+    "content": "    abc\n",
+    "steps": [
+      {
+        "select": [
+          [
+            5,
+            5
+          ]
+        ],
+        "content": "    abc\n",
+        "selections": [
+          [
+            5,
+            5
+          ]
+        ]
+      },
+      {
+        "key": "cmd+Enter",
+        "content": "    abc\n    \n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "key": "cmd+Enter",
+        "content": "    abc\n\n    \n",
+        "selections": [
+          [
+            13,
+            13
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "    abc\n\n    1\n",
+        "selections": [
+          [
+            14,
+            14
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "위에 줄 넣기",
+    "language": "plaintext",
+    "content": "    abc\n    def\n",
+    "steps": [
+      {
+        "select": [
+          [
+            13,
+            13
+          ]
+        ],
+        "content": "    abc\n    def\n",
+        "selections": [
+          [
+            13,
+            13
+          ]
+        ]
+      },
+      {
+        "key": "cmd+shift+Enter",
+        "content": "    abc\n    \n    def\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "key": "cmd+shift+Enter",
+        "content": "    abc\n    \n    \n    def\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "    abc\n    1\n    \n    def\n",
+        "selections": [
+          [
+            13,
+            13
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "공백뿐인 첫 줄 위에 줄 넣기",
+    "language": "plaintext",
+    "content": "    \nabc\n",
+    "steps": [
+      {
+        "select": [
+          [
+            2,
+            2
+          ]
+        ],
+        "content": "    \nabc\n",
+        "selections": [
+          [
+            2,
+            2
+          ]
+        ]
+      },
+      {
+        "key": "cmd+shift+Enter",
+        "content": "\n    \nabc\n",
+        "selections": [
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "1\n    \nabc\n",
+        "selections": [
+          [
+            1,
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "빈 줄의 Tab",
+    "language": "plaintext",
+    "content": "abc\n\nxyz\n",
+    "steps": [
+      {
+        "select": [
+          [
+            4,
+            4
+          ]
+        ],
+        "content": "abc\n\nxyz\n",
+        "selections": [
+          [
+            4,
+            4
+          ]
+        ]
+      },
+      {
+        "key": "Tab",
+        "content": "abc\n    \nxyz\n",
+        "selections": [
+          [
+            8,
+            8
+          ]
+        ]
+      },
+      {
+        "key": "ArrowDown",
+        "content": "abc\n    \nxyz\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "abc\n\nxyz1\n",
+        "selections": [
+          [
+            9,
+            9
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "자동 들여쓰기 뒤의 Tab",
+    "language": "plaintext",
+    "content": "    abc\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    \n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "key": "Tab",
+        "content": "    abc\n        \n",
+        "selections": [
+          [
+            16,
+            16
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n\n        \n",
+        "selections": [
+          [
+            17,
+            17
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "    abc\n\n        1\n",
+        "selections": [
+          [
+            18,
+            18
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "글자 앞의 Tab",
+    "language": "plaintext",
+    "content": "abc\nxyz\n",
+    "steps": [
+      {
+        "select": [
+          [
+            0,
+            0
+          ]
+        ],
+        "content": "abc\nxyz\n",
+        "selections": [
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      {
+        "key": "Tab",
+        "content": "    abc\nxyz\n",
+        "selections": [
+          [
+            4,
+            4
+          ]
+        ]
+      },
+      {
+        "key": "ArrowDown",
+        "content": "    abc\nxyz\n",
+        "selections": [
+          [
+            11,
+            11
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "    abc\nxyz1\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "자동 들여쓰기를 지움",
+    "language": "plaintext",
+    "content": "    abc\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    \n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "key": "Backspace",
+        "content": "    abc\n\n",
+        "selections": [
+          [
+            8,
+            8
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n\n\n",
+        "selections": [
+          [
+            9,
+            9
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "    abc\n\n1\n",
+        "selections": [
+          [
+            10,
+            10
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "공백 줄의 처음에서 줄바꿈",
+    "language": "plaintext",
+    "content": "    abc\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    \n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+A",
+        "content": "    abc\n    \n",
+        "selections": [
+          [
+            8,
+            8
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n\n\n",
+        "selections": [
+          [
+            9,
+            9
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "    abc\n\n1\n",
+        "selections": [
+          [
+            10,
+            10
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "여러 커서",
+    "language": "plaintext",
+    "content": "    abc\n  def\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ],
+          [
+            13,
+            13
+          ]
+        ],
+        "content": "    abc\n  def\n",
+        "selections": [
+          [
+            7,
+            7
+          ],
+          [
+            13,
+            13
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    \n  def\n  \n",
+        "selections": [
+          [
+            12,
+            12
+          ],
+          [
+            21,
+            21
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n\n    \n  def\n\n  \n",
+        "selections": [
+          [
+            13,
+            13
+          ],
+          [
+            23,
+            23
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "    abc\n\n    1\n  def\n\n  1\n",
+        "selections": [
+          [
+            14,
+            14
+          ],
+          [
+            25,
+            25
+          ]
+        ]
+      },
+      {
+        "key": "cmd+Z",
+        "content": "    abc\n    \n  def\n  \n",
+        "selections": [
+          [
+            12,
+            12
+          ],
+          [
+            21,
+            21
+          ]
+        ]
+      },
+      {
+        "key": "cmd+Z",
+        "content": "    abc\n  def\n",
+        "selections": [
+          [
+            7,
+            7
+          ],
+          [
+            13,
+            13
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "커서 하나만 고침에 닿음",
+    "language": "plaintext",
+    "content": "    abc\nxyz\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\nxyz\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    \nxyz\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "select": [
+          [
+            12,
+            12
+          ],
+          [
+            14,
+            15
+          ]
+        ],
+        "content": "    abc\n    \nxyz\n",
+        "selections": [
+          [
+            12,
+            12
+          ],
+          [
+            14,
+            15
+          ]
+        ]
+      },
+      {
+        "key": "Backspace",
+        "content": "    abc\n\nxz\n",
+        "selections": [
+          [
+            8,
+            8
+          ],
+          [
+            10,
+            10
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "여러 줄 선택을 덮어씀",
+    "language": "plaintext",
+    "content": "    abc\nxyz\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\nxyz\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    \nxyz\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "select": [
+          [
+            5,
+            14
+          ]
+        ],
+        "content": "    abc\n    \nxyz\n",
+        "selections": [
+          [
+            5,
+            14
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "    a1yz\n",
+        "selections": [
+          [
+            6,
+            6
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "실행 취소 뒤에는 정리하지 않음",
+    "language": "plaintext",
+    "content": "    abc\nxyz\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\nxyz\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    \nxyz\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n\n    \nxyz\n",
+        "selections": [
+          [
+            13,
+            13
+          ]
+        ]
+      },
+      {
+        "key": "cmd+Z",
+        "content": "    abc\n    \nxyz\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "select": [
+          [
+            15,
+            15
+          ]
+        ],
+        "content": "    abc\n    \nxyz\n",
+        "selections": [
+          [
+            15,
+            15
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "    abc\n    \nxy1z\n",
+        "selections": [
+          [
+            16,
+            16
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "다시 실행 뒤에는 정리하지 않음",
+    "language": "plaintext",
+    "content": "    abc\nxyz\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\nxyz\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    \nxyz\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "key": "cmd+Z",
+        "content": "    abc\nxyz\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "cmd+shift+Z",
+        "content": "    abc\n    \nxyz\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "select": [
+          [
+            15,
+            15
+          ]
+        ],
+        "content": "    abc\n    \nxyz\n",
+        "selections": [
+          [
+            15,
+            15
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "    abc\n    \nxy1z\n",
+        "selections": [
+          [
+            16,
+            16
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "옮겨서 지움",
+    "language": "plaintext",
+    "content": "    abc\nxyz\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\nxyz\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    \nxyz\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "select": [
+          [
+            15,
+            15
+          ]
+        ],
+        "content": "    abc\n    \nxyz\n",
+        "selections": [
+          [
+            15,
+            15
+          ]
+        ]
+      },
+      {
+        "key": "Backspace",
+        "content": "    abc\n\nxz\n",
+        "selections": [
+          [
+            10,
+            10
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "옮겨서 줄 옮기기",
+    "language": "plaintext",
+    "content": "    abc\nxyz\nuvw\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\nxyz\nuvw\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    \nxyz\nuvw\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "select": [
+          [
+            14,
+            14
+          ]
+        ],
+        "content": "    abc\n    \nxyz\nuvw\n",
+        "selections": [
+          [
+            14,
+            14
+          ]
+        ]
+      },
+      {
+        "key": "alt+ArrowDown",
+        "content": "    abc\n\nuvw\nxyz\n",
+        "selections": [
+          [
+            14,
+            14
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "CRLF 문서",
+    "language": "plaintext",
+    "content": "    abc\r\nxyz\r\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\r\nxyz\r\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\r\n    \r\nxyz\r\n",
+        "selections": [
+          [
+            13,
+            13
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\r\n\r\n    \r\nxyz\r\n",
+        "selections": [
+          [
+            15,
+            15
+          ]
+        ]
+      },
+      {
+        "key": "ArrowDown",
+        "content": "    abc\r\n\r\n    \r\nxyz\r\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "    abc\r\n\r\n\r\nxyz1\r\n",
+        "selections": [
+          [
+            17,
+            17
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "클래스 안의 빈 줄",
+    "language": "java",
+    "content": "class A {\n    int a = 1;\n}\n",
+    "steps": [
+      {
+        "select": [
+          [
+            24,
+            24
+          ]
+        ],
+        "content": "class A {\n    int a = 1;\n}\n",
+        "selections": [
+          [
+            24,
+            24
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "class A {\n    int a = 1;\n    \n}\n",
+        "selections": [
+          [
+            29,
+            29
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "class A {\n    int a = 1;\n\n    \n}\n",
+        "selections": [
+          [
+            30,
+            30
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "class A {\n    int a = 1;\n\n    1\n}\n",
+        "selections": [
+          [
+            31,
+            31
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "괄호 사이의 줄바꿈",
+    "language": "java",
+    "content": "class A {}\n",
+    "steps": [
+      {
+        "select": [
+          [
+            9,
+            9
+          ]
+        ],
+        "content": "class A {}\n",
+        "selections": [
+          [
+            9,
+            9
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "class A {\n    \n}\n",
+        "selections": [
+          [
+            14,
+            14
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "class A {\n\n    \n}\n",
+        "selections": [
+          [
+            15,
+            15
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "class A {\n\n    1\n}\n",
+        "selections": [
+          [
+            16,
+            16
+          ]
+        ]
+      },
+      {
+        "key": "cmd+Z",
+        "content": "class A {\n    \n}\n",
+        "selections": [
+          [
+            14,
+            14
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "괄호 사이에서 나누기",
+    "language": "java",
+    "content": "class A {}\n",
+    "steps": [
+      {
+        "select": [
+          [
+            9,
+            9
+          ]
+        ],
+        "content": "class A {}\n",
+        "selections": [
+          [
+            9,
+            9
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+O",
+        "content": "class A {\n    \n}\n",
+        "selections": [
+          [
+            9,
+            9
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "class A {1\n\n}\n",
+        "selections": [
+          [
+            10,
+            10
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "괄호 사이에 만든 줄을 떠남",
+    "language": "java",
+    "content": "class A {}\n",
+    "steps": [
+      {
+        "select": [
+          [
+            9,
+            9
+          ]
+        ],
+        "content": "class A {}\n",
+        "selections": [
+          [
+            9,
+            9
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "class A {\n    \n}\n",
+        "selections": [
+          [
+            14,
+            14
+          ]
+        ]
+      },
+      {
+        "key": "ArrowUp",
+        "content": "class A {\n    \n}\n",
+        "selections": [
+          [
+            4,
+            4
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "clas1s A {\n\n}\n",
+        "selections": [
+          [
+            5,
+            5
+          ]
+        ]
+      }
+    ]
+  }
+]

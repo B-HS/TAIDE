@@ -3349,3 +3349,50 @@ fn 포인터를_올린_제안_행은_원본처럼_list_hover_색이고_선택한
     assert_eq!(fill(&fixture, other), []);
     assert_eq!(fill(&fixture, selected), [Color32::BLUE]);
 }
+
+#[test]
+fn 제안이_몇_건뿐이면_상자는_원본처럼_항목_수만큼만_높고_아래가_좁으면_줄_위에_맞닿는다() {
+    const LABELS: [&str; 5] = ["foo", "fob", "fog", "fop", "fox"];
+    const BOTTOM_PADDING: f32 = 535.0;
+    for (top_padding, is_above) in [(0.0, false), (BOTTOM_PADDING, true)] {
+        for count in 1..=LABELS.len() {
+            let mut fixture = Fixture::new();
+            fixture.top_padding = top_padding;
+            fixture.completion.labels = LABELS[..count]
+                .iter()
+                .map(|label| (*label).into())
+                .collect();
+            fixture.open();
+            fixture.frame(0.3, Vec::new(), &[]);
+            let caret = fixture
+                .editor_geometry
+                .as_ref()
+                .unwrap()
+                .caret_rect(2)
+                .unwrap();
+            let list = fixture.geometry.list.unwrap();
+            assert_eq!(fixture.geometry.rows.len(), count);
+            assert_near(
+                list.height(),
+                count as f32 * LINE_HEIGHT + LIST_BORDER * 2.0,
+            );
+            let painted = fixture
+                .rectangles
+                .iter()
+                .find(|shape| {
+                    shape.fill == Color32::DARK_GRAY
+                        && (shape.rect.width() - list.width()).abs() < 2.5
+                })
+                .expect("the list background");
+            assert_near(
+                painted.visual_bounding_rect().height(),
+                count as f32 * LINE_HEIGHT + LIST_BORDER * 2.0,
+            );
+            if is_above {
+                assert_near(list.bottom(), caret.top());
+            } else {
+                assert_near(list.top(), caret.bottom());
+            }
+        }
+    }
+}

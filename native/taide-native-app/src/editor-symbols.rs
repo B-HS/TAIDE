@@ -8,6 +8,7 @@ use taide_native_editor::document::{DocumentId, DocumentSnapshot};
 use taide_native_editor::document_symbols::DocumentSymbols;
 use taide_native_editor::lsp::byte_to_position;
 use taide_native_editor::sticky_model::StickyModel;
+use taide_native_editor::store::EditorStore;
 use taide_native_ui::command_palette::SymbolIndex;
 use tokio::sync::watch;
 
@@ -52,6 +53,7 @@ struct Entry {
     generation: u64,
     providers: HashSet<ProviderIdentity>,
     model: Option<Arc<DocumentSymbols>>,
+    model_generation: u64,
     sticky: Option<Arc<StickyModel>>,
     sticky_score: usize,
     preferred: Option<crate::diagnostics::Owner>,
@@ -129,6 +131,27 @@ impl State {
             .filter(|model| model.describes(current))
     }
 
+    /// Moves the shown symbols with the edits since their answer, so that the outline and the
+    /// breadcrumbs keep them, at the right places, until the answer to those edits arrives.
+    pub(crate) fn follow(&mut self, store: &EditorStore) {
+        let models = self
+            .entries
+            .values_mut()
+            .filter_map(|entry| entry.model.as_mut())
+            .chain(self.builtin.values_mut().map(|entry| &mut entry.model));
+        for model in models {
+            let Ok(current) = store.documents().snapshot(model.document()) else {
+                continue;
+            };
+            if model.locates(&current) || !model.belongs_to(&current) {
+                continue;
+            }
+            if let Ok(changes) = store.changes_since(current.id, model.located_revision()) {
+                Arc::make_mut(model).follow(changes, &current);
+            }
+        }
+    }
+
     pub(crate) fn builtin_sticky(&self, current: &DocumentSnapshot) -> Option<Arc<StickyModel>> {
         self.builtin_model(current)?.sticky_model().cloned()
     }
@@ -148,6 +171,7 @@ impl State {
                 generation: 0,
                 providers: providers.clone(),
                 model: None,
+                model_generation: 0,
                 sticky: None,
                 sticky_score: 0,
                 preferred: None,
@@ -164,7 +188,9 @@ impl State {
             entry.cancel();
             entry.project = project.clone();
             entry.snapshot = snapshot.clone();
-            entry.model = None;
+            if identity_changed || provider_changed {
+                entry.model = None;
+            }
             entry.sticky = None;
             entry.sticky_score = 0;
             entry.complete = false;
@@ -251,6 +277,7 @@ impl State {
                 entry.sticky_score = chosen.map_or(0, |group| span_score(current, &group.model));
                 entry.preferred = chosen.map(|group| group.provider.owner);
                 entry.model = Some(response.palette);
+                entry.model_generation = request.generation;
                 entry.complete = true;
                 match response.error {
                     Some(error) => Err(error),
@@ -270,6 +297,9 @@ impl State {
                         | Failure::Restarted
                         | Failure::Cancelled
                 );
+                if entry.complete {
+                    entry.model = None;
+                }
                 entry.due = Instant::now();
                 Err(error)
             }
@@ -283,6 +313,7 @@ impl State {
             .filter(|entry| entry.generation == request.generation)
         {
             entry.cancel();
+            entry.model = None;
             entry.complete = true;
         }
     }
@@ -375,17 +406,17 @@ impl State {
                 entry
                     .model
                     .as_ref()
-                    .is_some_and(|model| model.describes(current) && !model.symbols().is_empty())
+                    .is_some_and(|model| model.belongs_to(current) && !model.symbols().is_empty())
             });
         if external.is_none()
             && let Some(entry) = self.builtin.get(&current.id)
-            && entry.model.describes(current)
+            && entry.model.belongs_to(current)
         {
             return SymbolIndex {
                 document: Some(current.id),
                 entries: Some(entry.model.symbols()),
                 generation: entry.generation,
-                is_pending: false,
+                is_pending: !entry.model.describes(current),
             };
         }
         if external.is_none()
@@ -423,10 +454,14 @@ impl State {
                 ..Default::default()
             };
         };
+        let model = entry
+            .model
+            .as_ref()
+            .filter(|model| model.belongs_to(current));
         SymbolIndex {
             document: Some(current.id),
-            entries: self.model(project, current).map(|model| model.symbols()),
-            generation: entry.generation,
+            entries: model.map(|model| model.symbols()),
+            generation: model.map_or(entry.generation, |_| entry.model_generation),
             is_pending: !entry.complete || entry.cancel.is_some(),
         }
     }
@@ -458,18 +493,18 @@ impl State {
         }
         if let Some(entry) = self.builtin.get(&current.id)
             && entry.generation == generation
-            && entry.model.describes(current)
+            && entry.model.locates(current)
         {
             return Some(entry.model.symbols().get(index)?.selection.clone());
         }
         let entry = self
             .entries
             .get(&(project.clone(), current.id))
-            .filter(|entry| entry.project == *project && entry.generation == generation)?;
+            .filter(|entry| entry.project == *project && entry.model_generation == generation)?;
         let model = entry
             .model
             .as_ref()
-            .filter(|model| model.describes(current))?;
+            .filter(|model| model.locates(current))?;
         Some(model.symbols().get(index)?.selection.clone())
     }
 }

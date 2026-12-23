@@ -131,28 +131,47 @@ pub(super) async fn apply(
         )
         .await?;
     }
-    validate(session, &before, request).map_err(super::failure)?;
     let Some(command) = resolved.command else {
         return Ok(None);
     };
-    let bound = super::bindings(commands, request.snapshot.id)
-        .await
-        .map_err(super::failure)?;
+    let name = command.command.clone();
+    let navigation = run_command(
+        session,
+        &before,
+        request,
+        resolved.provider,
+        command,
+        commands,
+    )
+    .await
+    .unwrap_or_else(|error| {
+        log::warn!("native code action command {name} failed: {error:?}");
+        None
+    });
+    Ok(navigation)
+}
+
+async fn run_command(
+    session: &Session,
+    before: &SessionSnapshot,
+    request: &Request,
+    provider: ProviderIdentity,
+    command: lsp_types::Command,
+    commands: &tokio::sync::mpsc::Sender<super::Command>,
+) -> Result<Option<Navigation>, Failure> {
+    validate(session, before, request)?;
+    let bound = super::bindings(commands, request.snapshot.id).await?;
     let current = bound
         .iter()
         .find_map(|(key, current)| {
-            (key.project == request.project && identity(current) == resolved.provider)
-                .then_some(current)
+            (key.project == request.project && identity(current) == provider).then_some(current)
         })
-        .ok_or_else(|| super::failure(Failure::StaleGeneration))?;
-    validate(current, &before, request).map_err(super::failure)?;
+        .ok_or(Failure::StaleGeneration)?;
+    validate(current, before, request)?;
     match super::execute(&current.client, command.clone()).await {
-        Ok(()) => {
-            validate(session, &before, request).map_err(super::failure)?;
-            Ok(None)
-        }
-        Err(Failure::UnsupportedCapability) => client_navigation(command).map_err(super::failure),
-        Err(error) => Err(super::failure(error)),
+        Ok(()) => validate(session, before, request).map(|()| None),
+        Err(Failure::UnsupportedCapability) => client_navigation(command),
+        Err(error) => Err(error),
     }
 }
 

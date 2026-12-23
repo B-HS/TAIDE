@@ -27,7 +27,7 @@ use taide_native_editor::folding::{
 use taide_native_editor::indent::{IndentOptions, resolve};
 use taide_native_editor::language_configuration::{Language, LanguageRules};
 use taide_native_editor::language_typing::{
-    Typing, commit_composition, delete_backward, insert_line_break, type_text,
+    Typing, commit_composition, delete_backward, insert_line_break, split_line, type_text,
 };
 use taide_native_editor::line_tokens::{LineTokens, TokenStyleTable};
 use taide_native_editor::store::EditorStore;
@@ -61,6 +61,7 @@ const SCROLLBAR_FADE_OUT: f32 = 0.8;
 const CLIPBOARD_MEMORY: &str = "native-code-editor-clipboard";
 const TAB_FOCUS_MODE_MEMORY: &str = "native-code-editor-tab-focus-mode";
 const SCROLLBAR_FADE: &str = "scrollbar-fade";
+const SCROLLBAR_STRIP: &str = "scrollbar-strip";
 const LINE_BREAKS: [char; 2] = ['\n', '\r'];
 const CHEVRON_DOWN_CODICON: char = '\u{eab4}';
 const CHEVRON_RIGHT_CODICON: char = '\u{eab6}';
@@ -904,6 +905,7 @@ struct InputContext<'a> {
     force_crlf: bool,
     tab_moves_focus: bool,
     page_lines: isize,
+    line_height: f32,
     indent: IndentOptions,
     language: Option<Language<'a>>,
     clipboard: Option<ClipboardText>,
@@ -1304,15 +1306,45 @@ enum KeyAction {
     DeleteWord { forward: bool },
     DeleteToLineStart,
     LineBreak,
+    SplitLine,
     Tab,
     Outdent,
     Escape,
+    ScrollLines(isize),
 }
 
 struct PointerPress {
     down: bool,
     origin: Option<Pos2>,
     position: Option<Pos2>,
+}
+
+fn reserved_right(
+    ui: &Ui,
+    document: &DocumentSnapshot,
+    appearance: &EditorAppearance,
+    options: &EditorDisplayOptions,
+    rect: Rect,
+) -> (
+    Option<crate::editor_minimap_layout::MinimapDimensions>,
+    f32,
+    f32,
+) {
+    let dimensions = crate::editor_minimap::measure(
+        ui,
+        document,
+        appearance,
+        options,
+        rect,
+        VERTICAL_SCROLLBAR_SIZE,
+    );
+    let width = dimensions.map_or(0.0, |dimensions| dimensions.width as f32);
+    let right = if width > 0.0 || options.overview_colors.is_some() {
+        (rect.right() - width - VERTICAL_SCROLLBAR_SIZE).max(rect.left())
+    } else {
+        rect.right()
+    };
+    (dimensions, width, right)
 }
 
 #[derive(Clone, Copy)]
@@ -1533,6 +1565,8 @@ impl NativeEditor {
             .ok_or(EditorError::NotFound)?
             .clone();
         let document = store.documents().snapshot(current.document)?;
+        let (_, minimap_width, editor_right) =
+            reserved_right(ui, &document, appearance, &presentation.options, rect);
         let tab_size = self.indent_options(&document).tab_size;
         let problem_zone = ui
             .ctx()
@@ -1557,7 +1591,7 @@ impl NativeEditor {
         let mut projection = Projection {
             painter: ui.painter().clone(),
             appearance,
-            width: rect.width(),
+            width: (rect.width() - minimap_width).max(0.0),
             wrap_tab_size: presentation.options.word_wrap.then_some(tab_size),
             has_folding: presentation.options.folding,
             gutter: presentation.options.gutter,
@@ -1641,7 +1675,7 @@ impl NativeEditor {
             presentation.options.folding,
             presentation.options.gutter,
         );
-        let text_width = (rect.width() - gutter.width()).max(0.0);
+        let text_width = (editor_right - rect.left() - gutter.width()).max(0.0);
         let mut scroll = current.scroll.clone();
         scroll.x = scroll_x_revealing(scroll.x, row.caret(byte), text_width).max(0.0);
         let height = crate::editor_scroll::content_height(
@@ -2090,21 +2124,8 @@ impl NativeEditor {
                     .current(store, view)
                     .is_some_and(|session| session.menu_open)
             });
-        let minimap_dimensions = crate::editor_minimap::measure(
-            ui,
-            &previous,
-            appearance,
-            &presentation.options,
-            rect,
-            VERTICAL_SCROLLBAR_SIZE,
-        );
-        let minimap_width = minimap_dimensions.map_or(0.0, |dimensions| dimensions.width as f32);
-        let has_overview = presentation.options.overview_colors.is_some();
-        let editor_right = if minimap_width > 0.0 || has_overview {
-            (rect.right() - minimap_width - VERTICAL_SCROLLBAR_SIZE).max(rect.left())
-        } else {
-            rect.right()
-        };
+        let (minimap_dimensions, minimap_width, editor_right) =
+            reserved_right(ui, &previous, appearance, &presentation.options, rect);
         let body_right = if minimap_width > 0.0 {
             (rect.right() - VERTICAL_SCROLLBAR_SIZE).max(rect.left())
         } else {
@@ -2127,6 +2148,15 @@ impl NativeEditor {
             id,
             Sense::click_and_drag(),
         );
+        let scrollbar_strip = (minimap_width > 0.0).then(|| {
+            let strip = ui.interact(
+                Rect::from_min_max(pos2(body_right, rect.top()), rect.max),
+                id.with(SCROLLBAR_STRIP),
+                Sense::click_and_drag(),
+            );
+            ui.ctx().register_pointer_preserves_keyboard_focus(strip.id);
+            strip
+        });
         ui.allocate_rect(rect, Sense::hover());
         let is_body_press = (response.clicked() || response.drag_started())
             && response
@@ -2251,6 +2281,7 @@ impl NativeEditor {
             page_lines: ((rect.height() / appearance.line_height).floor() as isize
                 - PAGE_OVERLAP_LINES)
                 .max(1),
+            line_height: appearance.line_height,
             indent,
             language,
             clipboard: ui
@@ -3211,6 +3242,7 @@ impl NativeEditor {
                     && !input_state.documentation.contains_pointer(ui)
                     && !input_state.completion.contains_pointer(ui)
                     && (response.hovered()
+                        || scrollbar_strip.as_ref().is_some_and(Response::hovered)
                         || minimap_input
                             .as_ref()
                             .is_some_and(|input| input.response.hovered())
@@ -3223,6 +3255,7 @@ impl NativeEditor {
                 } else {
                     (Vec2::ZERO, false)
                 };
+                let is_scrolled_by_key = std::mem::take(&mut input_state.scroll.by_key);
                 let requested_scroll_y = minimap_input
                     .as_ref()
                     .filter(|input| {
@@ -3236,15 +3269,22 @@ impl NativeEditor {
                         if wheel.y != 0.0 {
                             return Some(input_state.scroll.y.future(state.scroll.y) - wheel.y);
                         }
-                        (moved || did_fold_reveal || restored_scroll_top.is_some())
-                            .then_some(state.scroll.y)
+                        (moved
+                            || did_fold_reveal
+                            || is_scrolled_by_key
+                            || restored_scroll_top.is_some())
+                        .then_some(state.scroll.y)
                     });
+                let pressed = scrollbar_strip
+                    .as_ref()
+                    .filter(|strip| strip.is_pointer_button_down_on())
+                    .unwrap_or(&response);
                 let press = PointerPress {
                     down: ui.is_enabled()
-                        && response.is_pointer_button_down_on()
+                        && pressed.is_pointer_button_down_on()
                         && ui.input(|input| input.pointer.primary_down()),
                     origin: ui.input(|input| input.pointer.press_origin()),
-                    position: response.interact_pointer_pos(),
+                    position: pressed.interact_pointer_pos(),
                 };
                 let was_scrolling = input_state.scrollbar_drag.is_some();
                 let vertical = Scrollbar::new(
@@ -4542,7 +4582,13 @@ impl NativeEditor {
                     .map(|scrolled_at| SCROLLBAR_HIDE_DELAY - (time - scrolled_at))
                     .filter(|remaining| *remaining > 0.0);
                 let revealed = ui.is_enabled()
-                    && (response.hovered() || dragged_axis.is_some() || hide_after.is_some());
+                    && (response.hovered()
+                        || scrollbar_strip.as_ref().is_some_and(Response::hovered)
+                        || minimap_input
+                            .as_ref()
+                            .is_some_and(|input| input.response.hovered())
+                        || dragged_axis.is_some()
+                        || hide_after.is_some());
                 let opacity = ui.ctx().animate_bool_with_time(
                     id.with(SCROLLBAR_FADE),
                     revealed,
@@ -4558,7 +4604,9 @@ impl NativeEditor {
                 }
                 let mut scrollbar_fills = Vec::new();
                 if opacity > 0.0 {
-                    let pointer = response.hover_pos();
+                    let pointer = response
+                        .hover_pos()
+                        .or_else(|| scrollbar_strip.as_ref().and_then(Response::hover_pos));
                     for (scrollbar, scroll) in
                         [(vertical, state.scroll.y), (horizontal, state.scroll.x)]
                     {
@@ -5434,6 +5482,9 @@ impl NativeEditor {
                     output.read_only_attempt = true;
                     return Ok(true);
                 }
+                if document.metadata.read_only && matches!(action, KeyAction::SplitLine) {
+                    return Ok(false);
+                }
                 context.projection.compositions = crate::editor_composition::texts(
                     &document,
                     &current.selection,
@@ -5471,6 +5522,17 @@ impl NativeEditor {
                         output.formatting_inputs.extend(
                             crate::editor_formatting_input::Input::typed(store, view, "\n")?,
                         );
+                    }
+                    KeyAction::SplitLine => {
+                        split_line(store, view, &mut typing)?;
+                    }
+                    KeyAction::ScrollLines(lines) => {
+                        let scroll = ScrollPosition {
+                            y: (current.scroll.y + lines as f32 * context.line_height).max(0.0),
+                            ..current.scroll
+                        };
+                        store.set_view_state(view, current.selection, scroll, current.folds)?;
+                        state.scroll.by_key = true;
                     }
                     KeyAction::Tab => {
                         tab_with_language(store, view, context.indent, context.language)?;
@@ -5562,7 +5624,35 @@ fn key_action(key: Key, modifiers: Modifiers, context: &InputContext<'_>) -> Opt
             tab_size: context.indent.tab_size,
         })
     };
+    let control_chord = context.is_mac
+        && modifiers.ctrl
+        && !modifiers.alt
+        && !modifiers.mac_cmd
+        && !modifiers.command;
+    if control_chord {
+        return Some(match key {
+            Key::A => KeyAction::Move(Motion::DocumentLineStart),
+            Key::E => KeyAction::Move(Motion::DocumentLineEnd),
+            _ if modifiers.shift => return None,
+            Key::B => KeyAction::Move(Motion::Left),
+            Key::F => KeyAction::Move(Motion::Right),
+            Key::N => vertical(1),
+            Key::P => vertical(-1),
+            Key::D | Key::Delete => KeyAction::DeleteForward,
+            Key::H | Key::Backspace => KeyAction::DeleteBackward,
+            Key::O => KeyAction::SplitLine,
+            Key::PageUp => KeyAction::ScrollLines(-1),
+            Key::PageDown => KeyAction::ScrollLines(1),
+            _ => return None,
+        });
+    }
     Some(match key {
+        Key::PageUp if line_chord && !modifiers.shift => {
+            KeyAction::ScrollLines(-context.page_lines)
+        }
+        Key::PageDown if line_chord && !modifiers.shift => {
+            KeyAction::ScrollLines(context.page_lines)
+        }
         Key::ArrowLeft if line_chord => KeyAction::Move(Motion::LineStart),
         Key::ArrowRight if line_chord => KeyAction::Move(Motion::LineEnd),
         Key::ArrowUp if line_chord => KeyAction::Move(Motion::DocumentStart),

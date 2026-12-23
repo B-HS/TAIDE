@@ -18,7 +18,7 @@ use taide_native_editor::documentation::{
     Span,
 };
 use taide_native_editor::store::{EditorLimits, EditorStore};
-use taide_native_editor::view::{ViewId, ViewKey};
+use taide_native_editor::view::{Selection, SelectionSet, ViewId, ViewKey};
 use taide_native_ui::editor_documentation::{Colors, Content, Part, Provider, QuickFixes, Widget};
 use taide_native_ui::editor_geometry::EditorGeometry;
 use taide_native_ui::editor_surface::{
@@ -766,9 +766,9 @@ impl Fixture {
         self.store
             .set_view_state(
                 self.view,
-                taide_native_editor::view::SelectionSet {
+                SelectionSet {
                     primary: 0,
-                    selections: vec![taide_native_editor::view::Selection { anchor: head, head }],
+                    selections: vec![Selection { anchor: head, head }],
                 },
                 current.scroll,
                 current.folds,
@@ -2541,4 +2541,67 @@ fn 포인터가_떠나_늦게_닫힌_호버는_단어의_배경을_지울_프레
     assert_eq!(fixture.repaint_delay, Duration::ZERO);
     fixture.frame(1.36, Vec::new(), &[]);
     assert!(!has_highlight(&fixture));
+}
+
+#[test]
+fn 서명이_둘_이상이어도_상자는_원본처럼_내용만큼만_높고_줄_위에_맞닿는다() {
+    const LINES_ABOVE: usize = 5;
+    let text = format!("{}method(x,", "first\n".repeat(LINES_ABOVE));
+    let caret = text.len();
+    let mut fixture = Fixture::with_text(&text);
+    fixture
+        .store
+        .set_view_state(
+            fixture.view,
+            SelectionSet {
+                primary: 0,
+                selections: vec![Selection {
+                    anchor: caret,
+                    head: caret,
+                }],
+            },
+            Default::default(),
+            Vec::new(),
+        )
+        .unwrap();
+    fixture.frame(0.0, Vec::new(), &[]);
+    fixture.frame(
+        0.1,
+        Vec::new(),
+        &[Command::Signature(SignatureCommand::Trigger)],
+    );
+    let widget = fixture
+        .documentation
+        .widgets
+        .get_mut(&(fixture.view, Kind::Signature))
+        .unwrap();
+    widget.content = Some(Content::Signature {
+        model: Arc::new(
+            Signatures::new(
+                serde_json::from_value(json!({
+                    "signatures": [{ "label": "method(x)" }, { "label": "method(x, y)" }],
+                    "activeSignature": 0,
+                }))
+                .unwrap(),
+            )
+            .unwrap(),
+        ),
+        parameter: None,
+        documentation: None,
+    });
+    for time in [0.2, 0.3, 0.4] {
+        fixture.frame(time, Vec::new(), &[]);
+    }
+    let popup = fixture.popup(Kind::Signature).unwrap();
+    near(
+        popup.height(),
+        SIGNATURE_BUTTON * 2.0 + SIGNATURE_COUNT_HEIGHT + POPUP_BORDER * 2.0,
+    );
+    let line = fixture
+        .geometry
+        .as_ref()
+        .unwrap()
+        .caret_rect(caret)
+        .unwrap();
+    near(popup.bottom(), line.top());
 }

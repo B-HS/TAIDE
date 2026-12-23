@@ -8439,3 +8439,217 @@ fn 커서가_수천_개인_조합은_모든_커서에_글자를_그리고_프레
         assert_eq!(composing.text().len(), content.len());
     }
 }
+
+const CURSOR_KEYS_REFERENCE: &str = include_str!("fixtures/editor-keys-reference.json");
+const COMMAND_ON_MAC: Modifiers = Modifiers {
+    mac_cmd: true,
+    command: true,
+    ..Modifiers::NONE
+};
+
+fn press_chord(chord: &str) -> Event {
+    let mut parts = chord.split('+').collect::<Vec<_>>();
+    let name = parts.pop().unwrap();
+    let has = |modifier| parts.contains(&modifier);
+    chord_event(
+        Key::from_name(name).unwrap(),
+        Modifiers {
+            alt: has("alt"),
+            ctrl: has("ctrl"),
+            shift: has("shift"),
+            mac_cmd: has("cmd"),
+            command: has("cmd"),
+        },
+    )
+}
+
+fn chord_event(key: Key, modifiers: Modifiers) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+fn place_selections(store: &mut EditorStore, view: ViewId, selections: Vec<Selection>) {
+    let current = store.views().get(view).unwrap().clone();
+    store.break_undo_group(current.document).unwrap();
+    store
+        .set_view_state(
+            view,
+            SelectionSet {
+                primary: 0,
+                selections,
+            },
+            current.scroll,
+            current.folds,
+        )
+        .unwrap();
+}
+
+fn reference_ranges(value: &serde_json::Value) -> Vec<(usize, usize)> {
+    let mut ranges = value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|range| {
+            let offset = |index: usize| range[index].as_u64().unwrap() as usize;
+            (offset(0), offset(1))
+        })
+        .collect::<Vec<_>>();
+    ranges.sort();
+    ranges
+}
+
+fn selection_ranges(store: &EditorStore, view: ViewId) -> Vec<(usize, usize)> {
+    let selection = &store.views().get(view).unwrap().selection;
+    let mut ranges = selection
+        .selections
+        .iter()
+        .map(|selection| (selection.anchor, selection.head))
+        .collect::<Vec<_>>();
+    ranges.sort();
+    ranges
+}
+
+#[test]
+fn 맥의_컨트롤_커서_키는_원본_monaco와_같은_글과_커서를_만든다() {
+    let cases = serde_json::from_str::<serde_json::Value>(CURSOR_KEYS_REFERENCE).unwrap();
+    let mut differences = Vec::new();
+    for case in cases.as_array().unwrap() {
+        let (mut store, view) = fixture(case["content"].as_str().unwrap(), false);
+        let context = Context::default();
+        context.set_os(OperatingSystem::Mac);
+        frame(&context, &mut store, view, Vec::new(), true);
+        for step in case["steps"].as_array().unwrap() {
+            let mut events = Vec::new();
+            events.extend(step["key"].as_str().map(press_chord));
+            events.extend(step["text"].as_str().map(|text| Event::Text(text.into())));
+            if !step["select"].is_null() {
+                let selections = reference_ranges(&step["select"])
+                    .into_iter()
+                    .map(|(anchor, head)| Selection { anchor, head })
+                    .collect();
+                place_selections(&mut store, view, selections);
+            }
+            let (_, errors, _) = frame(&context, &mut store, view, events, true);
+            assert!(errors.is_empty(), "{errors:?}");
+            let actual = (text(&store, view), selection_ranges(&store, view));
+            let expected = (
+                step["content"].as_str().unwrap().to_owned(),
+                reference_ranges(&step["selections"]),
+            );
+            if actual != expected {
+                differences.push(format!(
+                    "{} {}{}: {actual:?} != {expected:?}",
+                    case["name"], step["key"], step["text"]
+                ));
+                break;
+            }
+        }
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
+#[test]
+fn 맥의_컨트롤_a와_e는_원본처럼_감긴_행이_아니라_문서_줄의_처음과_끝으로_간다() {
+    let line = "word ".repeat(WRAPPED_LINE);
+    let content = format!("{line}\nnext");
+    let middle = line.len() / 2;
+    let (mut store, view) = fixture(&content, false);
+    let context = Context::default();
+    context.set_os(OperatingSystem::Mac);
+    let surface = editor();
+    let press = |store: &mut EditorStore, events: Vec<Event>| {
+        show_wrapped(&context, &surface, store, view, NARROW_SCREEN, events);
+        selection_ranges(store, view)
+    };
+    press(&mut store, Vec::new());
+    for (chord, expected) in [
+        ("ctrl+A", (0, 0)),
+        ("ctrl+E", (line.len(), line.len())),
+        ("ctrl+shift+A", (middle, 0)),
+        ("ctrl+shift+E", (middle, line.len())),
+    ] {
+        place_selections(
+            &mut store,
+            view,
+            vec![Selection {
+                anchor: middle,
+                head: middle,
+            }],
+        );
+        assert_eq!(
+            press(&mut store, vec![press_chord(chord)]),
+            [expected],
+            "{chord}"
+        );
+    }
+}
+
+#[test]
+fn 맥의_커맨드와_컨트롤_page_키는_원본처럼_커서를_두고_화면만_스크롤한다() {
+    const PAGE_LINES: f32 = SCREEN[1] / LINE_HEIGHT - PAGE_OVERLAP_LINES;
+    let content = "row\n".repeat(SHORT_ROWS);
+    let (mut store, view) = fixture(&content, false);
+    let context = Context::default();
+    context.set_os(OperatingSystem::Mac);
+    frame(&context, &mut store, view, Vec::new(), true);
+    let page = PAGE_LINES * LINE_HEIGHT;
+    for (key, modifiers, expected) in [
+        (Key::PageDown, COMMAND_ON_MAC, page),
+        (Key::PageDown, Modifiers::CTRL, page + LINE_HEIGHT),
+        (Key::PageDown, Modifiers::CTRL, page + LINE_HEIGHT * 2.0),
+        (Key::PageUp, Modifiers::CTRL, page + LINE_HEIGHT),
+        (Key::PageUp, COMMAND_ON_MAC, LINE_HEIGHT),
+        (Key::PageUp, COMMAND_ON_MAC, 0.0),
+        (Key::PageUp, Modifiers::CTRL, 0.0),
+    ] {
+        frame(
+            &context,
+            &mut store,
+            view,
+            vec![chord_event(key, modifiers)],
+            true,
+        );
+        frame(&context, &mut store, view, Vec::new(), true);
+        let current = store.views().get(view).unwrap();
+        assert_eq!(current.scroll.y, expected, "{key:?} {modifiers:?}");
+        assert_eq!(selection_ranges(&store, view), [(0, 0)]);
+    }
+}
+
+#[test]
+fn 컨트롤_커서_키는_맥에서만_듣고_읽기_전용_문서와_조합_중에는_글을_바꾸지_않는다() {
+    const CONTENT: &str = "first line\nsecond";
+    const CARET: Selection = Selection { anchor: 3, head: 3 };
+    let chords = [
+        "ctrl+B", "ctrl+F", "ctrl+N", "ctrl+P", "ctrl+D", "ctrl+H", "ctrl+O", "ctrl+E",
+    ];
+    for (os, read_only, composing) in [
+        (OperatingSystem::Windows, false, false),
+        (OperatingSystem::Mac, false, true),
+        (OperatingSystem::Mac, true, false),
+    ] {
+        for chord in chords {
+            let (mut store, view) = fixture(CONTENT, read_only);
+            let context = Context::default();
+            context.set_os(os);
+            place_selections(&mut store, view, vec![CARET]);
+            let events = if composing {
+                vec![preedit("한"), press_chord(chord)]
+            } else {
+                vec![press_chord(chord)]
+            };
+            frame(&context, &mut store, view, Vec::new(), true);
+            let (_, errors, _) = frame(&context, &mut store, view, events, true);
+            assert!(errors.is_empty(), "{errors:?}");
+            assert_eq!(text(&store, view), CONTENT, "{os:?} {chord}");
+            if !read_only {
+                assert_eq!(selection_ranges(&store, view), [(3, 3)], "{os:?} {chord}");
+            }
+        }
+    }
+}

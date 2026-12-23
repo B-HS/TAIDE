@@ -255,17 +255,31 @@ pub(crate) fn prepare(
         selections,
     };
     edits.retain(|edit| !edit.bytes.is_empty() || !edit.text.is_empty());
-    let (rope, _) = apply_edits(&document.rope, &edits, store.document_byte_limit())?;
+    let mut transaction = Transaction {
+        revision,
+        edits,
+        group: UndoGroup(revision),
+        origin: Some(view),
+        selection_after: Some(selection.clone()),
+    };
+    let trims = store.trim_auto_whitespace(document.id, &mut transaction)?;
+    let shifted = |bytes: &Range<usize>| trims.shifted(bytes.start)..trims.shifted(bytes.end);
+    for snippet in &mut placements {
+        snippet.bytes = shifted(&snippet.bytes);
+        for placeholder in &mut snippet.placeholders {
+            placeholder.bytes = shifted(&placeholder.bytes);
+        }
+    }
+    let selection = transaction.selection_after.clone().unwrap_or(selection);
+    let (rope, _) = apply_edits(
+        &document.rope,
+        &transaction.edits,
+        store.document_byte_limit(),
+    )?;
     let projected = DocumentSnapshot { rope, ..document };
     selection.validate(&projected.rope)?;
     Ok(Plan {
-        transaction: Transaction {
-            revision,
-            edits,
-            group: UndoGroup(revision),
-            origin: Some(view),
-            selection_after: Some(selection.clone()),
-        },
+        transaction,
         insertion: Insertion {
             document: projected.id,
             view,

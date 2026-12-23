@@ -7,6 +7,7 @@ use taide_model::app::AppFileTarget;
 use taide_model::file::{EditorConfigOptions, FileSizeTier, OpenedFile};
 use taide_model::ids::TabId;
 
+use crate::auto_whitespace::{AutoWhitespace, AutoWhitespaceTrims};
 use crate::change_journal::{ChangeJournal, ChangesSince};
 use crate::display_map::DisplayMap;
 use crate::document::{
@@ -102,6 +103,7 @@ struct Document {
     bracket_model: Option<Arc<crate::bracket_model::BracketModel>>,
     observed_disk: Option<DiskSnapshot>,
     journal: ChangeJournal,
+    auto_whitespace: Option<AutoWhitespace>,
 }
 
 fn tracked_view_folds(
@@ -1284,6 +1286,7 @@ impl EditorStore {
                 bracket_model: None,
                 observed_disk,
                 journal: ChangeJournal::default(),
+                auto_whitespace: None,
             },
         );
         self.documents.by_key.insert(key, id);
@@ -1721,10 +1724,64 @@ impl EditorStore {
         self.apply_transaction(document, transaction, true, true)
     }
 
-    fn apply_transaction(
+    /// Applies `transaction` and remembers the lines left with only the indentation that its
+    /// insertions at `inserted` carry, for the next edit to empty.
+    pub(crate) fn apply_indenting(
         &mut self,
         document: DocumentId,
         transaction: Transaction,
+        inserted: &[usize],
+    ) -> Result<u64, EditorError> {
+        if inserted.is_empty() {
+            return self.apply(document, transaction);
+        }
+        let before = self
+            .documents
+            .documents
+            .get(&document)
+            .ok_or(EditorError::NotFound)?
+            .rope
+            .clone();
+        let edits = transaction.edits.clone();
+        let revision = self.apply(document, transaction)?;
+        let owner = self
+            .documents
+            .documents
+            .get_mut(&document)
+            .ok_or(EditorError::NotFound)?;
+        owner.auto_whitespace =
+            AutoWhitespace::recorded((&before, &owner.rope), revision, &edits, inserted);
+        Ok(revision)
+    }
+
+    /// Adds to `transaction` the removal of indentation the editor inserted by itself and left
+    /// unused, as applying it would. Callers that keep offsets into the edited document use this
+    /// first and shift them by the result.
+    pub fn trim_auto_whitespace(
+        &self,
+        document: DocumentId,
+        transaction: &mut Transaction,
+    ) -> Result<AutoWhitespaceTrims, EditorError> {
+        let owner = self
+            .documents
+            .documents
+            .get(&document)
+            .ok_or(EditorError::NotFound)?;
+        let selections = transaction
+            .origin
+            .and_then(|origin| self.views.get(origin))
+            .map(|view| &view.selection);
+        Ok(owner
+            .auto_whitespace
+            .as_ref()
+            .map(|whitespace| whitespace.trim(&owner.rope, selections, transaction))
+            .unwrap_or_default())
+    }
+
+    fn apply_transaction(
+        &mut self,
+        document: DocumentId,
+        mut transaction: Transaction,
         allow_merge: bool,
         preserve_full_replace: bool,
     ) -> Result<u64, EditorError> {
@@ -1750,6 +1807,7 @@ impl EditorStore {
         } else if transaction.selection_after.is_some() {
             return Err(EditorError::InvalidIdentity);
         }
+        self.trim_auto_whitespace(document, &mut transaction)?;
         let (after, edits) = apply_edits(
             &owner.rope,
             &transaction.edits,
@@ -1824,6 +1882,7 @@ impl EditorStore {
         owner.revision = next_revision;
         owner.requires_save = true;
         owner.syntax_tokens = None;
+        owner.auto_whitespace = None;
         owner.redo.clear();
         owner.can_merge = allow_merge;
         for view in self

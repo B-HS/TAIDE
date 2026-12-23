@@ -5,8 +5,8 @@ use std::ops::Range;
 use crate::auto_indent;
 use crate::document::{DocumentSnapshot, EditorError};
 use crate::editing::{
-    Mark, Plan, SEPARATE_STEP, apply_step, indentation, leading_whitespace, line_text,
-    normalize_line_breaks, ordered, ranges_transaction, shift_language_lines, tab_width,
+    Mark, Plan, SEPARATE_STEP, apply_indenting_step, apply_step, indentation, leading_whitespace,
+    line_text, normalize_line_breaks, ordered, ranges_transaction, shift_language_lines, tab_width,
     view_document, visible_column, word_delete_inside_range,
 };
 use crate::indent::IndentOptions;
@@ -133,7 +133,18 @@ pub fn run_line_command(
         }
         return apply_step(store, view, None, SEPARATE_STEP);
     }
-    let changed = apply_step(store, view, transaction, SEPARATE_STEP)?;
+    let indented = transaction
+        .iter()
+        .flat_map(|transaction| &transaction.edits)
+        .filter(|edit| {
+            matches!(
+                command,
+                LineCommand::InsertLineBefore | LineCommand::InsertLineAfter
+            ) && edit.text != document.metadata.line_ending.as_str()
+        })
+        .map(|edit| edit.bytes.start)
+        .collect::<Vec<_>>();
+    let changed = apply_indenting_step(store, view, transaction, SEPARATE_STEP, &indented)?;
     context.syntax.follow_edits(store);
     if changed {
         let selected = &store

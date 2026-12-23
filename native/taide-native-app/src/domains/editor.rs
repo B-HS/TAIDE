@@ -6022,6 +6022,7 @@ impl NativeApplication {
     }
 
     pub(crate) fn tick_editor_language_features(&mut self, context: &egui::Context) {
+        self.editor_state.editor_symbols.follow(&self.store);
         self.reconcile_builtin_json(context);
         if self.closing.is_none() && !self.services.state.is_shutting_down() {
             self.editor_state.editor_selection_ranges.tick_native(
@@ -8026,6 +8027,9 @@ mod editor_cursor_tests;
 #[path = "../application-editor-drag-drop-tests.rs"]
 mod editor_drag_drop_tests;
 #[cfg(all(test, unix))]
+#[path = "../application-editor-keys-tests.rs"]
+mod editor_keys_tests;
+#[cfg(all(test, unix))]
 #[path = "../application-editor-message-tests.rs"]
 mod editor_message_tests;
 #[cfg(all(test, unix))]
@@ -8052,6 +8056,9 @@ mod selection_highlight_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-semantic-tokens-tests.rs"]
 mod semantic_tokens_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-symbol-follow-tests.rs"]
+mod symbol_follow_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-tab-boundary-tests.rs"]
 mod tab_boundary_tests;

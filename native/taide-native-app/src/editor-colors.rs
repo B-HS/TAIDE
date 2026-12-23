@@ -723,20 +723,20 @@ impl State {
         if read_only {
             return Ok(());
         }
-        let revision = store.apply_separate(
-            session.document,
-            Transaction {
-                revision: session.revision,
-                edits: vec![Edit {
-                    bytes: session.range.clone(),
-                    text: text.clone(),
-                }],
-                group: UndoGroup(session.revision),
-                origin: Some(session.view),
-                selection_after: None,
-            },
-        )?;
-        session.range = session.range.start..session.range.start + text.len();
+        let mut transaction = Transaction {
+            revision: session.revision,
+            edits: vec![Edit {
+                bytes: session.range.clone(),
+                text: text.clone(),
+            }],
+            group: UndoGroup(session.revision),
+            origin: Some(session.view),
+            selection_after: None,
+        };
+        let trims = store.trim_auto_whitespace(session.document, &mut transaction)?;
+        let start = trims.shifted(session.range.start);
+        let revision = store.apply_separate(session.document, transaction)?;
+        session.range = start..start + text.len();
         session.revision = revision;
         if let Some(view) = store.views().get(session.view) {
             session.selection = view.selection.clone();

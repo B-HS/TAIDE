@@ -70,8 +70,8 @@ pub(crate) fn swatches(
     Some((document.revision, items))
 }
 
-/// The box of a swatch whose injected character starts at `left` (`.colorpicker-color-decoration`:
-/// 0.8em square with 0.2em side margins).
+/// The box of a swatch whose [`ADVANCE_EM`] wide room starts at `left`
+/// (`.colorpicker-color-decoration`: 0.8em square with 0.2em side margins).
 pub(crate) fn swatch_box(left: f32, center_y: f32, font_size: f32) -> Rect {
     let size = SIZE_EM * font_size;
     Rect::from_min_size(

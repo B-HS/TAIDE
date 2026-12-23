@@ -7,11 +7,12 @@ use egui::{
 };
 use taide_model::file::{EditorConfigOptions, FileSizeTier, OpenedFile};
 use taide_model::ids::{PaneId, TabId};
-use taide_native_editor::editing::type_text;
+use taide_native_editor::editing::{insert_line_break, type_text};
 use taide_native_editor::find::{
     FindCaptures, FindOptions, FindPattern, FindPatternCompiler, FindPatternError,
     FindPatternOptions,
 };
+use taide_native_editor::indent::IndentOptions;
 use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::view::{Selection, SelectionSet, ViewId, ViewKey};
 use taide_native_ui::editor_find::{EditorFind, FindCommand, FindError};
@@ -48,6 +49,10 @@ const SASH_INSET: f32 = 0.5;
 const UNMATCHED_SEARCH: &str = "fish";
 const SASH_DRAG: f32 = 30.0;
 const SASH_CLEARANCE: f32 = 4.0;
+const INDENT: IndentOptions = IndentOptions {
+    tab_size: 4,
+    insert_spaces: true,
+};
 
 #[derive(Default)]
 struct RejectCompiler(Cell<usize>);
@@ -263,6 +268,38 @@ fn 탐색은_순환하고_치환은_먼저_일치를_선택한_뒤_한_단계로
     let document = store.views().get(view).unwrap().document;
     assert!(store.undo(document).unwrap());
     assert_eq!(text(&store, view), "cat dog cat");
+}
+
+#[test]
+fn 하나_바꾸기는_다른_줄의_자동_들여쓰기를_비워도_바로_다음_일치를_고른다() {
+    for (content, replaced) in [
+        ("    alpha\nfoo foo foo", "    alpha\n\nx foo foo"),
+        ("    alpha\nfoo한글 foo", "    alpha\n\nx한글 foo"),
+        ("    foo foo", "    x foo\n"),
+    ] {
+        let (mut store, view, mut find) = fixture(content, false);
+        let compiler = RejectCompiler::default();
+        let line_end = content.find('\n').unwrap_or(content.len());
+        select(&mut store, view, line_end, line_end);
+        insert_line_break(&mut store, view, INDENT).unwrap();
+        let first = text(&store, view).find("foo").unwrap();
+        select(&mut store, view, first, first + "foo".len());
+        find.search = "foo".into();
+        find.replacement = "x".into();
+        find.refresh(&store, view, &compiler).unwrap();
+        let outcome = find.execute(FindCommand::ReplaceOne, &mut store, view, &compiler, None);
+        assert!(outcome.unwrap(), "{content:?}");
+        assert_eq!(text(&store, view), replaced);
+        let next = replaced.find("foo").unwrap();
+        assert_eq!(
+            selected(&store, view),
+            Selection {
+                anchor: next,
+                head: next + "foo".len()
+            },
+            "{content:?}"
+        );
+    }
 }
 
 #[test]
@@ -766,6 +803,40 @@ fn 찾기_입력에서_치환을_열면_검색어를_유지하고_치환_입력�
     assert_eq!(find.search, "cat");
     assert_eq!(find.replacement, "fish");
     assert_eq!(text(&store, view), "cat dog");
+}
+
+#[test]
+fn 본문에서_치환을_열면_원본처럼_선택이_한_줄_안일_때만_치환_입력에_포커스를_준다() {
+    for (range, search, replacement) in [
+        ((0, 0), "fish", ""),
+        ((0, 3), "cat", "fish"),
+        ((3, 0), "cat", "fish"),
+        ((0, 8), "fish", ""),
+        ((11, 4), "fish", ""),
+    ] {
+        let (mut store, view, mut find) = fixture("cat dog\ncat dog\n", false);
+        let compiler = RejectCompiler::default();
+        let context = context();
+        let mut history = FindHistory::default();
+        frame(&context, vec![], &mut find, &mut history, &mut store, view);
+        select(&mut store, view, range.0, range.1);
+        find.execute(FindCommand::OpenReplace, &mut store, view, &compiler, None)
+            .unwrap();
+        frame(&context, vec![], &mut find, &mut history, &mut store, view);
+        frame(
+            &context,
+            vec![Event::Text("fish".into())],
+            &mut find,
+            &mut history,
+            &mut store,
+            view,
+        );
+        assert_eq!(
+            (find.search.as_str(), find.replacement.as_str()),
+            (search, replacement),
+            "{range:?}"
+        );
+    }
 }
 
 #[test]

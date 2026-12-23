@@ -24,6 +24,8 @@ const DIAGNOSTIC_BURST_FILES: usize = 2_000;
 const CONTENT_MODIFIED_CODE: i32 = -32801;
 const SHOW_REFERENCES_COMMAND: &str = "rust-analyzer.showReferences";
 const GOTO_LOCATION_COMMAND: &str = "rust-analyzer.gotoLocation";
+const UNDECLARED_COMMAND: &str = "_synthetic.didOrganizeImports";
+const REJECTED_COMMAND: &str = "synthetic.rejected";
 const RUN_COMMANDS: [&str; 2] = ["rust-analyzer.runSingle", "rust-analyzer.debugSingle"];
 const SEMANTIC_WORDS: [&str; 3] = ["main", "value", "Self"];
 const SEMANTIC_TYPES: [&str; 3] = ["function", "variable", "constructor"];
@@ -1122,7 +1124,7 @@ impl MockServer {
                     json!({"resolveProvider":true,"codeActionKinds":["quickfix","refactor","source"]})
                 };
                 capabilities["executeCommandProvider"] =
-                    json!({"commands":["synthetic.action","synthetic.bare"]});
+                    json!({"commands":["synthetic.action","synthetic.bare",REJECTED_COMMAND]});
             }
             if self.should_run_save_actions {
                 capabilities["codeActionProvider"] = json!({"resolveProvider":true,"codeActionKinds":["source.fixAll","source.organizeImports"]});
@@ -1495,6 +1497,16 @@ impl MockServer {
             resolved["edit"] = json!({"changes":{uri:[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"applied:"}]}});
             resolved["command"] = json!({"title":"verify edit","command":"synthetic.action","arguments":[uri,"applied:"]});
             write_response(output, id, resolved)?;
+            return Ok(None);
+        }
+        if self.code_actions.is_some()
+            && method == "workspace/executeCommand"
+            && message["params"]["command"] == REJECTED_COMMAND
+        {
+            write_payload(
+                output,
+                &json!({"jsonrpc":"2.0","id":id,"error":{"code":RENAME_ERROR_CODE,"message":"synthetic command error"}}),
+            )?;
             return Ok(None);
         }
         if self.code_actions.is_some() && method == "workspace/executeCommand" {
@@ -2656,6 +2668,19 @@ impl MockServer {
                         &json!({"jsonrpc":"2.0","id":id,"error":{"code":RENAME_ERROR_CODE,"message":"synthetic action query error"}}),
                     )?,
                     Some("bad") => write_response(output, id, json!([{"title":false}]))?,
+                    Some(mode @ ("undeclared" | "rejected")) => {
+                        let zero = json!({"start":{"line":0,"character":0},"end":{"line":0,"character":0}});
+                        let command = if mode == "undeclared" {
+                            UNDECLARED_COMMAND
+                        } else {
+                            REJECTED_COMMAND
+                        };
+                        write_response(
+                            output,
+                            id,
+                            json!([{"title":"Imports","kind":"source.organizeImports","edit":{"changes":{uri:[{"range":zero,"newText":"imports:"}]}},"command":{"title":"","command":command,"arguments":[]}}]),
+                        )?;
+                    }
                     Some("wait") => {
                         self.held_code_actions.insert(
                             id.as_u64()
@@ -2869,6 +2894,8 @@ fn main() -> io::Result<ExitCode> {
         Some("--native-code-actions-outside") => server.code_actions = Some("outside"),
         Some("--native-code-actions-nearby") => server.code_actions = Some("nearby"),
         Some("--native-code-actions-late") => server.code_actions = Some("late"),
+        Some("--native-code-actions-undeclared") => server.code_actions = Some("undeclared"),
+        Some("--native-code-actions-rejected") => server.code_actions = Some("rejected"),
         Some("--native-code-actions-disabled") => server.code_actions = Some("disabled"),
         Some("--native-code-actions-references-other") => {
             server.code_actions = Some("references-other")

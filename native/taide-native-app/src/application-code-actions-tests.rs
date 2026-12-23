@@ -1920,3 +1920,53 @@ fn 실제_app의_코드_수정은_같은_프로젝트면_서버_root_밖도_고�
         assert_eq!(application.services.tasks.tracked_count(), 0);
     }
 }
+
+#[test]
+fn 실제_app의_수정은_편집을_적용한_뒤_서버의_명령이_실패해도_원본처럼_오류_알림을_띄우지_않는다() {
+    const RUNS: usize = 2;
+    for mode in [
+        "--native-code-actions-undeclared",
+        "--native-code-actions-rejected",
+    ] {
+        let mut fixture = fixture(mode);
+        let application = fixture.application.as_mut().unwrap();
+        let context = &fixture.context;
+        let document = application.files[&fixture.path].id;
+        let view = application
+            .store
+            .views()
+            .for_document(document)
+            .find(|view| view.key.tab == fixture.tab)
+            .unwrap()
+            .id;
+        for run in 1..=RUNS {
+            focus(application, context, view);
+            paint(
+                application,
+                context,
+                key(
+                    egui::Key::O,
+                    egui::Modifiers {
+                        alt: true,
+                        shift: true,
+                        ..Default::default()
+                    },
+                ),
+            );
+            wait_prefix(application, context, document, &"imports:".repeat(run));
+            paint(application, context, Vec::new());
+            assert!(
+                application.toasts.inspection().is_empty(),
+                "{mode}: {:?}",
+                application
+                    .toasts
+                    .inspection()
+                    .iter()
+                    .map(|toast| toast.title.clone())
+                    .collect::<Vec<_>>()
+            );
+        }
+        eframe::App::on_exit(application);
+        assert_eq!(application.services.tasks.tracked_count(), 0);
+    }
+}

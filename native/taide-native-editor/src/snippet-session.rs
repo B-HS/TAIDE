@@ -232,7 +232,7 @@ impl Session {
                                 && placeholder.units.end >= changed.end
                         })
                     });
-                    if !inside {
+                    if !inside && !span.empties_blank_line {
                         return Err(EditorError::InvalidBoundary);
                     }
                     next.map_units(changed, span.new_end_utf16 - span.start_utf16)?;
@@ -371,6 +371,7 @@ impl Session {
                 .position(|selection| *selection == primary)
                 .ok_or(EditorError::InvalidBoundary)?;
         }
+        store.trim_auto_whitespace(state.document, &mut transaction)?;
         let mut next = state.clone();
         next.map_edits(&document, &transaction.edits)?;
         next.revision = store.apply(state.document, transaction)?;
@@ -449,19 +450,18 @@ impl Session {
                 }
             }
             edits.sort_by_key(|edit| (edit.bytes.start, edit.bytes.end));
+            let mut transaction = Transaction {
+                revision: state.revision,
+                edits,
+                group: state.edit_group,
+                origin: Some(state.view),
+                selection_after: None,
+            };
+            store.trim_auto_whitespace(state.document, &mut transaction)?;
             let mut next = state.clone();
-            next.map_edits(&document, &edits)?;
-            if !edits.is_empty() {
-                next.revision = store.apply(
-                    state.document,
-                    Transaction {
-                        revision: state.revision,
-                        edits,
-                        group: state.edit_group,
-                        origin: Some(state.view),
-                        selection_after: None,
-                    },
-                )?;
+            next.map_edits(&document, &transaction.edits)?;
+            if !transaction.edits.is_empty() {
+                next.revision = store.apply(state.document, transaction)?;
             }
             let mut skip = true;
             for snippet in &mut next.snippets {

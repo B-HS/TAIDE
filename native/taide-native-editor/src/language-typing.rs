@@ -6,8 +6,8 @@ use crate::auto_closing::{
 use crate::auto_indent::{electric_reindent, line_break, typed_reindent};
 use crate::document::EditorError;
 use crate::editing::{
-    self, Mark, Plan, SEPARATE_STEP, Step, apply_step, ordered, previous_operation, typing_step,
-    view_document,
+    self, LineBreakCaret, Mark, Plan, SEPARATE_STEP, Step, apply_indenting_step, apply_step,
+    ordered, previous_operation, typing_step, view_document,
 };
 use crate::indent::IndentOptions;
 use crate::language_configuration::Language;
@@ -43,7 +43,7 @@ fn type_character(
     source: Source,
 ) -> Result<bool, EditorError> {
     if character == LINE_FEED && source == Source::Keyboard {
-        return break_line(store, view, language, typing.indent);
+        return break_line(store, view, language, typing.indent, LineBreakCaret::After);
     }
     typing.auto_closed.follow(store, view)?;
     let (current, document) = view_document(store, view)?;
@@ -181,6 +181,7 @@ fn break_line(
     view: ViewId,
     language: Language<'_>,
     indent: IndentOptions,
+    caret: LineBreakCaret,
 ) -> Result<bool, EditorError> {
     let (current, document) = view_document(store, view)?;
     let line_ending = document.metadata.line_ending.as_str();
@@ -196,22 +197,13 @@ fn break_line(
         let Some(applied) = plan.edit(edit.bytes, edit.text) else {
             continue;
         };
-        let caret = if edit.caret_before_end == 0 {
-            Mark::AfterEdit(applied)
-        } else {
-            Mark::BeforeEditEnd {
-                edit: applied,
-                bytes: edit.caret_before_end,
-            }
-        };
-        plan.marks[index] = (caret, caret);
+        plan.mark_indentation(applied);
+        let mark = caret.mark(applied, edit.caret_before_end);
+        plan.marks[index] = (mark, mark);
     }
-    apply_step(
-        store,
-        view,
-        plan.transaction(&document, view),
-        AUTOMATIC_EDIT_STEP,
-    )
+    let indented = plan.indented();
+    let transaction = plan.transaction(&document, view);
+    apply_indenting_step(store, view, transaction, caret.step(), &indented)
 }
 
 pub fn type_text(
@@ -265,8 +257,23 @@ pub fn insert_line_break(
     typing: &mut Typing<'_>,
 ) -> Result<bool, EditorError> {
     let changed = match typing.language {
-        Some(language) => break_line(store, view, language, typing.indent)?,
+        Some(language) => break_line(store, view, language, typing.indent, LineBreakCaret::After)?,
         None => editing::insert_line_break(store, view, typing.indent)?,
+    };
+    typing.auto_closed.follow(store, view)?;
+    Ok(changed)
+}
+
+/// Breaks the line at every caret and leaves the caret before the break
+/// (monaco `lineBreakInsert`).
+pub fn split_line(
+    store: &mut EditorStore,
+    view: ViewId,
+    typing: &mut Typing<'_>,
+) -> Result<bool, EditorError> {
+    let changed = match typing.language {
+        Some(language) => break_line(store, view, language, typing.indent, LineBreakCaret::Before)?,
+        None => editing::split_line(store, view, typing.indent)?,
     };
     typing.auto_closed.follow(store, view)?;
     Ok(changed)

@@ -3,7 +3,9 @@ use std::collections::vec_deque;
 
 use ropey::Rope;
 
+use crate::auto_whitespace::is_blank;
 use crate::document::{Edit, byte_to_char};
+use crate::editing::rope_line_content_range;
 
 pub const MAX_JOURNAL_ENTRIES: usize = 64;
 pub const MAX_JOURNAL_SPANS: usize = 1024;
@@ -26,6 +28,9 @@ pub struct ChangeSpan {
     pub start: LinePoint,
     pub old_end: LinePoint,
     pub new_end: LinePoint,
+    /// Whether the change only empties a line of spaces and tabs, as dropping unused automatic
+    /// indentation does.
+    pub empties_blank_line: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -185,6 +190,9 @@ fn edit_spans(before: &Rope, after: &Rope, edits: &[Edit]) -> Option<Vec<ChangeS
             start,
             old_end,
             new_end,
+            empties_blank_line: edit.text.is_empty()
+                && edit.bytes == rope_line_content_range(before, start.line)
+                && is_blank(before.byte_slice(edit.bytes.clone()).chars()),
         });
     }
     (after.len_lines() + removed_lines == before.len_lines() + inserted_lines).then_some(spans)
@@ -220,6 +228,7 @@ fn difference_span(before: &Rope, after: &Rope) -> Option<ChangeSpan> {
         },
         old_end: point(before, old_end_byte),
         new_end: point(after, new_end_byte),
+        empties_blank_line: false,
     })
 }
 

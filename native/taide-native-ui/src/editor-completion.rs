@@ -1493,6 +1493,7 @@ impl State {
                         }
                         let result = egui::ScrollArea::vertical()
                             .id_salt(list_id)
+                            .min_scrolled_height(0.0)
                             .max_height(viewport_height)
                             .auto_shrink([false, false])
                             .vertical_scroll_offset(self.scroll)

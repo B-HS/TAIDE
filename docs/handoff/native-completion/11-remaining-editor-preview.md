@@ -404,6 +404,7 @@ editor-7 · semantic token 강조 · **missing**(`MATRIX` 206줄 비고: "해당
 editor-15 · minimap과 토글 액션 · **partial**(`MATRIX` 214줄: "남은 것은 section header(MARK·region)·접힌 영역 배경·선택 텍스트 발생 강조입니다").
 갱신(2026-11-09): editor-15 complete. 접힌 영역 미니맵 배경((d) 5-2, 머리 줄 끝 byte 기준), 선택 발생 미니맵 표시((d) 6, editor-90), section header((d) 1~5-1·5-3)를 연결했습니다. (d)와 다른 점: 계산은 `spawn_blocking`이 아니라 UI 프레임 동기(Normal 등급만), UI에는 `SectionHeaders { document, revision }` 대신 APP가 `ED/section-headers.rs` `track`으로 현재 revision에 옮긴 `Arc<Vec<SectionHeader>>`를 넘기며, 내용 변경은 새 revision마다 250ms 재예약(debounce), trait에는 `has_region_markers`도 추가했습니다(QA `2026-11-09-native-lane-editor-occurrence-minimap.md`).
 갱신(2026-12-23): minimap은 바탕을 따로 칠하지 않고 농도 0.9인 그림 한 장만 그립니다. 본문의 clip은 `body_rect`(minimap 오른쪽까지)라 긴 줄이 아래로 비칩니다. 왼쪽 그림자와 `EditorMinimapColors::shadow`는 지웠습니다. 입력기 조합 중에는 문서가 아니라 `DisplayMap::row_projection`의 글자를 그립니다(`shown_characters`). `QA/2026-12-23-native-lane-fix-desktop-32-marks.md`.
+갱신(2026-12-23): 세로 스크롤 막대 띠는 minimap이 있으면 따로 입력을 받습니다(`SCROLLBAR_STRIP`). minimap과 ruler가 차지하는 폭은 `reserved_right` 한 곳에서 계산합니다. `QA/2026-12-23-native-lane-fix-desktop-37-widgets.md`.
 
 #### (b) 원본 동작
 - 표시: `TS/features/editor/code-editor.tsx` 275줄 `updateOptions({ minimap: { enabled: minimap && !largeFile } })`, 토글 액션 `taide.toggleMinimap`(100줄 `TOGGLE_MINIMAP_ACTION_ID`, 문구 `LOC` ko 80줄 `editor.toggleMinimap` "미니맵 전환"). 이미 native에 있습니다.
@@ -1083,6 +1084,8 @@ preview-14와 같은 구현·검사·판정·막는 요소입니다. 실기 항�
 갱신(2026-12-23): 같은 lane의 find 묶음이 찾기·바꾸기 창(editor-28)을 원본 화면과 맞췄습니다. 창은 본문 위에 겹치고(`SurfaceExtras.zones`의 첫 줄 위 구역과 스크롤 보정), peek 안의 찾기 창도 같습니다. 행 상태는 그대로 complete. `QA/2026-12-23-native-lane-fix-desktop-33-find.md`.
 갱신(2026-12-23): 같은 lane의 widgets 묶음이 문제 hover(editor-40), 제안 목록(editor-41), 설명 창(editor-42), 서명(editor-43), peek(editor-45), 이름 바꾸기(editor-46), 코드 동작 메뉴(editor-47)를 원본 화면과 맞췄습니다. 문제 툴팁은 없어지고 설명 창에 합쳐졌습니다. 행 상태는 그대로 complete. `QA/2026-12-23-native-lane-fix-desktop-33-widgets.md`.
 갱신(2026-12-23): 같은 lane의 lsp-followup 묶음이 이름이 바뀐 직후의 늦은 진단과 뒤집힌 범위(editor-39), 다른 패키지까지 바꾸는 이름 변경과 코드 수정(editor-46·47), 스크롤과 서버 새로고침 때의 힌트 다시 묻기(editor-50)를 고쳤습니다. 행 상태는 그대로 complete. `QA/2026-12-23-native-lane-fix-desktop-33-lsp-followup.md`.
+갱신(2026-12-23): lane fix-desktop-37 keys 묶음이 자동 들여쓰기 공백 정리(editor-21), macOS 커서 키와 page 키 스크롤(editor-22), 여러 줄 선택에서 ⌥⌘F의 초점(editor-28)을 원본과 맞췄습니다. 공백 정리로 편집 뒤의 자리가 밀리던 찾기의 하나 바꾸기(`UI/editor-find.rs` `replace_one`)도 맞췄습니다. editor-28은 partial로 바뀌었습니다. 남은 것은 peek 안의 찾기 창이 미리보기 본문의 Escape와 옵션 단축키를 듣지 않는 것입니다. `QA/2026-12-23-native-lane-fix-desktop-37-keys.md`.
+갱신(2026-12-23): 같은 lane의 widgets 묶음이 제안 상자의 높이(editor-41), 편집 뒤 명령의 실패(editor-47), 고치는 동안의 아웃라인과 경로 줄(editor-54·71), 색 견본의 자리(editor-91), 자리 이동의 폭(editor-34)을 원본과 맞췄습니다. 심볼은 `DocumentSymbols::describes`(그 글에 대한 답)와 `locates`(자리가 그 글에 맞음)를 구분해 씁니다. 견본과 힌트 여백의 왼쪽은 `RowText::leading_edge`로 구합니다. `QA/2026-12-23-native-lane-fix-desktop-37-widgets.md`.
 
 ---
 

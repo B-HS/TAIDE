@@ -59,6 +59,7 @@ struct Fixture {
     max_texture_side: Option<usize>,
     foreign: Option<String>,
     decorations: Vec<taide_native_editor::decoration::DecorationLayer>,
+    reveal: Option<(f64, f64)>,
 }
 
 impl Fixture {
@@ -125,6 +126,7 @@ impl Fixture {
             max_texture_side: None,
             foreign: None,
             decorations: Vec::new(),
+            reveal: None,
             presentation: EditorPresentation {
                 options: EditorDisplayOptions {
                     minimap: true,
@@ -161,6 +163,18 @@ impl Fixture {
                         .id_salt("minimap-editor")
                         .max_rect(Rect::from_min_size(pos2(0.0, 0.0), SCREEN)),
                 );
+                if let Some((line, column)) = self.reveal.take() {
+                    self.editor
+                        .reveal_presented(
+                            &editor_ui,
+                            &mut self.store,
+                            self.view,
+                            line,
+                            column,
+                            &self.presentation,
+                        )
+                        .unwrap();
+                }
                 let shown = self
                     .editor
                     .show_request(
@@ -1355,4 +1369,156 @@ fn 조합_중의_미니맵은_남은_글자의_토큰_색을_그_글자가_있�
     let composing = fixture.show(0.3, vec![preedit("한")]);
     let expected = tokenized("a한efg", &[&[0, 1, 5, 2]]).show(0.0, Vec::new());
     assert!(composing.images == expected.images);
+}
+
+fn vertical_slider(shown: &Shown) -> Option<Rect> {
+    let edge = shown.geometry.rect.right();
+    shown
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::epaint::Shape::Rect(shape)
+                if (shape.rect.left() - (edge - SCROLLBAR_SIZE)).abs() < EPSILON
+                    && (shape.rect.right() - edge).abs() < EPSILON
+                    && shape.fill.a() > 0 =>
+            {
+                Some(shape.rect)
+            }
+            _ => None,
+        })
+}
+
+#[test]
+fn 미니맵이_있어도_스크롤_막대_띠는_원본처럼_나타나고_끌리며_빈_자리를_누르면_그리로_간다() {
+    const FADE_STEPS: usize = 5;
+    const STEP: f64 = 0.2;
+    const DRAG: f32 = 60.0;
+    const OUTSIDE: f32 = 500.0;
+    const EMPTY_SPOT: f32 = 180.0;
+    const WHEEL: f32 = 40.0;
+    let strip = |shown: &Shown, y: f32| pos2(shown.geometry.rect.right() - SCROLLBAR_SIZE / 2.0, y);
+    let scrolls = [true, false].map(|minimap| {
+        let mut fixture = Fixture::new(&text());
+        fixture.presentation.options.minimap = minimap;
+        fixture.presentation.options.overview_colors = Some(OVERVIEW);
+        let shown = fixture.warm();
+        assert_eq!(shown.geometry.minimap_rect.is_some(), minimap);
+        assert_eq!(vertical_slider(&shown), None);
+        let selection = fixture.selection();
+        let mut time = STEP;
+        let mut step = |fixture: &mut Fixture, events: Vec<Event>| {
+            time += STEP;
+            fixture.show(time, events)
+        };
+        let start = strip(&shown, LINE_HEIGHT / 2.0);
+        step(&mut fixture, vec![Event::PointerMoved(start)]);
+        let mut shown = step(&mut fixture, Vec::new());
+        for _ in 0..FADE_STEPS {
+            shown = step(&mut fixture, Vec::new());
+        }
+        let slider = vertical_slider(&shown).expect("the slider under the pointer");
+        assert!(slider.contains(start));
+        let mut scrolls = Vec::new();
+        step(&mut fixture, vec![pointer(start, true)]);
+        for offset in [vec2(0.0, DRAG), vec2(OUTSIDE, DRAG * 2.0)] {
+            let shown = step(&mut fixture, vec![Event::PointerMoved(start + offset)]);
+            scrolls.push(shown.geometry.scroll.y);
+        }
+        let end = start + vec2(OUTSIDE, DRAG * 2.0);
+        step(&mut fixture, vec![pointer(end, false)]);
+        let spot = strip(&shown, EMPTY_SPOT);
+        let back = strip(&shown, LINE_HEIGHT / 2.0);
+        for position in [back, spot] {
+            step(&mut fixture, vec![Event::PointerMoved(position)]);
+            step(&mut fixture, vec![pointer(position, true)]);
+            let shown = step(&mut fixture, vec![pointer(position, false)]);
+            scrolls.push(shown.geometry.scroll.y);
+        }
+        let shown = step(&mut fixture, Vec::new());
+        let slider = vertical_slider(&shown).expect("the slider at the pressed spot");
+        assert!((slider.center().y - spot.y).abs() <= 1.0, "{slider:?}");
+        let shown = step(
+            &mut fixture,
+            vec![Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, WHEEL),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        scrolls.push(shown.geometry.scroll.y);
+        assert_eq!(fixture.selection(), selection);
+        assert!(fixture.context.memory(|memory| memory.has_focus(shown.id)));
+        scrolls
+    });
+    let [with_minimap, without] = &scrolls;
+    assert!(with_minimap[0] > DRAG, "{with_minimap:?}");
+    assert!(with_minimap[1] > with_minimap[0], "{with_minimap:?}");
+    assert!(with_minimap[4] < with_minimap[3], "{with_minimap:?}");
+    assert_eq!(with_minimap, without);
+}
+
+#[test]
+fn 미니맵에_포인터를_올려도_원본처럼_스크롤_막대가_나타나고_떠나면_사라진다() {
+    const FADE_STEPS: usize = 12;
+    const STEP: f64 = 0.2;
+    let mut fixture = Fixture::new(&text());
+    fixture.screen = SCREEN + vec2(100.0, 0.0);
+    let shown = fixture.warm();
+    let map = shown.geometry.minimap_rect.unwrap().center();
+    let mut time = STEP;
+    let mut settle = |fixture: &mut Fixture, position: egui::Pos2| {
+        time += STEP;
+        let mut shown = fixture.show(time, vec![Event::PointerMoved(position)]);
+        for _ in 0..FADE_STEPS {
+            time += STEP;
+            shown = fixture.show(time, Vec::new());
+        }
+        shown
+    };
+    assert!(vertical_slider(&settle(&mut fixture, map)).is_some());
+    let outside = pos2(SCREEN.x + 50.0, map.y);
+    assert_eq!(vertical_slider(&settle(&mut fixture, outside)), None);
+}
+
+#[test]
+fn 긴_줄의_오른쪽으로_이동하면_원본처럼_그_자리가_미니맵_왼쪽에_보인다() {
+    let long = format!("{}\nend", "x".repeat(DOCUMENT_LINES));
+    for (minimap, overview) in [(true, true), (false, true), (false, false)] {
+        let mut fixture = Fixture::new(&long);
+        fixture.presentation.options.minimap = minimap;
+        fixture.presentation.options.overview_colors = overview.then_some(OVERVIEW);
+        let shown = fixture.warm();
+        let right = shown.geometry.content_rect.right();
+        let hidden = (0..DOCUMENT_LINES)
+            .find(|byte| shown.geometry.caret_rect(*byte).unwrap().left() > right)
+            .unwrap();
+        fixture.reveal = Some((1.0, hidden as f64 + 1.0));
+        fixture.show(0.2, Vec::new());
+        let shown = fixture.show(0.3, Vec::new());
+        let caret = shown.geometry.caret_rect(hidden).unwrap();
+        assert!(
+            caret.right() <= right && caret.left() > right - LINE_HEIGHT,
+            "minimap {minimap}, overview {overview}: {caret:?} is not left of {right}"
+        );
+    }
+}
+
+#[test]
+fn 줄바꿈을_켜고_이동하면_미니맵을_뺀_폭으로_감은_행이_가운데로_온다() {
+    const TARGET: f64 = 60.0;
+    let line = "word ".repeat(30);
+    let text = vec![line.as_str(); DOCUMENT_LINES].join("\n");
+    let mut fixture = Fixture::new(&text);
+    fixture.presentation.options.word_wrap = true;
+    fixture.warm();
+    fixture.reveal = Some((TARGET, 1.0));
+    fixture.show(0.2, Vec::new());
+    let shown = fixture.show(0.3, Vec::new());
+    let byte = (line.len() + 1) * (TARGET as usize - 1);
+    let caret = shown.geometry.caret_rect(byte).unwrap();
+    assert!(
+        (caret.center().y - shown.geometry.rect.center().y).abs() <= LINE_HEIGHT,
+        "{caret:?}"
+    );
 }
