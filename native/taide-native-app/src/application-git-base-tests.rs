@@ -38,7 +38,7 @@ const NESTED_DIRECTORY: &str = "docs";
 const NESTED_NAME: &str = "d.txt";
 const NESTED: &str = "docs/d.txt";
 const OUTSIDE_BRANCH: &str = "outside-branch";
-const OUTSIDE_SUMMARY: &str = "outside";
+const OUTSIDE_AUTHOR: &str = "Outside";
 
 pub(super) struct Workspace {
     pub(super) fixture: Fixture,
@@ -573,19 +573,19 @@ fn 실제_app은_worktree와_앱에서_만든_저장소에서도_바깥_커밋�
             &empty,
             &[
                 "-c",
-                "user.name=Outside",
+                &format!("user.name={OUTSIDE_AUTHOR}"),
                 "-c",
                 "user.email=outside@example.invalid",
                 "commit",
                 "-m",
-                OUTSIDE_SUMMARY,
+                "outside",
             ],
         );
         fixture::git(&root, &empty, &["checkout", "-b", OUTSIDE_BRANCH]);
 
         until(application, &context, "outside commit", |_, output| {
             has_text(output, OUTSIDE_BRANCH)
-                && has_text(output, OUTSIDE_SUMMARY)
+                && has_text(output, OUTSIDE_AUTHOR)
                 && node(output, "q.txt").is_none()
         });
     }
