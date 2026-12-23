@@ -1,0 +1,25 @@
+# fix-desktop-34 display: 기능 점검에서 나온 결함 전문
+
+점검 실행 wf_1d3d4f6a-fc3(2026-12-23). 표의 정본은 findings/2026-12-23-function-audit.json 입니다.
+
+### terminal-5. 터미널 폭이 줄면(분할, 칸·사이드바 경계 끌기) 프롬프트 조각이 화면에 남고, 화면이 비어 있는데도 위쪽 줄이 되돌려 보기로 밀려 사라짐
+
+- 심각도: noticeable, 판정: confirmed
+- 재현 시나리오: /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-terminal/scenarios/t22.json
+- 순서: 1) 터미널을 오른쪽으로 분할합니다. 2) 오른쪽 터미널에서 78칸짜리 프롬프트로 `clear; echo first line; echo right`를 실행합니다. 3) 칸 사이 경계를 좌우로 끕니다. 사용자의 실제 프롬프트(powerline)로도 분할만 하면 같은 일이 생깁니다(t16, t18).
+- 원본 동작: 원본의 xterm은 커서가 있는 줄을 다시 접지 않고(reflowCursorLine 기본값 false, node_modules/@xterm/xterm/src/common/services/OptionsService.ts:48, buffer/Buffer.ts의 _reflowSmaller) zsh가 SIGWINCH 뒤 그 자리에 프롬프트를 다시 그리게 둡니다. 접혀서 줄이 늘어도 아래가 비어 있으면 아래쪽 빈 줄을 씁니다. 같은 프롬프트의 zsh 출력을 실제 xterm.mjs에 넣어 139, 68, 40, 60, 90, 50, 68칸으로 바꾸면 모든 단계에서 first line, right, 프롬프트 하나만 있고 baseY는 0입니다(/Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-terminal/tools/r1.rec.json을 /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-terminal/tools/xterm-replay.ts로 재생).
+- native 결과: 경계를 한 번 끌면 " user@HOST  ~/development/TAIDE-lanes/" 조각이 한 줄 남고, 세 번 끌면 first line과 right가 모두 화면 밖으로 밀려납니다. 이때 화면 53줄 가운데 50줄은 비어 있습니다. 근거: /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-terminal/shots/t22-0.png, /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-terminal/shots/t22-1.png, /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-terminal/shots/t22-3.png 순서. 실제 프롬프트에서는 조각이 여러 개 겹칩니다: /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-terminal/shots/t18-b.png 오른쪽 칸, /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-terminal/shots/t16-split.png 왼쪽 칸.
+- 원인(점검자): native/vendor/alacritty-terminal/src/grid/resize.rs의 `shrink_columns`와 `grow_columns`가 커서가 있는 줄도 접고 펴며, 접혀서 늘어난 줄을 아래쪽 빈 줄이 아니라 위쪽 history로 보냅니다. zsh는 예전 폭 기준으로 커서를 올려 다시 그리므로 접힌 첫 행이 남습니다. native/taide-native-terminal/emulator/src/lib.rs `resize_terminal`은 이것을 그대로 부릅니다.
+- 고치는 방법(점검자 제안): vendor의 resize를 xterm 규칙에 맞춥니다. (1) 커서가 든 논리 줄은 접거나 펴지 않고 폭만 자르고, (2) history가 비어 있고 커서 아래에 빈 줄이 있으면 늘어난 줄 수만큼 아래 빈 줄을 버립니다. xterm.mjs로 만든 기준 화면을 fixture로 둔 폭 변경 검사를 더합니다.
+- 재현 확인자의 근거: 직접 재현했습니다. 첫 번째 끌기에서 프롬프트 조각이 남고, 세 번 끈 뒤에는 first line과 right가 모두 화면에서 사라집니다. 설명을 하나 바로잡습니다. 끝까지 위로 스크롤하면 first line만 되돌려 보기에 있고 right는 어디에도 없습니다. 즉 right는 밀려난 것이 아니라 zsh 다시 그리기에 덮여 지워졌습니다. 같은 PTY 기록을 xterm 6.0.0에 재생하면 모든 폭에서 first line, right, 프롬프트 하나가 남고 baseY=0입니다. 원본 근거: OptionsService.ts:48 reflowCursorLine false, Buffer.ts _reflowSmaller와 BufferReflow.ts:45가 커서 줄을 건너뜁니다. native의 vendor/alacritty-terminal/src/grid/resize.rs shrink_columns는 커서 줄도 접습니다. 스크린샷: /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-terminal/shots/verify-t22-0.png, verify-t22-1.png, verify-t22-3.png, verify-t22sb-scrolled.png
+
+### terminal-6. 비교적 새 이모지(🤖 🙂 🧪 🦀 🟢 🟡 등)가 빈 네모로 나옴
+
+- 심각도: noticeable, 판정: confirmed
+- 재현 시나리오: /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-terminal/scenarios/t61.json
+- 순서: 터미널에서 `sh /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-terminal/tools/emoji.sh`를 실행합니다(이모지 26종과 자주 쓰는 기호를 출력). 직접 입력한 줄에서도 같습니다(t01, t02).
+- 원본 동작: 원본은 WebKit canvas로 글자를 그려 시스템 이모지 글꼴이 나옵니다(node_modules/@xterm/addon-webgl/src/TextureAtlas.ts의 fillText). 컬러 대신 단색으로 나오는 것은 docs/acknowledge/2026-10-06-native-transition-decisions.md 61행에서 받아들인 차이입니다. 그 근거인 docs/research/2026-10-06-native-editor-display-layer-design.md 462행은 "단색 윤곽선으로만 나옵니다"라고 적었고, 글자가 아예 나오지 않는 것은 다루지 않았습니다.
+- native 결과: 첫 줄의 이모지 26개 가운데 🔴와 🛡만 나오고 나머지 24개는 네모입니다. 🤖(Claude Code가 커밋과 PR에 쓰는 글자), 🟢🟡🟠(상태 표시), 🧪🧹🦀🥇가 서로 구별되지 않습니다. ✅ ❌ ⚠ 🚀 🎉 🔥 등 옛 이모지는 단색으로 나오고 🏗는 네모입니다. 근거: /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-terminal/shots/t61-crop.png, /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-terminal/shots/t02-emoji.png, /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-terminal/shots/t01-a.png.
+- 원인(점검자): native/taide-native-app/src/terminal_fonts.rs의 대체 목록은 `MONOSPACE_FALLBACKS`(SFMono-Regular, Menlo, Apple SD Gothic Neo)와 CJK 글꼴, egui 기본 글꼴(NotoEmoji-Regular, emoji-icon-font)뿐입니다. epaint_default_fonts 0.36.2에 든 두 이모지 글꼴의 cmap을 읽어 보니 위 26자 중 24자와 🏗(U+1F3D7)가 없습니다. Apple Color Emoji는 192MB라 face 한도 64MiB를 넘어 쓰지 않습니다(docs/bug/2026-12-13-native-ui-font-hangul-tofu.md 32행). 편집기와 UI도 같은 기본 글꼴로 끝나므로 같은 증상이 있을 수 있습니다(직접 보지는 않음).
+- 고치는 방법(점검자 제안): 새 단색 Noto Emoji를 앱에 넣어 대체 목록 끝에 둡니다. 글꼴 파일을 더하는 일이라 크기와 라이선스 고지는 사용자 확인이 필요합니다. 당장 넣지 않는다면 알려진 제한으로 릴리스 노트에 적습니다.
+- 재현 확인자의 근거: 직접 재현했습니다. 첫 줄의 이모지 26개 가운데 U+1F534와 U+1F6E1만 그려지고 24개는 네모이며, U+1F3D7도 네모입니다. epaint_default_fonts 0.36.2의 NotoEmoji-Regular.ttf와 emoji-icon-font.ttf의 cmap을 읽어도 같은 결과(26자 중 24자 없음, U+1F3D7 없음)입니다. terminal_fonts.rs의 대체 목록은 SFMono-Regular, Menlo, Apple SD Gothic Neo뿐입니다. 받아들인 차이(acknowledge 2026-10-06 61행, 설계 문서의 '단색 윤곽선으로만 나옵니다')는 컬러가 없다는 것이지 글자가 안 나오는 것이 아닙니다. 2차 lane finding에는 없습니다. 편집기와 UI의 증상은 저도 보지 않았습니다. 스크린샷: /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-terminal/shots/verify-t61.png

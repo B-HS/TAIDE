@@ -1,0 +1,45 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-function-common-note.md",
+    "base": "wave3-base",
+    "date": "2026-12-23",
+    "lanes": [
+        "fix-desktop-34",
+        "fix-desktop-35",
+        "fix-desktop-36",
+        "fix-desktop-37",
+        "fix-desktop-38"
+    ],
+    "lane": {
+        "key": "fix-desktop-34",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-34",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-34",
+        "docs": [
+            "04-rules-and-conventions.md",
+            "13-remaining-terminal-agent.md"
+        ],
+        "specs": [],
+        "remoteWebRule": "native 원격은 2026-12-14 사용자 결정으로 삭제됐습니다. 바로 뒤 문장의 remote-web wasm check 는 적용하지 않습니다.",
+        "reviewScopeRule": "Cargo.toml·Cargo.lock 변경, 묶음 지시가 허용하지 않은 native/vendor 변경, 실제 App 경로를 지나지 않는 검사만으로 fixed 로 적은 것, 드라이버로 다시 눌러 본 기록이 없는 fixed, 전환이 끝난 뒤에도 계속 다시 그리는 곳(유휴 전력), 한도를 단순히 키우기만 해 더 큰 출력에서 같은 일이 다시 나는 것, 메모리 상한이 사라진 것, 출력마다 grid 전체를 훑는 비용이 늘어난 것, 버린 글 때문에 에이전트 감지나 화면 내용이 어긋나는 것",
+        "exceptions": "원본 TS·Tauri 코드는 저장소에서 지워졌습니다. 이 lane 에서 원본이라고 하면 /Users/hyunseokbyun/development/TAIDE-lanes/old-taide(v0.3.0, 326d5a35 의 읽기 전용 worktree)의 src/ 와 src-tauri/ 를 뜻하고, 위 '작업 위치'와 '기준 문서'의 원본 경로 대신 그 경로를 읽습니다. 그 worktree 는 고치지 않습니다. 셸 명령에 파이프를 쓰지 않습니다. 수정 전 실패를 확인하려고 제품 코드를 임시로 되돌리지 않습니다. 실패 검사를 먼저 쓰고 실행한 뒤 고칩니다. 공통 배경의 '원본과 native 를 나란히 보는 도구'에 적힌 명령(드라이버 cargo build, shot.sh, compare.py)과 /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/fix-desktop-34/ 아래의 파일 쓰기, /Users/hyunseokbyun/development/TAIDE-lanes/parity/shots/ 의 PNG·JSON 읽기는 허용됩니다. 드라이버 crate 는 /Users/hyunseokbyun/development/TAIDE-lanes/parity/drivers/fix-desktop-34 에 이미 만들어 두었습니다. python3 은 compare.py 실행에만 씁니다. UI 검사의 --skip snippet_ 는 더 이상 쓰지 않습니다(이 검사들은 고정 fixture 를 쓰므로 worktree 에서도 돕니다. 이 필터 때문에 앞 lane 이 실패 2건을 놓쳤습니다). UI 전체 검사는 필터 없이 돌립니다. 지시문이 가리키는 문서가 worktree 에 없으면 /Users/hyunseokbyun/development/TAIDE/docs/ 아래의 같은 경로를 읽습니다(읽기만 함). /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-*/ 아래의 시나리오와 캡처는 읽기만 합니다.",
+        "note": "\n# 이 lane(fix-desktop-34)의 범위\n터미널이 스스로 셸을 끝내거나 열리지 않는 결함과, 크기 변경·이모지 표시를 고칩니다.\n이 lane 이 고치는 파일: native/taide-native-terminal/**(emulator, retained 포함), 앱의 terminal_fonts.rs, terminal_surface.rs(필요한 최소). native/vendor 는 고치지 않습니다.\n",
+        "bundles": [
+            {
+                "key": "core",
+                "ids": [
+                    "terminal-1",
+                    "terminal-2",
+                    "terminal-3"
+                ],
+                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-34-core.md(처음에 끝까지 읽음).\n\n출시를 막는 결함 세 가지입니다. 셸과 사용자의 프로그램은 터미널의 내부 한도 때문에 끝나면 안 됩니다.\n\n메인 채택 결정:\n- terminal-1: 한도에 닿아도 core 를 버리지 않습니다. 원본(xterm)은 되돌려 보기 줄 수를 넘으면 가장 오래된 줄부터 버릴 뿐입니다. 보관 비용을 grid 전체를 훑어 재는 방식이 필요한지부터 보고, 필요하면 넘었을 때 오래된 history 를 줄여 한도 안으로 돌아오게 합니다. 설정한 scrollback 줄 수(기본값과 사용자가 고를 수 있는 가장 큰 값)를 폭 139칸과 400칸에서 실제로 채워도 셸이 살아 있어야 합니다. 결합 문자나 링크처럼 칸마다 추가 메모리를 쓰는 악의적인 출력의 상한은 유지합니다.\n- terminal-2: 에이전트 감지용 글 버퍼와 벨 같은 부가 기능의 한도는 넘친 몫만 버리고(오래된 것부터, 또는 합쳐서) 화면과 셸은 그대로 둡니다. UTF-8 이 아닌 바이트는 원본처럼 대체 문자로 보입니다.\n- terminal-3: 설정에서 허용하는 가장 큰 되돌려 보기 값으로도 터미널이 열려야 합니다. 원본은 미리 메모리를 잡지 않습니다. 미리 잡는 구조라면 필요할 때 늘리게 하거나 실제 사용량으로 판정합니다. 메모리 상한에 닿으면 터미널을 거절하지 말고 보관 줄 수를 줄입니다.\n- drain 이 self.terminal = None 으로 가는 모든 길을 표로 만들어 QA 에 적고, 셸을 끝내야 하는 것이 있는지 하나씩 판단합니다.\n\n검사: 실제 PTY 로 seq 200000, EUC-KR 바이트 1MB, 벨 10만 개를 흘린 뒤 이어서 명령을 실행해 답이 나오는지 봅니다. 긴 출력의 처리 시간이 고치기 전보다 느려지지 않았는지 같은 입력으로 재서 적습니다.\n\n완료 조건: 실패 검사 → 통과 기록. 고친 crate 의 전체 검사, UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection, 필터 없음), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 terminal agent pty 필터(-- --test-threads=2, 휴지통 검사 제외), 고친 crate 의 clippy -D warnings, fmt --check 종료 코드 0. 드라이버로 다시 눌러 본 결과를 QA 에 적습니다.\nQA 문서: docs/quality-assurance/2026-12-23-native-lane-fix-desktop-34-core.md"
+            },
+            {
+                "key": "display",
+                "ids": [
+                    "terminal-5",
+                    "terminal-6"
+                ],
+                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-34-display.md(처음에 끝까지 읽음).\n\n메인 채택 결정:\n- terminal-5: xterm 의 reflow 규칙(node_modules/@xterm/xterm 의 BufferReflow 와 Buffer.resize)을 확인해 맞춥니다: 커서가 있는 줄(셸이 다시 그리는 프롬프트)은 접고 펴지 않고, 아래에 빈 줄이 있으면 그쪽부터 씁니다. vendor 의 alacritty grid 를 고치지 않고 emulator 의 resize_terminal 앞뒤에서 처리할 수 있는지 먼저 봅니다. 안 되면 partial 로 두고 vendor 에서 바꿔야 할 자리와 크기를 적습니다. 폭을 여러 번 줄였다 늘렸을 때 앞선 출력이 사라지지 않는지도 검사합니다.\n- terminal-6: 기기에 있는 이모지 글꼴로 보이게 할 방법을 찾습니다. 원본은 Apple Color Emoji(색)입니다. 지금의 글꼴 경로(egui·epaint)가 색 글꼴을 그리지 못하면 앱이 이미 쓰는 CoreText·CoreGraphics 의존성으로 글자 하나를 texture 로 만들어 그리는 길을 봅니다(HWP·이미지 경로와 terminal-glyphs.rs 참고). 새 의존성은 넣지 않습니다. 편집기와 나머지 UI 의 이모지도 같은 네모인지 확인해 적고, 같은 도우미로 간단히 고칠 수 있으면 편집기까지 고칩니다. 커지면 터미널만 고치고 나머지는 unresolved 에 적습니다. ZWJ 묶음, 피부색, 국기는 한 글자로 보이면 좋고 안 되면 나눠 보이는 것까지 허용합니다.\n\n완료 조건: 실패 검사 → 통과 기록. 고친 crate 의 전체 검사, UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection, 필터 없음), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 terminal font pty 필터(-- --test-threads=2, 휴지통 검사 제외), 고친 crate 의 clippy -D warnings, fmt --check 종료 코드 0. 드라이버로 다시 눌러 본 결과를 QA 에 적습니다.\nQA 문서: docs/quality-assurance/2026-12-23-native-lane-fix-desktop-34-display.md"
+            }
+        ]
+    }
+}

@@ -1,0 +1,58 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-function-common-note.md",
+    "base": "wave3-base",
+    "date": "2026-12-23",
+    "lanes": [
+        "fix-desktop-34",
+        "fix-desktop-35",
+        "fix-desktop-36",
+        "fix-desktop-37",
+        "fix-desktop-38"
+    ],
+    "lane": {
+        "key": "fix-desktop-38",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-38",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-38",
+        "docs": [
+            "04-rules-and-conventions.md",
+            "10-remaining-shell.md",
+            "16-remaining-commands-ui.md"
+        ],
+        "specs": [],
+        "remoteWebRule": "native 원격은 2026-12-14 사용자 결정으로 삭제됐습니다. 바로 뒤 문장의 remote-web wasm check 는 적용하지 않습니다.",
+        "reviewScopeRule": "Cargo.toml·Cargo.lock 변경, 묶음 지시가 허용하지 않은 native/vendor 변경, 실제 App 경로를 지나지 않는 검사만으로 fixed 로 적은 것, 드라이버로 다시 눌러 본 기록이 없는 fixed, 전환이 끝난 뒤에도 계속 다시 그리는 곳(유휴 전력), 일본어를 고치면서 한국어와 영어 글자의 자리가 달라진 것(세 언어의 캡처를 비교), 두 번 누르기 간격을 바꿔 끌기 시작이나 세 번 누르기가 달라진 것, 키보드로 옮긴 초점의 툴팁까지 사라진 것, 저장된 단축키 파일의 형식을 바꾼 것",
+        "exceptions": "원본 TS·Tauri 코드는 저장소에서 지워졌습니다. 이 lane 에서 원본이라고 하면 /Users/hyunseokbyun/development/TAIDE-lanes/old-taide(v0.3.0, 326d5a35 의 읽기 전용 worktree)의 src/ 와 src-tauri/ 를 뜻하고, 위 '작업 위치'와 '기준 문서'의 원본 경로 대신 그 경로를 읽습니다. 그 worktree 는 고치지 않습니다. 셸 명령에 파이프를 쓰지 않습니다. 수정 전 실패를 확인하려고 제품 코드를 임시로 되돌리지 않습니다. 실패 검사를 먼저 쓰고 실행한 뒤 고칩니다. 공통 배경의 '원본과 native 를 나란히 보는 도구'에 적힌 명령(드라이버 cargo build, shot.sh, compare.py)과 /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/fix-desktop-38/ 아래의 파일 쓰기, /Users/hyunseokbyun/development/TAIDE-lanes/parity/shots/ 의 PNG·JSON 읽기는 허용됩니다. 드라이버 crate 는 /Users/hyunseokbyun/development/TAIDE-lanes/parity/drivers/fix-desktop-38 에 이미 만들어 두었습니다. python3 은 compare.py 실행에만 씁니다. UI 검사의 --skip snippet_ 는 더 이상 쓰지 않습니다(이 검사들은 고정 fixture 를 쓰므로 worktree 에서도 돕니다. 이 필터 때문에 앞 lane 이 실패 2건을 놓쳤습니다). UI 전체 검사는 필터 없이 돌립니다. 지시문이 가리키는 문서가 worktree 에 없으면 /Users/hyunseokbyun/development/TAIDE/docs/ 아래의 같은 경로를 읽습니다(읽기만 함). /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-*/ 아래의 시나리오와 캡처는 읽기만 합니다. native/vendor/egui-input/src/input_state/mod.rs 는 workspace-5 에 한해 고쳐도 됩니다.",
+        "note": "\n# 이 lane(fix-desktop-38)의 범위\n여러 화면이 함께 쓰는 부품과 탐색기·검색·설정·미리보기의 결함을 고칩니다.\n이 lane 이 고치는 파일: UI 의 line-text.rs, tooltips.rs, ui-menu.rs, ui-dialog.rs, modal.rs, shell.rs(누른 자리 판정), explorer.rs, search-panel.rs, search-results.rs, settings-view.rs, keymap.rs, preview_spreadsheet_csv.rs, editor-markup-preview.rs, 앱의 application.rs(입력 옵션), editor-markdown-html.rs.\n",
+        "bundles": [
+            {
+                "key": "common",
+                "ids": [
+                    "language3-1",
+                    "settings-3",
+                    "migration-3",
+                    "gitBranches-1",
+                    "gitChanges-6",
+                    "gitChanges-2",
+                    "workspace-2",
+                    "workspace-5",
+                    "explorer-1",
+                    "explorer-2",
+                    "explorer-3"
+                ],
+                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-38-common.md(처음에 끝까지 읽음).\n\n메인 채택 결정:\n- 일본어 글자 높이(language3-1, settings-3, migration-3 은 같은 결함): 세 언어에서 섞인 글자의 기준선이 원본처럼 맞아야 합니다. 화면마다 고치지 않고 글꼴을 등록하는 자리나 공용 도우미 한 곳에서 고칩니다(FontTweak 의 세로 보정, 또는 대체 글꼴의 줄 간격 값을 덮는 방법). 편집기와 터미널의 일본어도 확인합니다. 한국어 화면은 1px 도 달라지면 안 됩니다.\n- 툴팁(gitBranches-1, gitChanges-6 은 같은 결함): 메뉴·대화상자·팔레트가 닫히며 초점이 돌아온 것으로는 툴팁을 열지 않습니다. Tab 으로 옮긴 초점의 툴팁은 원본대로 둡니다.\n- gitChanges-2: 단추가 폭을 넘으면 원본의 CSS(flex 방향, 줄바꿈)대로 놓고 대화상자는 화면 가운데에 있습니다. 같은 footer 를 쓰는 다른 대화상자를 영어와 일본어로 함께 봅니다.\n- workspace-2: 위에 뜬 층을 누른 것은 뒤 프로젝트의 초점을 바꾸지 않습니다.\n- workspace-5: 두 번 누르기 간격을 macOS 의 기본값(0.5초)에 맞춥니다. 앱이 이미 쓰는 AppKit 의존성으로 시스템 값(NSEvent.doubleClickInterval)을 읽을 수 있으면 그것을 씁니다. egui 의 InputOptions 로 바꿀 수 있는지 먼저 봅니다. 위치가 다른 앞선 누름을 세 번 누르기로 세는 것은 native/vendor/egui-input/src/input_state/mod.rs 를 이 항목에 한해 최소로 고쳐도 됩니다(fork 문서에 기록).\n- explorer-1, explorer-2: 폴더 만들기와 이름 바꾸기가 끝나거나 빈 곳을 누르면 트리가 초점을 받습니다.\n- explorer-3: 끌기가 없는 행은 같은 행에서 누르고 놓으면 눌림입니다.\n\n완료 조건: 실패 검사 → 통과 기록. 고친 crate 의 전체 검사, UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection, 필터 없음), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 tooltip menu dialog focus explorer shell font 필터(-- --test-threads=2, 휴지통 검사 제외), 고친 crate 의 clippy -D warnings, fmt --check 종료 코드 0. 드라이버로 다시 눌러 본 결과를 QA 에 적습니다.\nQA 문서: docs/quality-assurance/2026-12-23-native-lane-fix-desktop-38-common.md"
+            },
+            {
+                "key": "screens",
+                "ids": [
+                    "search-1",
+                    "language3-3",
+                    "settings-7",
+                    "migration-2",
+                    "preview-1",
+                    "preview-4"
+                ],
+                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-38-screens.md(처음에 끝까지 읽음).\n\n메인 채택 결정:\n- search-1: 새로 검색하면 목록이 맨 위에서 시작합니다. 결과를 이어 받는 중에는 사용자의 스크롤을 건드리지 않습니다.\n- 좁은 창의 설정(language3-3, settings-7): 카드 폭은 보이는 폭을 넘지 않고 스위치와 단추가 항상 보입니다. 원본의 줄바꿈과 줄임 규칙을 따릅니다. 세 언어로 폭 800 과 1000 에서 봅니다.\n- migration-2: 사용자가 저장해 둔 단축키가 native 가 새로 더한 기본 키보다 앞섭니다. 저장 형식은 그대로 둡니다. 겹쳐서 밀려난 새 명령은 단축키 편집기에 원본의 충돌 표시로 보입니다.\n- preview-1: HTML 의 align(left, center, right)을 제목·문단·div 와 그 안의 그림·배지에 적용합니다.\n- preview-4(원본도 같은 결함): BOM 이 없는 CSV 는 UTF-8 로 올바르면 UTF-8 로, 아니면 지금처럼 읽습니다. 한국어 Excel 이 만드는 CP949 는 이번에 다루지 않습니다.\n\n완료 조건: 실패 검사 → 통과 기록. 고친 crate 의 전체 검사, UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection, 필터 없음), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 search settings keymap keybinding markdown spreadsheet preview 필터(-- --test-threads=2, 휴지통 검사 제외), 고친 crate 의 clippy -D warnings, fmt --check 종료 코드 0. 드라이버로 다시 눌러 본 결과를 QA 에 적습니다.\nQA 문서: docs/quality-assurance/2026-12-23-native-lane-fix-desktop-38-screens.md"
+            }
+        ]
+    }
+}

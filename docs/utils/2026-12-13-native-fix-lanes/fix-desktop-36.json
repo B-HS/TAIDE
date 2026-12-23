@@ -1,0 +1,54 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-function-common-note.md",
+    "base": "wave3-base",
+    "date": "2026-12-23",
+    "lanes": [
+        "fix-desktop-34",
+        "fix-desktop-35",
+        "fix-desktop-36",
+        "fix-desktop-37",
+        "fix-desktop-38"
+    ],
+    "lane": {
+        "key": "fix-desktop-36",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-36",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-36",
+        "docs": [
+            "04-rules-and-conventions.md",
+            "11-remaining-editor-preview.md"
+        ],
+        "specs": [],
+        "remoteWebRule": "native 원격은 2026-12-14 사용자 결정으로 삭제됐습니다. 바로 뒤 문장의 remote-web wasm check 는 적용하지 않습니다.",
+        "reviewScopeRule": "Cargo.toml·Cargo.lock 변경, 묶음 지시가 허용하지 않은 native/vendor 변경, 실제 App 경로를 지나지 않는 검사만으로 fixed 로 적은 것, 드라이버로 다시 눌러 본 기록이 없는 fixed, 전환이 끝난 뒤에도 계속 다시 그리는 곳(유휴 전력), 저장하지 않은 내용을 조용히 버리는 길이 남은 것, 종료를 막으면서 이유를 보이지 않는 것, 초점을 매 프레임 가져와 다른 입력 칸의 초점을 빼앗는 것, 저장한 파일의 바이트가 사용자가 고친 부분 밖에서 달라지는 것",
+        "exceptions": "원본 TS·Tauri 코드는 저장소에서 지워졌습니다. 이 lane 에서 원본이라고 하면 /Users/hyunseokbyun/development/TAIDE-lanes/old-taide(v0.3.0, 326d5a35 의 읽기 전용 worktree)의 src/ 와 src-tauri/ 를 뜻하고, 위 '작업 위치'와 '기준 문서'의 원본 경로 대신 그 경로를 읽습니다. 그 worktree 는 고치지 않습니다. 셸 명령에 파이프를 쓰지 않습니다. 수정 전 실패를 확인하려고 제품 코드를 임시로 되돌리지 않습니다. 실패 검사를 먼저 쓰고 실행한 뒤 고칩니다. 공통 배경의 '원본과 native 를 나란히 보는 도구'에 적힌 명령(드라이버 cargo build, shot.sh, compare.py)과 /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/fix-desktop-36/ 아래의 파일 쓰기, /Users/hyunseokbyun/development/TAIDE-lanes/parity/shots/ 의 PNG·JSON 읽기는 허용됩니다. 드라이버 crate 는 /Users/hyunseokbyun/development/TAIDE-lanes/parity/drivers/fix-desktop-36 에 이미 만들어 두었습니다. python3 은 compare.py 실행에만 씁니다. UI 검사의 --skip snippet_ 는 더 이상 쓰지 않습니다(이 검사들은 고정 fixture 를 쓰므로 worktree 에서도 돕니다. 이 필터 때문에 앞 lane 이 실패 2건을 놓쳤습니다). UI 전체 검사는 필터 없이 돌립니다. 지시문이 가리키는 문서가 worktree 에 없으면 /Users/hyunseokbyun/development/TAIDE/docs/ 아래의 같은 경로를 읽습니다(읽기만 함). /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-*/ 아래의 시나리오와 캡처는 읽기만 합니다.",
+        "note": "\n# 이 lane(fix-desktop-36)의 범위\n문서의 수명(저장하지 않은 내용, 종료, 탭 교체)과 초점을 고칩니다.\n이 lane 이 고치는 파일: 앱의 domains/editor.rs, application.rs(초안 저장과 종료), editor-rename-controller.rs, domains/terminal_agent.rs(초점), domains/explorer_search.rs(경로 줄), native/taide-native-editor/src/{store,view}.rs, crates/taide-file/src/service.rs.\n",
+        "bundles": [
+            {
+                "key": "lifecycle",
+                "ids": [
+                    "migration-1",
+                    "language-4",
+                    "language-6"
+                ],
+                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-36-lifecycle.md(처음에 끝까지 읽음).\n\n출시를 막는 데이터 손실 결함 세 가지입니다.\n\n메인 채택 결정:\n- migration-1: 프로젝트에 속하지 않은 파일이 저장되지 않은 상태여도 다른 초안은 모두 저장되어야 합니다. 원본이 그런 파일을 어떻게 다뤘는지(초안 보관 여부, 종료 때의 질문) 확인해 맞춥니다. 원본도 초안을 보관하지 않는다면 종료 전에 저장·저장 안 함·취소를 묻는 기존 대화상자를 씁니다. 어떤 경우에도 닫기가 아무 말 없이 무시되면 안 됩니다. 창 닫기, ⌘Q, ⇧⌘W, 보조 창을 모두 봅니다.\n- language-4: store 를 직접 고치는 모든 길(내장 이름 바꾸기, TypeScript 이름 바꾸기 등)이 문서 변경 알림을 거치는지 찾아 표로 적고 빠진 곳을 고칩니다. 저장 안 됨 표시, 초안 저장, 언어 서버 전송, Git 변경 막대가 모두 따라와야 합니다.\n- language-6: 미리보기 탭이 교체될 때 옛 탭의 view 를 떼고, \"저장 안 함\"으로 버린 내용은 다시 나타나지 않아야 합니다.\n\n완료 조건: 실패 검사 → 통과 기록. 고친 crate 의 전체 검사, UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection, 필터 없음), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 draft close quit shutdown rename preview tab editor_store 필터(-- --test-threads=2, 휴지통 검사 제외), 고친 crate 의 clippy -D warnings, fmt --check 종료 코드 0. 드라이버로 다시 눌러 본 결과를 QA 에 적습니다.\nQA 문서: docs/quality-assurance/2026-12-23-native-lane-fix-desktop-36-lifecycle.md"
+            },
+            {
+                "key": "documents",
+                "ids": [
+                    "editorFiles-1",
+                    "terminal-4",
+                    "settings-4",
+                    "editorFiles-2",
+                    "editorFiles-3",
+                    "preview-6",
+                    "editorFiles-4",
+                    "settings-6",
+                    "language3-5",
+                    "editorFiles-8",
+                    "editorFiles-9"
+                ],
+                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-36-documents.md(처음에 끝까지 읽음).\n\n같은 원인끼리 묶었습니다.\n\n메인 채택 결정:\n- 초점(editorFiles-1, terminal-4, settings-4): 어떤 종류의 탭에 갔다가 돌아와도 편집기와 터미널이 초점을 받습니다. 탭 종류마다 self.focused 를 비우는 방식 대신, 보이는 탭이 바뀌면 한 번 초점을 주는 한 자리로 모읍니다. 사이드바 입력이나 팔레트를 쓰는 중에는 초점을 빼앗지 않습니다.\n- editorFiles-2: 바깥 변경을 다시 읽을 때 원본(Monaco 의 pushEditOperations 또는 setValue 뒤의 view state 복원)이 커서를 어떻게 옮기는지 확인해 맞춥니다. 적어도 바뀌지 않은 줄의 커서와 스크롤은 같은 줄·열에 남아야 합니다.\n- BOM(editorFiles-3, preview-6): 원본처럼 화면에는 보이지 않고, 저장할 때는 원래 있던 BOM 을 파일 맨 앞에 되돌려 둡니다. 원본이 저장할 때 BOM 을 지키는지 먼저 확인하고 그대로 맞춥니다. CRLF 와 함께 있을 때도 봅니다.\n- 경로 줄(editorFiles-4, settings-6, language3-5): 원본이 파일이 아닌 탭에서 경로 줄을 그리는지 확인해 같게 합니다.\n- editorFiles-8: 나중에 붙은 탭에도 저장 안 됨 표시가 보입니다.\n- editorFiles-9: 저장이 실패하면 원본처럼 질문 창을 닫고 알림을 보입니다.\n\n완료 조건: 실패 검사 → 통과 기록. 고친 crate 의 전체 검사, UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection, 필터 없음), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 focus editor terminal breadcrumb draft close 필터(-- --test-threads=2, 휴지통 검사 제외), 고친 crate 의 clippy -D warnings, fmt --check 종료 코드 0. 드라이버로 다시 눌러 본 결과를 QA 에 적습니다.\nQA 문서: docs/quality-assurance/2026-12-23-native-lane-fix-desktop-36-documents.md"
+            }
+        ]
+    }
+}

@@ -1,0 +1,53 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-function-common-note.md",
+    "base": "wave3-base",
+    "date": "2026-12-23",
+    "lanes": [
+        "fix-desktop-34",
+        "fix-desktop-35",
+        "fix-desktop-36",
+        "fix-desktop-37",
+        "fix-desktop-38"
+    ],
+    "lane": {
+        "key": "fix-desktop-35",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-35",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-35",
+        "docs": [
+            "04-rules-and-conventions.md",
+            "14-remaining-git.md"
+        ],
+        "specs": [],
+        "remoteWebRule": "native 원격은 2026-12-14 사용자 결정으로 삭제됐습니다. 바로 뒤 문장의 remote-web wasm check 는 적용하지 않습니다.",
+        "reviewScopeRule": "Cargo.toml·Cargo.lock 변경, 묶음 지시가 허용하지 않은 native/vendor 변경, 실제 App 경로를 지나지 않는 검사만으로 fixed 로 적은 것, 드라이버로 다시 눌러 본 기록이 없는 fixed, 전환이 끝난 뒤에도 계속 다시 그리는 곳(유휴 전력), index 나 작업 폴더를 바꾼 뒤 실패했을 때 되돌리지 않는 길, 사용자 저장소의 hook·서명 설정을 건너뛰는 변경, 세션 파일의 형식을 바꿔 v0.3.0 이 읽지 못하게 되는 변경, 감시자가 늘어 남는 것",
+        "exceptions": "원본 TS·Tauri 코드는 저장소에서 지워졌습니다. 이 lane 에서 원본이라고 하면 /Users/hyunseokbyun/development/TAIDE-lanes/old-taide(v0.3.0, 326d5a35 의 읽기 전용 worktree)의 src/ 와 src-tauri/ 를 뜻하고, 위 '작업 위치'와 '기준 문서'의 원본 경로 대신 그 경로를 읽습니다. 그 worktree 는 고치지 않습니다. 셸 명령에 파이프를 쓰지 않습니다. 수정 전 실패를 확인하려고 제품 코드를 임시로 되돌리지 않습니다. 실패 검사를 먼저 쓰고 실행한 뒤 고칩니다. 공통 배경의 '원본과 native 를 나란히 보는 도구'에 적힌 명령(드라이버 cargo build, shot.sh, compare.py)과 /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/fix-desktop-35/ 아래의 파일 쓰기, /Users/hyunseokbyun/development/TAIDE-lanes/parity/shots/ 의 PNG·JSON 읽기는 허용됩니다. 드라이버 crate 는 /Users/hyunseokbyun/development/TAIDE-lanes/parity/drivers/fix-desktop-35 에 이미 만들어 두었습니다. python3 은 compare.py 실행에만 씁니다. UI 검사의 --skip snippet_ 는 더 이상 쓰지 않습니다(이 검사들은 고정 fixture 를 쓰므로 worktree 에서도 돕니다. 이 필터 때문에 앞 lane 이 실패 2건을 놓쳤습니다). UI 전체 검사는 필터 없이 돌립니다. 지시문이 가리키는 문서가 worktree 에 없으면 /Users/hyunseokbyun/development/TAIDE/docs/ 아래의 같은 경로를 읽습니다(읽기만 함). /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-*/ 아래의 시나리오와 캡처는 읽기만 합니다.",
+        "note": "\n# 이 lane(fix-desktop-35)의 범위\nGit 과 프로젝트 상태의 결함을 고칩니다. 대부분 원본과 함께 쓰던 공용 crate 의 결함이라 원본에도 있지만, 데이터가 망가지거나 화면이 사실과 다르므로 고칩니다.\n이 lane 이 고치는 파일: crates/taide-git, crates/taide-project, crates/taide-runtime(git_actions.rs, project_actions.rs), 앱의 projects.rs, welcome.rs, tabs.rs, missing_draft.rs, UI 의 symbol-sidebar.rs.\n",
+        "bundles": [
+            {
+                "key": "git",
+                "ids": [
+                    "gitChanges-3",
+                    "gitChanges-4",
+                    "gitChanges-5",
+                    "gitChanges-7",
+                    "gitBranches-2",
+                    "gitBranches-3",
+                    "gitBranches-4",
+                    "gitBranches-5",
+                    "gitBranches-6"
+                ],
+                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-35-git.md(처음에 끝까지 읽음).\n\n메인 채택 결정(모두 원본에도 있는 결함이고 고칩니다):\n- gitChanges-4(가장 심함): 묶음 안의 어떤 줄을 골라도 index 가 \"고른 줄만 반영한 내용\"이 되어야 합니다. 스테이지와 해제 모두, 첫 줄·가운데·끝, 추가만·삭제만·바꿈, 줄 수가 다른 바꿈, 파일 끝 줄바꿈 없음, CRLF, 한글을 임시 저장소에서 git 명령의 결과(git diff --cached, git show :파일)와 대조합니다. 가능하면 무작위로 만든 변경에서 \"고른 줄만 적용한 기대 내용\"과 비교하는 검사를 둡니다.\n- gitChanges-3: 이름이 바뀐 파일은 새 경로로 보이고 옛 경로는 함께 표시합니다. 스테이지·해제·버리기·열기·diff 가 맞는 경로를 씁니다.\n- gitChanges-5: 저장된 작업 파일 내용을 기준으로 blame 을 내고, 커밋하지 않은 줄은 커밋되지 않음으로 답합니다.\n- gitChanges-7: git 이 stdout 에만 이유를 쓰면 그것을 보입니다.\n- gitBranches-2: 다른 worktree 가 쓰는 브랜치는 작업 폴더를 바꾸기 전에 확인해 거절합니다.\n- gitBranches-3: worktree(.git 이 파일)와 앱에서 초기화한 저장소도 바깥 변경을 감시합니다.\n- gitBranches-4, -5, -6: refs/heads/ 를 붙여 찾기, 주석 태그를 커밋으로 풀기, 실패하면 만든 로컬 브랜치를 지우기(새로 만든 것일 때만).\n모든 검사는 임시 저장소에서만 합니다.\n\n완료 조건: 실패 검사 → 통과 기록. 고친 crate 의 전체 검사, UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection, 필터 없음), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 git 필터(-- --test-threads=2, 휴지통 검사 제외), 고친 crate 의 clippy -D warnings, fmt --check 종료 코드 0. 드라이버로 다시 눌러 본 결과를 QA 에 적습니다.\nQA 문서: docs/quality-assurance/2026-12-23-native-lane-fix-desktop-35-git.md"
+            },
+            {
+                "key": "project",
+                "ids": [
+                    "workspace-1",
+                    "workspace-3",
+                    "workspace-4",
+                    "gitChanges-1"
+                ],
+                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-35-project.md(처음에 끝까지 읽음).\n\n메인 채택 결정:\n- workspace-1(출시를 막음): ⌘B 로 접은 상태를 다시 켰을 때 그대로 사이드바만 접혀 있고 프로젝트 레일은 보여야 합니다. 옛 데이터를 옮기는 처리는 정말 옛 형식일 때만 한 번 돌게 합니다. 이미 레일이 숨겨진 채 저장된 세션도 레일을 되살리는 UI 가 없으므로 다시 보이게 합니다. 저장 형식은 바꾸지 않습니다.\n- workspace-3: 폴더가 없어진 프로젝트에서도 탭을 닫을 수 있고, 저장하지 않은 초안을 볼 수 있어야 합니다. 폴더가 돌아오면 이어서 쓸 수 있어야 합니다. 경로 검사의 안전 규칙(프로젝트 밖 접근 금지)은 약하게 만들지 않습니다.\n- workspace-4: 메모리 주소 대신 값이 바뀔 때마다 늘어나는 번호나 내용 비교를 씁니다.\n- gitChanges-1: 원본처럼 프로젝트를 바꿔도 사이드바 보기(파일, 검색, Git, 아웃라인)가 어떻게 유지되는지 확인해 맞춥니다.\n\n완료 조건: 실패 검사 → 통과 기록. 고친 crate 의 전체 검사, UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection, 필터 없음), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 project rail welcome tab draft sidebar 필터(-- --test-threads=2, 휴지통 검사 제외), 고친 crate 의 clippy -D warnings, fmt --check 종료 코드 0. 드라이버로 다시 눌러 본 결과를 QA 에 적습니다.\nQA 문서: docs/quality-assurance/2026-12-23-native-lane-fix-desktop-35-project.md"
+            }
+        ]
+    }
+}
