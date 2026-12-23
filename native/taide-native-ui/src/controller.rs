@@ -34,10 +34,15 @@ impl EventSink for NativeShellEvents {
     }
 }
 
+struct Published {
+    generation: u64,
+    snapshot: Arc<ShellSnapshot>,
+}
+
 pub struct ShellController {
     before_mutation: Arc<Mutex<Option<BeforeMutation>>>,
     commands: mpsc::Sender<ShellMutation>,
-    snapshots: watch::Receiver<Arc<ShellSnapshot>>,
+    snapshots: watch::Receiver<Published>,
     errors: watch::Receiver<Option<Arc<AppError>>>,
     committed_layouts: Mutex<HashMap<ProjectId, ProjectLayout>>,
 }
@@ -55,7 +60,10 @@ impl ShellController {
         forward: Arc<dyn EventSink>,
         repaint: Arc<dyn Fn() + Send + Sync>,
     ) -> AppResult<ShellConnection> {
-        let initial = Arc::new(ShellSnapshot::read(&state).await);
+        let initial = Published {
+            generation: 0,
+            snapshot: Arc::new(ShellSnapshot::read(&state).await),
+        };
         let (commands, mut receiver) = mpsc::channel(SHELL_COMMAND_CAPACITY);
         let (snapshot_sender, snapshots) = watch::channel(initial);
         let (error_sender, errors) = watch::channel(None);
@@ -86,7 +94,11 @@ impl ShellController {
                         }
                         _ = worker_events.refresh.notified() => {}
                     }
-                    snapshot_sender.send_replace(Arc::new(ShellSnapshot::read(&state).await));
+                    let snapshot = Arc::new(ShellSnapshot::read(&state).await);
+                    snapshot_sender.send_modify(|published| {
+                        published.generation += 1;
+                        published.snapshot = snapshot;
+                    });
                     repaint();
                 }
             })
@@ -124,8 +136,14 @@ impl ShellController {
             .unwrap_or_else(|error| error.into_inner()) = Some(capture);
     }
 
+    /// Counts the snapshots published so far. Unlike the address of a snapshot, which a later one may
+    /// reuse, it never repeats.
+    pub fn generation(&self) -> u64 {
+        self.snapshots.borrow().generation
+    }
+
     pub fn snapshot(&self) -> Arc<ShellSnapshot> {
-        let current = self.snapshots.borrow().clone();
+        let current = self.snapshots.borrow().snapshot.clone();
         let mut committed = self
             .committed_layouts
             .lock()

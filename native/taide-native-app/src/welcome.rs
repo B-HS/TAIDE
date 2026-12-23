@@ -6,7 +6,6 @@ use taide_model::ids::ProjectId;
 use taide_model::locale::ResolvedLocale;
 use taide_model::project::Project;
 use taide_native_ui::shell::{WelcomeContent, WelcomeRecent, WelcomeShortcutRow};
-use taide_native_ui::snapshot::ShellSnapshot;
 use taide_native_ui::welcome::{Recent, Shortcuts};
 use taide_runtime::{AppState, TaskSupervisor};
 use tokio::sync::oneshot;
@@ -25,8 +24,8 @@ type RecentProjects = Result<Arc<Vec<Project>>, ()>;
 #[derive(Default)]
 pub(crate) struct State {
     wanted: Cell<bool>,
-    loaded_for: Option<usize>,
-    pending: Option<(usize, oneshot::Receiver<RecentProjects>)>,
+    loaded_for: Option<u64>,
+    pending: Option<(u64, oneshot::Receiver<RecentProjects>)>,
     recent: Option<RecentProjects>,
     shortcuts: Shortcuts,
 }
@@ -39,17 +38,18 @@ impl State {
         self.pending = None;
     }
 
+    /// Reads the list for the shell snapshot numbered `generation` unless it already has been.
     pub(crate) fn tick(
         &mut self,
-        snapshot: &Arc<ShellSnapshot>,
+        generation: u64,
         state: &AppState,
         tasks: &TaskSupervisor,
         context: &eframe::egui::Context,
     ) {
-        if let Some((generation, receiver)) = &mut self.pending {
+        if let Some((requested, receiver)) = &mut self.pending {
             match receiver.try_recv() {
                 Ok(result) => {
-                    self.loaded_for = Some(*generation);
+                    self.loaded_for = Some(*requested);
                     self.recent = Some(result);
                     self.pending = None;
                     context.request_repaint();
@@ -58,7 +58,6 @@ impl State {
                 Err(oneshot::error::TryRecvError::Closed) => self.pending = None,
             }
         }
-        let generation = Arc::as_ptr(snapshot) as usize;
         if !self.wanted.replace(false) || self.loaded_for == Some(generation) {
             return;
         }

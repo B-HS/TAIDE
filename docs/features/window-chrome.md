@@ -158,8 +158,8 @@ Zen 은 원래 `ProjectLayout.shell_view.zen` 으로 **프로젝트마다** 저�
 | 탐색 패널 접힘 | `ProjectLayout.shell_view.sidebar_collapsed`(유지) | 슬롯 로컬 — 슬롯마다 다른 값이 맞다 |
 | Problems 패널 열림 | 뷰 상태(슬롯별, `app-shell.tsx` 가 소유) | 상태바 토글이 **포커스 슬롯**만 바꾼다 |
 
-- 구버전 세션은 부팅 때 `promote_legacy_window_chrome` 이 프로젝트 레이아웃의 값을 한 번 승격하고
-  원본을 비운다(자세한 이유는 계약 §3 의 2a 기록).
+- `windowChrome` 이 없는 구버전 세션은 부팅 때 `promote_legacy_window_chrome` 이 프로젝트 레이아웃의 Zen 을
+  한 번 승격하고 원본을 비운다. 탐색 패널 접힘은 건드리지 않는다(`data-model.md` §22 의 2026-12-23 갱신).
 - 프론트 소비 지점은 `widgets/app-shell/use-window-chrome.ts` 하나다(이전 `use-zen-mode.ts` 대체).
 - 보조 창은 이 값을 **읽지 않는다.** `AuxiliaryWindowShell` 이 `zen={false}` 를 그대로 내려준다 —
   세션 단일 값이라 그러지 않으면 메인 창의 Zen 이 보조 창 크롬까지 숨겨 버린다.
@@ -197,9 +197,9 @@ Zen 은 원래 `ProjectLayout.shell_view.zen` 으로 **프로젝트마다** 저�
   영속되며, d-62 이후에도 **슬롯 로컬**(프로젝트 단위)로 남는다 — 슬롯마다 다른 값이 맞는 축이기
   때문이다(§6.0). 사이드바 **폭**은 기존과 동일하게 프론트 로컬 debounce 로만 저장한다(ADR-0004
   예외 — 변경 없음).
-- `window_chrome.sidebar_rail_collapsed` 는 오늘 **읽기만 한다.** 레일을 접는 UI 는 아직 없고(Zen
-  이 레일을 숨기는 경로가 별개로 존재한다), 필드·커맨드는 준비돼 있으므로 토글을 붙이는 작업은
-  프론트 한 곳만 건드리면 된다.
+- `window_chrome.sidebar_rail_collapsed` 를 켜고 끄는 UI 는 없다(Zen 이 레일을 숨기는 경로가 별개로
+  존재한다). 그래서 부팅 때 `service::restore_session` 이 숨겨진 채 저장된 레일을 다시 보이게 한다.
+  토글을 붙이면 이 처리를 함께 없애야 한다.
 
 ### 6.3 설정 UI
 

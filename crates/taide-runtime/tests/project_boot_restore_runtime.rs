@@ -1,11 +1,15 @@
 use std::path::{Path, PathBuf};
 
 use taide_model::ids::ProjectId;
+use taide_model::layout::ShellViewState;
 use taide_model::paths::AppPaths;
-use taide_model::project::{Project, WindowChrome};
+use taide_model::project::{Project, WindowChrome, WindowChromePatch};
 use taide_project::service;
 use taide_runtime::{project_actions, AppState};
 use uuid::Uuid;
+
+const WINDOW_CHROME_FIELD: &str = "windowChrome";
+const RESTARTS: usize = 3;
 
 struct Fixture {
     base: PathBuf,
@@ -34,6 +38,19 @@ impl Fixture {
 
     fn restored(&self) -> AppState {
         AppState::new(AppPaths::new(self.state.paths.data_dir.clone()))
+    }
+
+    fn write_shell_view(&self, project: &Project, shell_view: ShellViewState) {
+        let mut layout = taide_layout::service::default_layout();
+        layout.shell_view = shell_view;
+        taide_layout::service::save_layout(&self.state.paths, &project.id, &layout).unwrap();
+    }
+
+    fn write_session_without_window_chrome(&self) {
+        let path = self.state.paths.session_file();
+        let mut session: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(session.as_object_mut().unwrap().remove(WINDOW_CHROME_FIELD).is_some());
+        std::fs::write(&path, serde_json::to_vec(&session).unwrap()).unwrap();
     }
 }
 
@@ -78,13 +95,17 @@ fn 부팅은_같은_session_layout_settings와_missing_root를_복원한다() {
 }
 
 #[test]
-fn legacy_chrome은_live_layout을_비우고_dirty와_session_승격을_저장한다() {
+fn 옛_세션의_zen은_한_번만_창으로_옮기고_접은_사이드바는_프로젝트에_남긴다() {
     let fixture = Fixture::new();
     let project = fixture.seed("legacy");
-    let mut layout = taide_layout::service::default_layout();
-    layout.shell_view.zen = true;
-    layout.shell_view.sidebar_collapsed = true;
-    taide_layout::service::save_layout(&fixture.state.paths, &project.id, &layout).unwrap();
+    fixture.write_shell_view(
+        &project,
+        ShellViewState {
+            zen: true,
+            sidebar_collapsed: true,
+        },
+    );
+    fixture.write_session_without_window_chrome();
     let layout_before = std::fs::read(fixture.state.paths.layout_file(&project.id)).unwrap();
     let restored = fixture.restored();
     assert!(project_actions::restore_state(&restored).is_empty());
@@ -92,13 +113,71 @@ fn legacy_chrome은_live_layout을_비우고_dirty와_session_승격을_저장�
         restored.session.read().window_chrome,
         WindowChrome {
             zen: true,
-            sidebar_rail_collapsed: true
+            sidebar_rail_collapsed: false
         }
     );
     assert_eq!(service::load_session(&restored.paths).unwrap().0, *restored.session.read());
-    assert_eq!(restored.layouts.read().get(&project.id).unwrap().shell_view, Default::default());
+    assert_eq!(
+        restored.layouts.read()[&project.id].shell_view,
+        ShellViewState {
+            zen: false,
+            sidebar_collapsed: true
+        }
+    );
     assert!(restored.dirty_layouts.read().contains(&project.id));
     assert_eq!(std::fs::read(restored.paths.layout_file(&project.id)).unwrap(), layout_before);
+
+    let mut session = restored.session.read().clone();
+    let zen_off = WindowChromePatch {
+        zen: Some(false),
+        sidebar_rail_collapsed: None,
+    };
+    service::set_window_chrome(&restored.paths, &mut session, &zen_off).unwrap();
+    let again = fixture.restored();
+    assert!(project_actions::restore_state(&again).is_empty());
+    assert_eq!(again.session.read().window_chrome, WindowChrome::default());
+    assert!(again.dirty_layouts.read().is_empty());
+}
+
+#[test]
+fn 접은_사이드바는_몇_번을_다시_켜도_접힌_채로_남고_레일을_숨기지_않는다() {
+    let fixture = Fixture::new();
+    let project = fixture.seed("collapsed");
+    let collapsed = ShellViewState {
+        zen: false,
+        sidebar_collapsed: true,
+    };
+    fixture.write_shell_view(&project, collapsed);
+    let session_before = std::fs::read(fixture.state.paths.session_file()).unwrap();
+    for restart in 0..RESTARTS {
+        let restored = fixture.restored();
+        assert!(project_actions::restore_state(&restored).is_empty());
+        assert_eq!(restored.session.read().window_chrome, WindowChrome::default(), "{restart}");
+        assert_eq!(restored.layouts.read()[&project.id].shell_view, collapsed, "{restart}");
+        assert!(restored.dirty_layouts.read().is_empty(), "{restart}");
+        assert_eq!(std::fs::read(restored.paths.session_file()).unwrap(), session_before, "{restart}");
+    }
+}
+
+#[test]
+fn 숨겨진_채_저장된_레일은_다시_켜면_보이고_zen은_그대로_둔다() {
+    let fixture = Fixture::new();
+    fixture.seed("hidden-rail");
+    let hidden = WindowChromePatch {
+        zen: Some(true),
+        sidebar_rail_collapsed: Some(true),
+    };
+    let mut session = fixture.state.session.read().clone();
+    service::set_window_chrome(&fixture.state.paths, &mut session, &hidden).unwrap();
+    let restored = fixture.restored();
+    assert!(project_actions::restore_state(&restored).is_empty());
+    assert_eq!(
+        restored.session.read().window_chrome,
+        WindowChrome {
+            zen: true,
+            sidebar_rail_collapsed: false
+        }
+    );
 }
 
 #[test]

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 use std::path::{Component, Path, PathBuf};
 
 use git2::build::CheckoutBuilder;
@@ -10,6 +10,8 @@ use taide_infra::trash::Trash;
 use taide_model::error::{AppError, AppErrorKind, AppResult};
 use taide_model::file::REFUSED_FILE_BYTES;
 
+use crate::hunk_lines::HunkLines;
+
 use taide_model::git::{
     BlameLine, CommitFile, CommitOptions, ConflictSides, DiffMode, DiffSides, GitBranch, GitChangeKind, GitRemote, GitStashEntry,
     GitStatus, GutterHunk, HunkKind, LogEntry, RevertOutcome, StagedDiffText, StatusRow, TagCreateOptions, TagInfo,
@@ -17,9 +19,10 @@ use taide_model::git::{
 
 const DEFAULT_STASH_MESSAGE: &str = "WIP";
 
-/// Regular, non-executable file mode — see [`build_patch_text`]'s doc comment for why a synthetic
-/// add/delete patch needs one at all.
-const NEW_FILE_MODE: &str = "100644";
+const GIT_DIR_NAME: &str = ".git";
+
+const PATHSPEC_ESCAPE: char = '\\';
+const PATHSPEC_SYNTAX: &[char] = &['*', '?', '[', ']', '!', '#', PATHSPEC_ESCAPE];
 
 /// Upper bound on [`diff_staged_text`]'s returned patch text — keeps the AI commit-message request
 /// payload (and its token cost) bounded regardless of how large the staged change is. Exceeding it
@@ -83,22 +86,47 @@ pub fn init(root: &Path) -> AppResult<()> {
 }
 
 pub fn discover(root: &Path) -> AppResult<PathBuf> {
-    let repo = Repository::discover(root).map_err(|error| {
+    repo_workdir(&discover_repository(root)?)
+}
+
+fn discover_repository(root: &Path) -> AppResult<Repository> {
+    Repository::discover(root).map_err(|error| {
         AppError::localized(
             AppErrorKind::NotFound,
             "error.git.repositoryNotFound",
             format!("could not find a .git repository: {error}"),
         )
         .with_arg("detail", &error)
-    })?;
-    let workdir = repo.workdir().ok_or_else(|| {
-        AppError::localized(
-            AppErrorKind::InvalidArgument,
-            "error.git.bareUnsupported",
-            "bare repositories are not supported",
-        )
-    })?;
-    Ok(workdir.to_path_buf())
+    })
+}
+
+/// The directories whose files change when a working tree is used from outside the app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitDirs {
+    /// Holds this working tree's own `HEAD` and `index`.
+    pub git_dir: PathBuf,
+    /// Holds the `refs` every working tree shares. A linked worktree's `git_dir` lies below it.
+    pub common_dir: PathBuf,
+}
+
+/// Resolves [`GitDirs`] for the working tree containing `root`, following the `.git` file a linked
+/// worktree or a submodule has instead of a directory.
+pub fn git_dirs(root: &Path) -> AppResult<GitDirs> {
+    let own_dir = root.join(GIT_DIR_NAME);
+    if own_dir.is_dir() {
+        let git_dir = own_dir.canonicalize()?;
+        return Ok(GitDirs {
+            common_dir: git_dir.clone(),
+            git_dir,
+        });
+    }
+
+    let repo = discover_repository(root)?;
+    repo_workdir(&repo)?;
+    Ok(GitDirs {
+        git_dir: repo.path().canonicalize()?,
+        common_dir: repo.commondir().canonicalize()?,
+    })
 }
 
 pub fn status(repo_path: &Path) -> AppResult<GitStatus> {
@@ -131,20 +159,21 @@ pub fn ahead_behind(repo_path: &Path) -> AppResult<AheadBehind> {
 /// call `git add nested/` makes: it walks the directory and adds each contained file, skipping ignored
 /// ones exactly as `IndexAddOption::DEFAULT` does elsewhere — so the row keeps meaning what the UI shows
 /// it to mean ("stage everything under here"). Files and deletions take the unchanged
-/// `add_path`/`remove_path` branches.
+/// `add_path`/`remove_path` branches. A renamed row also stages the removal of its old path.
 pub fn stage(repo_path: &Path, paths: &[String]) -> AppResult<()> {
     let repo = open_repo(repo_path)?;
     let workdir = repo_workdir(&repo)?;
     let mut index = repo.index().map_err(map_git_err)?;
+    let relatives = to_repo_relatives(&workdir, paths)?;
+    let relatives = with_rename_origins(&repo, |row| row.unstaged, |path| index.get_path(path, 0).is_some(), relatives)?;
 
-    for raw in paths {
-        let relative = to_repo_relative(&workdir, raw)?;
-        let relative_path = Path::new(&relative);
+    for relative in &relatives {
+        let relative_path = Path::new(relative);
         let absolute = workdir.join(relative_path);
         match absolute.symlink_metadata() {
             Ok(metadata) if metadata.is_dir() => {
                 index
-                    .add_all([without_trailing_separator(&relative)], git2::IndexAddOption::DEFAULT, None)
+                    .add_all([files_under(relative)], git2::IndexAddOption::DEFAULT, None)
                     .map_err(map_git_err)?;
             }
             Ok(_) => index.add_path(relative_path).map_err(map_git_err)?,
@@ -166,20 +195,71 @@ fn without_trailing_separator(relative: &str) -> &Path {
     Path::new(relative).components().as_path()
 }
 
+/// Spells `relative` so that libgit2's pathspec parser, which has no literal mode for a reset or an
+/// index add, matches that one path instead of reading `[id].tsx` as a pattern, `!a` as an exclusion
+/// or `#a` as a comment that leaves the list empty and so matching everything.
+fn literal_pathspec(relative: &str) -> String {
+    let mut pathspec = String::with_capacity(relative.len());
+    for character in relative.chars() {
+        if PATHSPEC_SYNTAX.contains(&character) || character.is_ascii_whitespace() {
+            pathspec.push(PATHSPEC_ESCAPE);
+        }
+        pathspec.push(character);
+    }
+    pathspec
+}
+
+fn files_under(directory: &str) -> String {
+    let directory = without_trailing_separator(directory).to_string_lossy();
+    format!("{}/*", literal_pathspec(&directory))
+}
+
+fn to_repo_relatives(workdir: &Path, paths: &[String]) -> AppResult<Vec<String>> {
+    paths.iter().map(|raw| to_repo_relative(workdir, raw)).collect()
+}
+
+fn rename_origin<'rows>(rows: &'rows [StatusRow], change: fn(&StatusRow) -> Option<GitChangeKind>, path: &str) -> Option<&'rows str> {
+    rows.iter()
+        .find(|row| row.path == path && change(row) == Some(GitChangeKind::Renamed))
+        .and_then(|row| row.orig_path.as_deref())
+}
+
+fn rename_origins(rows: &[StatusRow], change: fn(&StatusRow) -> Option<GitChangeKind>, relatives: &[String]) -> Vec<String> {
+    relatives
+        .iter()
+        .filter_map(|relative| rename_origin(rows, change, relative))
+        .map(str::to_string)
+        .collect()
+}
+
+fn with_rename_origins(
+    repo: &Repository,
+    change: fn(&StatusRow) -> Option<GitChangeKind>,
+    has_old_side: impl Fn(&Path) -> bool,
+    mut relatives: Vec<String>,
+) -> AppResult<Vec<String>> {
+    if relatives.iter().all(|relative| has_old_side(Path::new(relative))) {
+        return Ok(relatives);
+    }
+    let origins = rename_origins(&collect_status_rows(repo)?, change, &relatives);
+    relatives.extend(origins);
+    Ok(relatives)
+}
+
 pub fn unstage(repo_path: &Path, paths: &[String]) -> AppResult<()> {
     let repo = open_repo(repo_path)?;
-    let workdir = repo_workdir(&repo)?;
-    let relatives = paths
-        .iter()
-        .map(|raw| to_repo_relative(&workdir, raw))
-        .collect::<AppResult<Vec<_>>>()?;
+    let relatives = to_repo_relatives(&repo_workdir(&repo)?, paths)?;
+    let head_tree = head_tree_of(&repo);
+    let is_committed = |path: &Path| head_tree.as_ref().is_some_and(|tree| tree.get_path(path).is_ok());
+    let relatives = with_rename_origins(&repo, |row| row.staged, is_committed, relatives)?;
+    let pathspecs = relatives.iter().map(|relative| literal_pathspec(relative));
 
     let result = match repo.head() {
         Ok(head) => match head.peel(git2::ObjectType::Commit) {
-            Ok(target) => repo.reset_default(Some(&target), relatives.iter().map(String::as_str)),
+            Ok(target) => repo.reset_default(Some(&target), pathspecs),
             Err(error) => Err(error),
         },
-        Err(_) => repo.reset_default(None, relatives.iter().map(String::as_str)),
+        Err(_) => repo.reset_default(None, pathspecs),
     };
     result.map_err(map_git_err)
 }
@@ -187,20 +267,20 @@ pub fn unstage(repo_path: &Path, paths: &[String]) -> AppResult<()> {
 pub fn discard(repo_path: &Path, paths: &[String], trash: &dyn Trash) -> AppResult<()> {
     let repo = open_repo(repo_path)?;
     let workdir = repo_workdir(&repo)?;
-    let relatives = paths
-        .iter()
-        .map(|raw| to_repo_relative(&workdir, raw))
-        .collect::<AppResult<Vec<_>>>()?;
+    let relatives = to_repo_relatives(&workdir, paths)?;
 
     let rows = collect_status_rows(&repo)?;
-    let (untracked, tracked): (Vec<String>, Vec<String>) = relatives.into_iter().partition(|relative| {
+    let origins = rename_origins(&rows, |row| row.unstaged, &relatives);
+    let (unindexed, mut tracked): (Vec<String>, Vec<String>) = relatives.into_iter().partition(|relative| {
         rows.iter().any(|row| {
-            without_trailing_separator(&row.path) == without_trailing_separator(relative) && row.unstaged == Some(GitChangeKind::Untracked)
+            without_trailing_separator(&row.path) == without_trailing_separator(relative)
+                && matches!(row.unstaged, Some(GitChangeKind::Untracked | GitChangeKind::Renamed))
         })
     });
+    tracked.extend(origins);
 
-    if !untracked.is_empty() {
-        let absolute_paths: Vec<PathBuf> = untracked.iter().map(|relative| workdir.join(relative)).collect();
+    if !unindexed.is_empty() {
+        let absolute_paths: Vec<PathBuf> = unindexed.iter().map(|relative| workdir.join(relative)).collect();
         trash.move_to_trash(&absolute_paths)?;
     }
 
@@ -211,6 +291,8 @@ pub fn discard(repo_path: &Path, paths: &[String], trash: &dyn Trash) -> AppResu
     let mut checkout = CheckoutBuilder::new();
     checkout.force();
     checkout.remove_untracked(false);
+    checkout.disable_pathspec_match(true);
+    checkout.skip_unmerged(!rows.iter().any(|row| row.is_conflicted && tracked.contains(&row.path)));
     for relative in &tracked {
         checkout.path(relative.as_str());
     }
@@ -544,34 +626,107 @@ pub fn gutter(repo_path: &Path, path: &str) -> AppResult<Vec<GutterHunk>> {
     let workdir = repo_workdir(&repo)?;
     let relative = to_repo_relative(&workdir, path)?;
 
-    let head_tree = head_tree_of(&repo);
+    let Some(patch) = file_change(&repo, Comparison::HeadToWorkdir, &relative)?.patch else {
+        return Ok(Vec::new());
+    };
+    let hunks = patch_hunks(&patch)?;
+    Ok(hunks
+        .iter()
+        .map(|hunk| {
+            let (start, end) = gutter_range(hunk.new_start, hunk.new_lines);
+            GutterHunk {
+                kind: hunk_kind(hunk.old_lines, hunk.new_lines),
+                start,
+                end,
+            }
+        })
+        .collect())
+}
 
+#[derive(Clone, Copy)]
+enum Comparison {
+    IndexToWorkdir,
+    HeadToIndex,
+    HeadToWorkdir,
+    HeadToConflictedFile,
+}
+
+struct FileChange<'repo> {
+    patch: Option<git2::Patch<'repo>>,
+    old_path: String,
+}
+
+fn file_change<'repo>(repo: &'repo Repository, comparison: Comparison, relative: &str) -> AppResult<FileChange<'repo>> {
+    let old_path = old_side_path(repo, comparison, relative)?;
     let mut opts = git2::DiffOptions::new();
-    opts.pathspec(&relative)
+    opts.pathspec(relative)
+        .pathspec(&old_path)
+        .disable_pathspec_match(true)
         .context_lines(0)
         .include_untracked(true)
+        .recurse_untracked_dirs(true)
         .show_untracked_content(true)
         .indent_heuristic(true);
 
-    let diff = repo
-        .diff_tree_to_workdir_with_index(head_tree.as_ref(), Some(&mut opts))
-        .map_err(map_git_err)?;
-
-    let mut hunks: Vec<GutterHunk> = Vec::new();
-    diff.foreach(
-        &mut |_delta, _progress| true,
-        None,
-        Some(&mut |_delta, hunk| {
-            let kind = hunk_kind(hunk.old_lines(), hunk.new_lines());
-            let (start, end) = gutter_range(hunk.new_start(), hunk.new_lines());
-            hunks.push(GutterHunk { kind, start, end });
-            true
-        }),
-        None,
-    )
+    let head_tree = head_tree_of(repo);
+    let mut diff = match comparison {
+        Comparison::IndexToWorkdir => repo.diff_index_to_workdir(None, Some(&mut opts)),
+        Comparison::HeadToIndex => repo.diff_tree_to_index(head_tree.as_ref(), None, Some(&mut opts)),
+        Comparison::HeadToWorkdir => repo.diff_tree_to_workdir_with_index(head_tree.as_ref(), Some(&mut opts)),
+        Comparison::HeadToConflictedFile => repo.diff_tree_to_workdir(head_tree.as_ref(), Some(&mut opts)),
+    }
     .map_err(map_git_err)?;
+    if old_path != relative {
+        let mut renames = git2::DiffFindOptions::new();
+        renames.renames(true).for_untracked(true);
+        diff.find_similar(Some(&mut renames)).map_err(map_git_err)?;
+    }
 
-    Ok(hunks)
+    let position = diff.deltas().position(|delta| delta.new_file().path() == Some(Path::new(relative)));
+    let patch = match position {
+        Some(position) => git2::Patch::from_diff(&diff, position).map_err(map_git_err)?,
+        None => None,
+    };
+    Ok(FileChange { patch, old_path })
+}
+
+fn old_side_path(repo: &Repository, comparison: Comparison, relative: &str) -> AppResult<String> {
+    let is_committed = |path: &str| head_tree_of(repo).is_some_and(|tree| tree.get_path(Path::new(path)).is_ok());
+    let is_indexed = repo.index().map_err(map_git_err)?.get_path(Path::new(relative), 0).is_some();
+    let renamed_from = |show: git2::StatusShow, change: fn(&StatusRow) -> Option<GitChangeKind>, path: &str| -> AppResult<String> {
+        let rows = status_rows(repo, show)?;
+        Ok(rename_origin(&rows, change, path).unwrap_or(path).to_string())
+    };
+    let indexed_path = || match is_indexed {
+        true => Ok(relative.to_string()),
+        false => renamed_from(git2::StatusShow::Workdir, |row| row.unstaged, relative),
+    };
+    let committed_path = |path: String| match is_committed(&path) {
+        true => Ok(path),
+        false => renamed_from(git2::StatusShow::Index, |row| row.staged, &path),
+    };
+
+    match comparison {
+        Comparison::IndexToWorkdir => indexed_path(),
+        Comparison::HeadToIndex => committed_path(relative.to_string()),
+        Comparison::HeadToWorkdir if is_committed(relative) => Ok(relative.to_string()),
+        Comparison::HeadToWorkdir => committed_path(indexed_path()?),
+        Comparison::HeadToConflictedFile => Ok(relative.to_string()),
+    }
+}
+
+fn patch_hunks(patch: &git2::Patch) -> AppResult<Vec<DiffHunk>> {
+    (0..patch.num_hunks())
+        .map(|index| {
+            let (hunk, _) = patch.hunk(index).map_err(map_git_err)?;
+            Ok(DiffHunk {
+                old_start: hunk.old_start(),
+                old_lines: hunk.old_lines(),
+                new_start: hunk.new_start(),
+                new_lines: hunk.new_lines(),
+            })
+        })
+        .collect()
 }
 
 fn hunk_kind(old_lines: u32, new_lines: u32) -> HunkKind {
@@ -603,6 +758,26 @@ pub struct DiffHunk {
     pub new_lines: u32,
 }
 
+impl DiffHunk {
+    fn displayed_range(&self) -> RangeInclusive<u32> {
+        let (start, end) = gutter_range(self.new_start, self.new_lines);
+        start..=end
+    }
+
+    fn old_span(&self) -> Range<usize> {
+        line_span(self.old_start, self.old_lines)
+    }
+
+    fn new_span(&self) -> Range<usize> {
+        line_span(self.new_start, self.new_lines)
+    }
+}
+
+fn line_span(start: u32, count: u32) -> Range<usize> {
+    let first = if count == 0 { start } else { start - 1 } as usize;
+    first..first + count as usize
+}
+
 /// Line hunks between two texts with the options [`gutter`] and [`stage_hunk`] use, so a hunk
 /// drawn from them always names a backend hunk. With `ignore_trim_whitespace` every line is
 /// compared without its leading and trailing whitespace while keeping its line number.
@@ -629,17 +804,7 @@ pub fn diff_hunks(original: &str, modified: &str, ignore_trim_whitespace: bool) 
     let mut opts = git2::DiffOptions::new();
     opts.context_lines(0).indent_heuristic(true);
     let patch = git2::Patch::from_buffers(original.as_bytes(), None, modified.as_bytes(), None, Some(&mut opts)).map_err(map_git_err)?;
-    (0..patch.num_hunks())
-        .map(|index| {
-            let (hunk, _) = patch.hunk(index).map_err(map_git_err)?;
-            Ok(DiffHunk {
-                old_start: hunk.old_start(),
-                old_lines: hunk.old_lines(),
-                new_start: hunk.new_start(),
-                new_lines: hunk.new_lines(),
-            })
-        })
-        .collect()
+    patch_hunks(&patch)
 }
 
 pub fn discard_hunk(repo_path: &Path, path: &str, hunk_start: u32, hunk_end: u32) -> AppResult<()> {
@@ -647,78 +812,77 @@ pub fn discard_hunk(repo_path: &Path, path: &str, hunk_start: u32, hunk_end: u32
     let workdir = repo_workdir(&repo)?;
     let relative = to_repo_relative(&workdir, path)?;
 
-    let head_tree = head_tree_of(&repo);
+    let FileChange { patch, old_path } = file_change(&repo, Comparison::HeadToWorkdir, &relative)?;
+    let hunks = patch_hunks(&patch.ok_or_else(|| no_changes(&relative))?)?;
+    let hunk = hunks[exact_hunk(&hunks, &relative, &(hunk_start..=hunk_end))?];
 
-    let mut opts = git2::DiffOptions::new();
-    opts.pathspec(&relative)
-        .context_lines(0)
-        .include_untracked(true)
-        .show_untracked_content(true)
-        .indent_heuristic(true);
+    let old_content = read_head_blob(&repo, &old_path).unwrap_or_default();
+    let new_content = std::fs::read_to_string(workdir.join(&relative))?;
 
-    let diff = repo
-        .diff_tree_to_workdir_with_index(head_tree.as_ref(), Some(&mut opts))
-        .map_err(map_git_err)?;
-
-    let patch = git2::Patch::from_diff(&diff, 0).map_err(map_git_err)?.ok_or_else(|| {
-        AppError::localized(AppErrorKind::NotFound, "error.git.noChanges", format!("{relative}: no changes")).with_arg("path", &relative)
-    })?;
-
-    let mut target: Option<(u32, u32, u32, u32)> = None;
-    for hunk_index in 0..patch.num_hunks() {
-        let (hunk, _lines) = patch.hunk(hunk_index).map_err(map_git_err)?;
-        let (start, end) = gutter_range(hunk.new_start(), hunk.new_lines());
-        if start == hunk_start && end == hunk_end {
-            target = Some((hunk.old_start(), hunk.old_lines(), hunk.new_start(), hunk.new_lines()));
-            break;
-        }
+    let old_lines: Vec<&str> = old_content.split_inclusive('\n').collect();
+    let new_lines: Vec<&str> = new_content.split_inclusive('\n').collect();
+    let (old_span, new_span) = (hunk.old_span(), hunk.new_span());
+    if new_span.end > new_lines.len() || old_span.end > old_lines.len() {
+        return Err(hunk_out_of_file(&relative));
     }
 
-    let (old_start, old_lines, new_start, new_lines) = target.ok_or_else(|| {
+    let rebuilt = [&new_lines[..new_span.start], &old_lines[old_span], &new_lines[new_span.end..]]
+        .concat()
+        .concat();
+
+    std::fs::write(workdir.join(&relative), rebuilt).map_err(AppError::from)
+}
+
+fn no_changes(relative: &str) -> AppError {
+    AppError::localized(AppErrorKind::NotFound, "error.git.noChanges", format!("{relative}: no changes")).with_arg("path", relative)
+}
+
+fn hunk_out_of_file(relative: &str) -> AppError {
+    AppError::localized(
+        AppErrorKind::Internal,
+        "error.git.hunkRangeOutOfFile",
+        format!("{relative}: hunk range is out of the file's bounds"),
+    )
+    .with_arg("path", relative)
+}
+
+type HunkFinder = fn(&[DiffHunk], &str, &RangeInclusive<u32>) -> AppResult<usize>;
+
+fn exact_hunk(hunks: &[DiffHunk], relative: &str, lines: &RangeInclusive<u32>) -> AppResult<usize> {
+    let (start, end) = (lines.start(), lines.end());
+    hunks.iter().position(|hunk| hunk.displayed_range() == *lines).ok_or_else(|| {
         AppError::localized(
             AppErrorKind::InvalidArgument,
             "error.git.hunkNotFound",
-            format!("{relative}: could not find hunk ({hunk_start}-{hunk_end})"),
+            format!("{relative}: could not find hunk ({start}-{end})"),
         )
-        .with_arg("path", &relative)
-        .with_arg("hunkStart", hunk_start)
-        .with_arg("hunkEnd", hunk_end)
-    })?;
+        .with_arg("path", relative)
+        .with_arg("hunkStart", start)
+        .with_arg("hunkEnd", end)
+    })
+}
 
-    let old_content = read_head_blob(&repo, &relative).unwrap_or_default();
-    let new_content = std::fs::read_to_string(workdir.join(&relative))?;
-
-    let old_lines_vec: Vec<&str> = old_content.split_inclusive('\n').collect();
-    let new_lines_vec: Vec<&str> = new_content.split_inclusive('\n').collect();
-
-    let new_range_start = if new_lines == 0 {
-        new_start as usize
-    } else {
-        (new_start - 1) as usize
+fn hunk_with_lines(hunks: &[DiffHunk], relative: &str, lines: &RangeInclusive<u32>) -> AppResult<usize> {
+    let (start, end) = (lines.start(), lines.end());
+    let mut touched = hunks.iter().enumerate().filter(|(_, hunk)| {
+        let displayed = hunk.displayed_range();
+        start <= displayed.end() && displayed.start() <= end
+    });
+    let (key, message) = match (touched.next(), touched.next()) {
+        (Some((position, _)), None) => return Ok(position),
+        (Some(_), Some(_)) => (
+            "error.git.rangeSpansMultipleHunks",
+            format!("{relative}: the requested range ({start}-{end}) spans multiple hunks"),
+        ),
+        (None, _) => (
+            "error.git.rangeHunkNotFound",
+            format!("{relative}: could not find a hunk containing the requested range ({start}-{end})"),
+        ),
     };
-    let new_range_end = new_range_start + new_lines as usize;
-    let old_range_start = if old_lines == 0 {
-        old_start as usize
-    } else {
-        (old_start - 1) as usize
-    };
-    let old_range_end = old_range_start + old_lines as usize;
-
-    if new_range_end > new_lines_vec.len() || old_range_end > old_lines_vec.len() {
-        return Err(AppError::localized(
-            AppErrorKind::Internal,
-            "error.git.hunkRangeOutOfFile",
-            format!("{relative}: hunk range is out of the file's bounds"),
-        )
-        .with_arg("path", &relative));
-    }
-
-    let mut rebuilt = String::new();
-    rebuilt.push_str(&new_lines_vec[..new_range_start].concat());
-    rebuilt.push_str(&old_lines_vec[old_range_start..old_range_end].concat());
-    rebuilt.push_str(&new_lines_vec[new_range_end..].concat());
-
-    std::fs::write(workdir.join(&relative), rebuilt).map_err(AppError::from)
+    Err(AppError::localized(AppErrorKind::InvalidArgument, key, message)
+        .with_arg("path", relative)
+        .with_arg("start", start)
+        .with_arg("end", end))
 }
 
 /// Reads the three sides of an unresolved merge conflict for `path` from the
@@ -768,422 +932,104 @@ pub fn resolve_conflict(repo_path: &Path, path: &str, content: &str) -> AppResul
 }
 
 pub fn stage_hunk(repo_path: &Path, path: &str, hunk_start: u32, hunk_end: u32) -> AppResult<()> {
-    let repo = open_repo(repo_path)?;
-    let workdir = repo_workdir(&repo)?;
-    let relative = to_repo_relative(&workdir, path)?;
-
-    let mut opts = git2::DiffOptions::new();
-    opts.pathspec(&relative)
-        .context_lines(0)
-        .include_untracked(true)
-        .show_untracked_content(true)
-        .indent_heuristic(true);
-
-    let diff = repo.diff_index_to_workdir(None, Some(&mut opts)).map_err(map_git_err)?;
-    let patch_text = build_whole_hunk_patch(&diff, &relative, hunk_start, hunk_end, false)?;
-
-    apply_patch_text(&repo, &patch_text)
+    move_lines(repo_path, path, LineMove::Stage, hunk_start..=hunk_end, exact_hunk)
 }
 
-/// Unstages a single hunk by diffing HEAD against the index with
-/// [`git2::DiffOptions::reverse`], which swaps the delta's old/new sides so
-/// that `new_file` ends up as HEAD's content — the same mechanism
-/// `git2::Repository::reset_default` relies on for whole-file unstage (see
-/// libgit2's `reset.c`). The selected hunk is then reconstructed and applied
-/// to [`git2::ApplyLocation::Index`] (see `build_patch_text`), which moves
-/// just that hunk's index content back to what HEAD has.
+/// Moves a single hunk's index content back to what HEAD has. The hunk is named by its lines in
+/// the index.
 pub fn unstage_hunk(repo_path: &Path, path: &str, hunk_start: u32, hunk_end: u32) -> AppResult<()> {
-    let repo = open_repo(repo_path)?;
-    let workdir = repo_workdir(&repo)?;
-    let relative = to_repo_relative(&workdir, path)?;
-
-    let head_tree = head_tree_of(&repo);
-
-    let mut opts = git2::DiffOptions::new();
-    opts.pathspec(&relative).context_lines(0).indent_heuristic(true).reverse(true);
-
-    let diff = repo
-        .diff_tree_to_index(head_tree.as_ref(), None, Some(&mut opts))
-        .map_err(map_git_err)?;
-    let patch_text = build_whole_hunk_patch(&diff, &relative, hunk_start, hunk_end, true)?;
-
-    apply_patch_text(&repo, &patch_text)
+    move_lines(repo_path, path, LineMove::Unstage, hunk_start..=hunk_end, exact_hunk)
 }
 
+/// Stages only the chosen lines of one hunk, named by their numbers in the working-tree file. A
+/// changed line replaces the line it was changed from; in a hunk with unequal sides the closest
+/// lines are paired, a line without a counterpart is added on its own, and a removed line without a
+/// counterpart goes with the line shown before it.
 pub fn stage_lines(repo_path: &Path, path: &str, line_start: u32, line_end: u32) -> AppResult<()> {
-    let repo = open_repo(repo_path)?;
-    let workdir = repo_workdir(&repo)?;
-    let relative = to_repo_relative(&workdir, path)?;
-
-    let mut opts = git2::DiffOptions::new();
-    opts.pathspec(&relative)
-        .context_lines(0)
-        .include_untracked(true)
-        .show_untracked_content(true)
-        .indent_heuristic(true);
-
-    let diff = repo.diff_index_to_workdir(None, Some(&mut opts)).map_err(map_git_err)?;
-    let patch_text = build_partial_patch(&diff, &relative, line_start..=line_end, false)?;
-
-    apply_patch_text(&repo, &patch_text)
+    move_lines(repo_path, path, LineMove::Stage, line_start..=line_end, hunk_with_lines)
 }
 
+/// The reverse of [`stage_lines`]: only the chosen lines, named by their numbers in the index, go
+/// back to what HEAD has.
 pub fn unstage_lines(repo_path: &Path, path: &str, line_start: u32, line_end: u32) -> AppResult<()> {
+    move_lines(repo_path, path, LineMove::Unstage, line_start..=line_end, hunk_with_lines)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LineMove {
+    Stage,
+    Unstage,
+}
+
+fn move_lines(repo_path: &Path, path: &str, direction: LineMove, lines: RangeInclusive<u32>, find_hunk: HunkFinder) -> AppResult<()> {
     let repo = open_repo(repo_path)?;
-    let workdir = repo_workdir(&repo)?;
-    let relative = to_repo_relative(&workdir, path)?;
-
-    let head_tree = head_tree_of(&repo);
-
-    let mut opts = git2::DiffOptions::new();
-    opts.pathspec(&relative).context_lines(0).indent_heuristic(true).reverse(true);
-
-    let diff = repo
-        .diff_tree_to_index(head_tree.as_ref(), None, Some(&mut opts))
-        .map_err(map_git_err)?;
-    let patch_text = build_partial_patch(&diff, &relative, line_start..=line_end, true)?;
-
-    apply_patch_text(&repo, &patch_text)
-}
-
-fn apply_patch_text(repo: &Repository, patch_text: &[u8]) -> AppResult<()> {
-    let synthetic = git2::Diff::from_buffer(patch_text).map_err(map_git_err)?;
-    repo.apply(&synthetic, git2::ApplyLocation::Index, None).map_err(map_git_err)
-}
-
-/// Builds a synthetic single-hunk patch that reproduces the hunk whose
-/// displayed range equals `(hunk_start, hunk_end)` verbatim (every changed
-/// line kept), matched with [`gutter_range`] on the same side
-/// `git_gutter`/`git_discard_hunk` already key their hunk boundaries on —
-/// see [`build_partial_patch`] for the shared matching/anchoring machinery
-/// this reuses by simply selecting every line in the hunk.
-fn build_whole_hunk_patch(diff: &git2::Diff, relative: &str, hunk_start: u32, hunk_end: u32, match_old_side: bool) -> AppResult<Vec<u8>> {
-    let patch = git2::Patch::from_diff(diff, 0).map_err(map_git_err)?.ok_or_else(|| {
-        AppError::localized(AppErrorKind::NotFound, "error.git.noChanges", format!("{relative}: no changes")).with_arg("path", relative)
-    })?;
-    let sides = patch_file_sides(&patch);
-
-    for hunk_index in 0..patch.num_hunks() {
-        let (hunk, line_count) = patch.hunk(hunk_index).map_err(map_git_err)?;
-        let (start, end) = if match_old_side {
-            gutter_range(hunk.old_start(), hunk.old_lines())
-        } else {
-            gutter_range(hunk.new_start(), hunk.new_lines())
-        };
-        if start != hunk_start || end != hunk_end {
-            continue;
-        }
-
-        let anchor = HunkAnchor {
-            old_start: hunk.old_start(),
-            new_start: hunk.new_start(),
-            match_old_side,
-        };
-        let selected = select_hunk_lines(&patch, hunk_index, line_count, anchor, 0..=u32::MAX)?.ok_or_else(|| {
-            AppError::localized(AppErrorKind::NotFound, "error.git.noChanges", format!("{relative}: no changes")).with_arg("path", relative)
-        })?;
-
-        return Ok(build_patch_text(relative, &selected, sides));
-    }
-
-    Err(AppError::localized(
-        AppErrorKind::InvalidArgument,
-        "error.git.hunkNotFound",
-        format!("{relative}: could not find hunk ({hunk_start}-{hunk_end})"),
-    )
-    .with_arg("path", relative)
-    .with_arg("hunkStart", hunk_start)
-    .with_arg("hunkEnd", hunk_end))
-}
-
-/// Builds a minimal single-hunk unified-diff patch for `relative`, keeping
-/// only the diff lines whose position on the matching side (see
-/// [`build_whole_hunk_patch`]) falls within `line_range`.
-///
-/// The target hunk is the one whose displayed range overlaps the requested
-/// line range; a request spanning more than one hunk is rejected. Within
-/// that hunk, unselected additions are dropped and unselected removals are
-/// turned back into context lines — the standard "stage selected lines"
-/// transform — so the reconstructed patch only touches the lines the caller
-/// asked for.
-fn build_partial_patch(diff: &git2::Diff, relative: &str, line_range: RangeInclusive<u32>, match_old_side: bool) -> AppResult<Vec<u8>> {
-    let patch = git2::Patch::from_diff(diff, 0).map_err(map_git_err)?.ok_or_else(|| {
-        AppError::localized(AppErrorKind::NotFound, "error.git.noChanges", format!("{relative}: no changes")).with_arg("path", relative)
-    })?;
-    let sides = patch_file_sides(&patch);
-
-    for hunk_index in 0..patch.num_hunks() {
-        let (hunk, line_count) = patch.hunk(hunk_index).map_err(map_git_err)?;
-        let (range_start, range_end) = if match_old_side {
-            gutter_range(hunk.old_start(), hunk.old_lines())
-        } else {
-            gutter_range(hunk.new_start(), hunk.new_lines())
-        };
-        if *line_range.end() < range_start || range_end < *line_range.start() {
-            continue;
-        }
-
-        if hunk_overlaps_another(&patch, hunk_index, match_old_side, &line_range)? {
-            return Err(AppError::localized(
-                AppErrorKind::InvalidArgument,
-                "error.git.rangeSpansMultipleHunks",
-                format!(
-                    "{relative}: the requested range ({}-{}) spans multiple hunks",
-                    line_range.start(),
-                    line_range.end()
-                ),
-            )
-            .with_arg("path", relative)
-            .with_arg("start", line_range.start())
-            .with_arg("end", line_range.end()));
-        }
-
-        let anchor = HunkAnchor {
-            old_start: hunk.old_start(),
-            new_start: hunk.new_start(),
-            match_old_side,
-        };
-        let selected = select_hunk_lines(&patch, hunk_index, line_count, anchor, line_range.clone())?.ok_or_else(|| {
-            AppError::localized(
-                AppErrorKind::InvalidArgument,
-                "error.git.rangeHasNoChangedLines",
-                format!(
-                    "{relative}: the requested range ({}-{}) has no changed lines",
-                    line_range.start(),
-                    line_range.end()
-                ),
-            )
-            .with_arg("path", relative)
-            .with_arg("start", line_range.start())
-            .with_arg("end", line_range.end())
-        })?;
-
-        return Ok(build_patch_text(relative, &selected, sides));
-    }
-
-    Err(AppError::localized(
-        AppErrorKind::InvalidArgument,
-        "error.git.rangeHunkNotFound",
-        format!(
-            "{relative}: could not find a hunk containing the requested range ({}-{})",
-            line_range.start(),
-            line_range.end()
-        ),
-    )
-    .with_arg("path", relative)
-    .with_arg("start", line_range.start())
-    .with_arg("end", line_range.end()))
-}
-
-/// Whether any hunk *after* `current_index` also overlaps `line_range` — hunks come out of
-/// [`git2::Patch`] in ascending file order, so a range that reaches a second hunk always shows up
-/// as an overlap with one further along, never an earlier one already passed over.
-fn hunk_overlaps_another(
-    patch: &git2::Patch,
-    current_index: usize,
-    match_old_side: bool,
-    line_range: &RangeInclusive<u32>,
-) -> AppResult<bool> {
-    for hunk_index in (current_index + 1)..patch.num_hunks() {
-        let (hunk, _) = patch.hunk(hunk_index).map_err(map_git_err)?;
-        let (range_start, range_end) = if match_old_side {
-            gutter_range(hunk.old_start(), hunk.old_lines())
-        } else {
-            gutter_range(hunk.new_start(), hunk.new_lines())
-        };
-        if range_start > *line_range.end() {
-            break;
-        }
-        if *line_range.end() >= range_start && range_end >= *line_range.start() {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-struct SelectedHunk {
-    old_start: u32,
-    old_count: u32,
-    new_count: u32,
-    body: Vec<u8>,
-}
-
-#[derive(Clone, Copy)]
-struct HunkAnchor {
-    old_start: u32,
-    new_start: u32,
-    match_old_side: bool,
-}
-
-/// Walks every line of one hunk, computing each line's "position" as the
-/// running line counter on the matching side (context and same-side lines
-/// use their own counter; a line absent from the matching side inherits the
-/// counter's current, un-incremented value — the position it would occupy
-/// if kept, i.e. a pure deletion is anchored to the line right after it).
-/// Lines outside `line_range` are dropped (additions) or turned into
-/// context (removals); the hunk header counts are recomputed from what's
-/// left. Returns `None` when nothing in range was actually a change.
-///
-/// Lines at the end of a file with no trailing newline are rejected —
-/// reconstructing the unified-diff "\ No newline at end of file" marker
-/// correctly is out of scope for this partial-line transform.
-fn select_hunk_lines(
-    patch: &git2::Patch,
-    hunk_index: usize,
-    line_count: usize,
-    anchor: HunkAnchor,
-    line_range: RangeInclusive<u32>,
-) -> AppResult<Option<SelectedHunk>> {
-    let HunkAnchor {
-        old_start,
-        new_start,
-        match_old_side,
-    } = anchor;
-    let mut old_cursor = old_start;
-    let mut new_cursor = new_start;
-    let mut old_count = 0u32;
-    let mut new_count = 0u32;
-    let mut body = Vec::new();
-    let mut selected_any = false;
-
-    for line_index in 0..line_count {
-        let line = patch.line_in_hunk(hunk_index, line_index).map_err(map_git_err)?;
-        let position = if match_old_side { old_cursor } else { new_cursor };
-
-        match line.origin() {
-            ' ' => {
-                write_patch_line(&mut body, ' ', line.content());
-                old_count += 1;
-                new_count += 1;
-                old_cursor += 1;
-                new_cursor += 1;
-            }
-            '+' => {
-                if line_range.contains(&position) {
-                    write_patch_line(&mut body, '+', line.content());
-                    new_count += 1;
-                    selected_any = true;
-                }
-                new_cursor += 1;
-            }
-            '-' => {
-                if line_range.contains(&position) {
-                    write_patch_line(&mut body, '-', line.content());
-                    old_count += 1;
-                    selected_any = true;
-                } else {
-                    write_patch_line(&mut body, ' ', line.content());
-                    old_count += 1;
-                    new_count += 1;
-                }
-                old_cursor += 1;
-            }
-            _ => {
-                return Err(AppError::localized(
-                    AppErrorKind::InvalidArgument,
-                    "error.git.noNewlineAtEofLineStageUnsupported",
-                    "line-level staging is not supported for a hunk with no trailing newline",
-                ));
-            }
-        }
-    }
-
-    if !selected_any {
-        return Ok(None);
-    }
-
-    Ok(Some(SelectedHunk {
-        old_start,
-        old_count,
-        new_count,
-        body,
-    }))
-}
-
-fn write_patch_line(body: &mut Vec<u8>, prefix: char, content: &[u8]) {
-    body.push(prefix as u8);
-    body.extend_from_slice(content);
-}
-
-/// Whether the file this patch's diff describes exists on the diff's `old`/`new` side, read once
-/// from the delta shared by every hunk in a single-file [`git2::Patch`]. Feeds the `---`/`+++`
-/// headers [`build_patch_text`] writes — a side that doesn't exist must be marked `/dev/null`, or
-/// `git2::Repository::apply` misreads the delta as a same-path modification and tries (and fails)
-/// to read a preimage/postimage that was never there. See [`build_patch_text`] for the concrete
-/// failure this prevents (staging a hunk in a brand-new untracked file).
-#[derive(Clone, Copy)]
-struct PatchFileSides {
-    old_exists: bool,
-    new_exists: bool,
-}
-
-fn patch_file_sides(patch: &git2::Patch) -> PatchFileSides {
+    let relative = to_repo_relative(&repo_workdir(&repo)?, path)?;
+    let comparison = match direction {
+        LineMove::Stage => Comparison::IndexToWorkdir,
+        LineMove::Unstage => Comparison::HeadToIndex,
+    };
+    let FileChange { patch, old_path } = file_change(&repo, comparison, &relative)?;
+    let patch = patch.ok_or_else(|| no_changes(&relative))?;
+    let hunks = patch_hunks(&patch)?;
+    let position = find_hunk(&hunks, &relative, &lines)?;
+    let hunk = hunks[position];
     let delta = patch.delta();
-    PatchFileSides {
-        old_exists: delta.old_file().exists(),
-        new_exists: delta.new_file().exists(),
+    let (indexed_path, indexed_span, target) = match direction {
+        LineMove::Stage => (&old_path, hunk.old_span(), delta.new_file()),
+        LineMove::Unstage => (&relative, hunk.new_span(), delta.old_file()),
+    };
+
+    let mut index = repo.index().map_err(map_git_err)?;
+    let entry = index.get_path(Path::new(indexed_path), 0);
+    let blob = entry
+        .as_ref()
+        .map(|entry| repo.find_blob(entry.id))
+        .transpose()
+        .map_err(map_git_err)?;
+    let indexed: Vec<&[u8]> = blob
+        .as_ref()
+        .map_or(&[][..], |blob| blob.content())
+        .split_inclusive(|byte| *byte == b'\n')
+        .collect();
+    if indexed_span.end > indexed.len() {
+        return Err(hunk_out_of_file(&relative));
     }
+
+    let hunk_lines = HunkLines::read(&patch, position).map_err(map_git_err)?;
+    let is_selected = |added: usize| hunk.new_lines == 0 || lines.contains(&(hunk.new_start + added as u32));
+    let merged = hunk_lines.merged(|added| is_selected(added) == (direction == LineMove::Stage));
+    let content = hunk_lines.join(&[&indexed[..indexed_span.start], &merged, &indexed[indexed_span.end..]].concat());
+
+    if content.is_empty() && !target.exists() {
+        index.remove_path(Path::new(&relative)).map_err(map_git_err)?;
+    } else {
+        let mode = entry.map_or_else(|| u32::from(target.mode()), |entry| entry.mode);
+        index
+            .add_frombuffer(&unread_index_entry(&relative, mode), &content)
+            .map_err(map_git_err)?;
+    }
+    if *indexed_path != relative {
+        index.remove_path(Path::new(indexed_path)).map_err(map_git_err)?;
+    }
+    index.write().map_err(map_git_err)
 }
 
-/// Writes the hunk's header using `old_start` for *both* the `-` and `+`
-/// positions (offset by one when the preimage is empty), rather than the
-/// hunk's real `new_start`.
-///
-/// This looks wrong but is required: `git_apply` locates a hunk by seeking
-/// to `new_start - 1` in whatever it's patching (`libgit2`'s `apply.c`,
-/// `apply_hunk`, unconditionally reads `hunk->hunk.new_start` regardless of
-/// [`git2::ApplyLocation`]) and then verifies the preimage there. Every
-/// diff this module builds is patched with [`git2::ApplyLocation::Index`],
-/// where that target is always the *current index* — which is what the
-/// diff's `old` side represents (`stage_hunk`/`stage_lines` diff straight
-/// from the index; `unstage_hunk`/`unstage_lines` diff HEAD against the
-/// index with `reverse(true)`, which swaps old/new so `old` is the index
-/// again). So the seek position `git_apply` computes must land on
-/// `old_start`'s position, not the hunk's real (and, for an add/delete-only
-/// hunk with zero context, numerically different) `new_start`. The one
-/// exception is a hunk with an empty preimage (a pure insertion,
-/// `old_count == 0`): there's nothing to verify, and the correct splice
-/// point is one line further along than `old_start` marks (GNU diff's
-/// zero-count convention points `old_start` at the line *before* the
-/// insertion) — `+ 1` reproduces that.
-///
-/// The `---`/`+++` paths themselves fall back to `/dev/null` when [`PatchFileSides`] says that
-/// side has no file — e.g. staging a hunk in a file that doesn't exist in the index yet
-/// (untracked). That alone isn't enough, though: `libgit2`'s patch parser (`patch_parse.c`,
-/// `check_filenames`/`check_header_names`) only *accepts* a `/dev/null` path when it already
-/// believes the delta is an add or a delete, which it learns solely from an explicit `new file
-/// mode`/`deleted file mode` header line — never inferred from the hunk's `-0,0`/`+0,0` line
-/// counts. Without that header line, the parser still expects `---`/`+++` to echo the `diff --git
-/// a/{relative} b/{relative}` line's paths verbatim and rejects a lone `/dev/null` with
-/// `"mismatched old/new path names"`. [`NEW_FILE_MODE`] is the (assumed non-executable) mode
-/// written into the new index entry a `new file mode` line produces — this module has no access
-/// to the workdir file's real permission bits at this point, so a hunk/line stage of an untracked
-/// *executable* script loses its exec bit; staging the whole file (which reads the real mode via
-/// `git2::Index::add_path`) does not have this limitation.
-fn build_patch_text(relative: &str, hunk: &SelectedHunk, sides: PatchFileSides) -> Vec<u8> {
-    let new_start = hunk.old_start + u32::from(hunk.old_count == 0);
-    let old_path = if sides.old_exists {
-        format!("a/{relative}")
-    } else {
-        "/dev/null".to_string()
-    };
-    let new_path = if sides.new_exists {
-        format!("b/{relative}")
-    } else {
-        "/dev/null".to_string()
-    };
-    let mut text = Vec::new();
-    text.extend_from_slice(format!("diff --git a/{relative} b/{relative}\n").as_bytes());
-    if !sides.old_exists {
-        text.extend_from_slice(format!("new file mode {NEW_FILE_MODE}\n").as_bytes());
-    } else if !sides.new_exists {
-        text.extend_from_slice(format!("deleted file mode {NEW_FILE_MODE}\n").as_bytes());
+fn unread_index_entry(relative: &str, mode: u32) -> git2::IndexEntry {
+    let unread = git2::IndexTime::new(0, 0);
+    git2::IndexEntry {
+        ctime: unread,
+        mtime: unread,
+        dev: 0,
+        ino: 0,
+        mode,
+        uid: 0,
+        gid: 0,
+        file_size: 0,
+        id: git2::Oid::ZERO_SHA1,
+        flags: 0,
+        flags_extended: 0,
+        path: relative.as_bytes().to_vec(),
     }
-    text.extend_from_slice(format!("--- {old_path}\n").as_bytes());
-    text.extend_from_slice(format!("+++ {new_path}\n").as_bytes());
-    text.extend_from_slice(format!("@@ -{},{} +{new_start},{} @@\n", hunk.old_start, hunk.old_count, hunk.new_count).as_bytes());
-    text.extend_from_slice(&hunk.body);
-    text
 }
 
 pub fn commit_files(repo_path: &Path, rev: &str) -> AppResult<Vec<CommitFile>> {
@@ -1239,7 +1085,7 @@ fn delta_change_kind(status: git2::Delta) -> Option<GitChangeKind> {
 }
 
 /// Lists the commits touching `path`, newest first. Each candidate commit is
-/// diffed against its first parent with a pathspec filter (no `--follow`
+/// diffed against its first parent with a literal path filter (no `--follow`
 /// rename tracking); `skip`/`take` paginate over the filtered result, not
 /// over the raw revwalk.
 pub fn file_log(repo_path: &Path, path: &str, skip: usize, take: usize) -> AppResult<Vec<LogEntry>> {
@@ -1293,7 +1139,7 @@ fn commit_touches_path(repo: &Repository, commit: &git2::Commit, relative: &str)
     let parent_tree = first_parent_tree(commit)?;
 
     let mut opts = git2::DiffOptions::new();
-    opts.pathspec(relative);
+    opts.pathspec(relative).disable_pathspec_match(true);
     let diff = repo
         .diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(&mut opts))
         .map_err(map_git_err)?;
@@ -1394,11 +1240,12 @@ pub fn tags(repo_path: &Path) -> AppResult<Vec<TagInfo>> {
             continue;
         };
         let Some(target_oid) = reference.target() else { continue };
+        let commit_oid = reference.peel_to_commit().ok().map(|commit| commit.id());
 
         out.push(match repo.find_tag(target_oid) {
             Ok(tag) => TagInfo {
                 name: name.to_string(),
-                target: tag.target_id().to_string(),
+                target: commit_oid.unwrap_or_else(|| tag.target_id()).to_string(),
                 message: tag.message().ok().flatten().map(str::to_string),
                 annotated: true,
             },
@@ -1450,7 +1297,8 @@ pub fn tag_delete(repo_path: &Path, name: &str) -> AppResult<()> {
 /// reusing) a local branch of the same short name that tracks it, then
 /// checking that local branch out — fixing the previous behavior where
 /// checking out a remote ref left HEAD detached. A pre-existing local branch
-/// of that name is checked out as-is rather than treated as an error.
+/// of that name is checked out as-is rather than treated as an error. A local
+/// branch this call created is removed again when the checkout fails.
 pub fn checkout_remote_branch(repo_path: &Path, remote_ref: &str) -> AppResult<()> {
     let repo = open_repo(repo_path)?;
     let remote_branch = repo.find_branch(remote_ref, git2::BranchType::Remote).map_err(|error| {
@@ -1465,13 +1313,20 @@ pub fn checkout_remote_branch(repo_path: &Path, remote_ref: &str) -> AppResult<(
 
     let local_name = local_branch_name_for(&repo, remote_ref)?;
 
-    if repo.find_branch(&local_name, git2::BranchType::Local).is_err() {
-        let target_commit = remote_branch.get().peel_to_commit().map_err(map_git_err)?;
-        let mut local_branch = repo.branch(&local_name, &target_commit, false).map_err(map_git_err)?;
-        local_branch.set_upstream(Some(remote_ref)).map_err(map_git_err)?;
+    if repo.find_branch(&local_name, git2::BranchType::Local).is_ok() {
+        return checkout_branch(&repo, &local_name);
     }
 
-    checkout_ref(&repo, &format!("refs/heads/{local_name}"))
+    let target_commit = remote_branch.get().peel_to_commit().map_err(map_git_err)?;
+    let mut local_branch = repo.branch(&local_name, &target_commit, false).map_err(map_git_err)?;
+    let result = local_branch
+        .set_upstream(Some(remote_ref))
+        .map_err(map_git_err)
+        .and_then(|()| checkout_branch(&repo, &local_name));
+    if result.is_err() {
+        let _ = local_branch.delete();
+    }
+    result
 }
 
 fn local_branch_name_for(repo: &Repository, remote_ref: &str) -> AppResult<String> {
@@ -1493,46 +1348,115 @@ fn local_branch_name_for(repo: &Repository, remote_ref: &str) -> AppResult<Strin
     })
 }
 
+/// Blames the saved working-tree file: a line that no commit holds yet comes back uncommitted, and
+/// every other line names the commit `HEAD` attributes it to. Line numbers are the file's own. In an
+/// unresolved conflict the markers and the other side's lines are uncommitted, as in
+/// `git blame --first-parent`. A file neither `HEAD` nor the index knows is an error.
 pub fn blame_range(repo_path: &Path, path: &str, from: u32, to: u32) -> AppResult<Vec<BlameLine>> {
     let repo = open_repo(repo_path)?;
     let workdir = repo_workdir(&repo)?;
     let relative = to_repo_relative(&workdir, path)?;
 
+    let index = repo.index().map_err(map_git_err)?;
+    let is_conflicted = index.conflict_get(Path::new(&relative)).is_ok();
+    let is_indexed = is_conflicted || index.get_path(Path::new(&relative), 0).is_some();
+    let not_committed = || {
+        AppError::localized(
+            AppErrorKind::Internal,
+            "error.git.objectNotFound",
+            format!("{relative}: not committed"),
+        )
+        .with_arg("detail", &relative)
+    };
+    if !is_indexed && read_head_blob(&repo, &relative).is_none() {
+        return Err(not_committed());
+    }
+
+    let comparison = match is_conflicted {
+        true => Comparison::HeadToConflictedFile,
+        false => Comparison::HeadToWorkdir,
+    };
+    let FileChange { patch, old_path } = file_change(&repo, comparison, &relative)?;
+    let hunks = patch.as_ref().map(patch_hunks).transpose()?.unwrap_or_default();
+    let is_committed = patch.is_none_or(|patch| patch.delta().old_file().exists());
+    let committed = match is_committed {
+        true => read_head_blob(&repo, &old_path).ok_or_else(not_committed)?,
+        false => String::new(),
+    };
+    let committed_count = committed.split_inclusive('\n').count() as u32;
+
+    let lines: Vec<(u32, Option<u32>)> = (from.max(1)..=to)
+        .map(|line| (line, committed_line(&hunks, line)))
+        .take_while(|(_, committed)| committed.is_none_or(|committed| committed <= committed_count))
+        .collect();
+    let committed_lines = || lines.iter().filter_map(|(_, committed)| *committed);
+    let blamed = match (committed_lines().min(), committed_lines().max()) {
+        (Some(first), Some(last)) => blame_committed(&repo, &old_path, first..=last)?,
+        _ => HashMap::new(),
+    };
+
+    Ok(lines
+        .into_iter()
+        .filter_map(|(line, committed)| match committed {
+            Some(committed) => blamed.get(&committed).map(|blame| BlameLine { line, ..blame.clone() }),
+            None => Some(BlameLine {
+                line,
+                commit_id: git2::Oid::ZERO_SHA1.to_string(),
+                author: String::new(),
+                time_unix: 0.0,
+                summary: String::new(),
+                is_uncommitted: true,
+            }),
+        })
+        .collect())
+}
+
+fn committed_line(hunks: &[DiffHunk], line: u32) -> Option<u32> {
+    let index = line as usize - 1;
+    let Some(hunk) = hunks.iter().rev().find(|hunk| hunk.new_span().start <= index) else {
+        return Some(line);
+    };
+    if hunk.new_span().contains(&index) {
+        return None;
+    }
+    Some((index - hunk.new_span().end + hunk.old_span().end) as u32 + 1)
+}
+
+fn blame_committed(repo: &Repository, relative: &str, lines: RangeInclusive<u32>) -> AppResult<HashMap<u32, BlameLine>> {
     let mut opts = git2::BlameOptions::new();
     opts.first_parent(true)
         .use_mailmap(true)
         .ignore_whitespace(true)
-        .min_line(from as usize)
-        .max_line(to as usize);
+        .min_line(*lines.start() as usize)
+        .max_line(*lines.end() as usize);
 
-    let blame = repo.blame_file(Path::new(&relative), Some(&mut opts)).map_err(map_git_err)?;
+    let blame = repo.blame_file(Path::new(relative), Some(&mut opts)).map_err(map_git_err)?;
 
-    let mut out = Vec::new();
+    let mut out = HashMap::new();
     for hunk in blame.iter() {
         let oid = hunk.final_commit_id();
-        let is_uncommitted = oid.is_zero();
         let signature = hunk.final_signature();
         let author = signature.as_ref().and_then(|sig| sig.name().ok()).unwrap_or_default().to_string();
         let time_unix = signature.as_ref().map(|sig| sig.when().seconds()).unwrap_or(0) as f64;
-        let summary = if is_uncommitted {
-            String::new()
-        } else {
-            repo.find_commit(oid)
-                .ok()
-                .and_then(|commit| commit.summary().ok().flatten().map(str::to_string))
-                .unwrap_or_default()
-        };
+        let summary = repo
+            .find_commit(oid)
+            .ok()
+            .and_then(|commit| commit.summary().ok().flatten().map(str::to_string))
+            .unwrap_or_default();
 
         let start = hunk.final_start_line() as u32;
-        for offset in 0..hunk.lines_in_hunk() as u32 {
-            out.push(BlameLine {
-                line: start + offset,
-                commit_id: oid.to_string(),
-                author: author.clone(),
-                time_unix,
-                summary: summary.clone(),
-                is_uncommitted,
-            });
+        for line in start..start + hunk.lines_in_hunk() as u32 {
+            out.insert(
+                line,
+                BlameLine {
+                    line,
+                    commit_id: oid.to_string(),
+                    author: author.clone(),
+                    time_unix,
+                    summary: summary.clone(),
+                    is_uncommitted: false,
+                },
+            );
         }
     }
 
@@ -1598,7 +1522,7 @@ pub fn branch_create(repo_path: &Path, name: &str, checkout: bool) -> AppResult<
     repo.branch(name, &head_commit, false).map_err(map_git_err)?;
 
     if checkout {
-        checkout_ref(&repo, &format!("refs/heads/{name}"))?;
+        checkout_branch(&repo, name)?;
     }
 
     Ok(())
@@ -1606,7 +1530,7 @@ pub fn branch_create(repo_path: &Path, name: &str, checkout: bool) -> AppResult<
 
 pub fn branch_checkout(repo_path: &Path, name: &str) -> AppResult<()> {
     let repo = open_repo(repo_path)?;
-    checkout_ref(&repo, name)
+    checkout_branch(&repo, name)
 }
 
 pub fn branch_delete(repo_path: &Path, name: &str, force: bool) -> AppResult<()> {
@@ -1703,8 +1627,19 @@ pub fn stash_drop(repo_path: &Path, index: u32) -> AppResult<()> {
     repo.stash_drop(index as usize).map_err(map_git_err)
 }
 
-fn checkout_ref(repo: &Repository, refname: &str) -> AppResult<()> {
-    let (object, reference) = repo.revparse_ext(refname).map_err(map_git_err)?;
+fn checkout_branch(repo: &Repository, name: &str) -> AppResult<()> {
+    let branch = repo.find_branch(name, git2::BranchType::Local).map_err(map_git_err)?;
+    let refname = branch.get().name().map_err(map_git_err)?;
+    if let Some(workdir) = other_worktree_on(repo, refname)?.filter(|_| !branch.is_head()) {
+        let detail = format!("'{name}' is already used by worktree at '{}'", workdir.display());
+        return Err(AppError::localized(
+            AppErrorKind::InvalidArgument,
+            "error.git.operationFailed",
+            format!("cannot check out: {detail}"),
+        )
+        .with_arg("detail", &detail));
+    }
+    let object = branch.get().peel(git2::ObjectType::Commit).map_err(map_git_err)?;
 
     let mut checkout = CheckoutBuilder::new();
     checkout.safe();
@@ -1721,13 +1656,27 @@ fn checkout_ref(repo: &Repository, refname: &str) -> AppResult<()> {
         }
     })?;
 
-    match reference {
-        Some(reference) if reference.is_branch() => {
-            let branch_ref = reference.name().map_err(map_git_err)?;
-            repo.set_head(branch_ref).map_err(map_git_err)
-        }
-        _ => repo.set_head_detached(object.id()).map_err(map_git_err),
-    }
+    repo.set_head(refname).map_err(map_git_err)
+}
+
+fn other_worktree_on(repo: &Repository, refname: &str) -> AppResult<Option<PathBuf>> {
+    let names = repo.worktrees().map_err(map_git_err)?;
+    let linked = names
+        .iter()
+        .flatten()
+        .flatten()
+        .filter_map(|name| Repository::open_from_worktree(&repo.find_worktree(name).ok()?).ok());
+    Ok(Repository::open(repo.commondir())
+        .ok()
+        .into_iter()
+        .chain(linked)
+        .filter(|other| other.path() != repo.path())
+        .filter(|other| {
+            other
+                .find_reference("HEAD")
+                .is_ok_and(|head| head.symbolic_target().ok().flatten() == Some(refname))
+        })
+        .find_map(|other| other.workdir().map(|workdir| workdir.components().collect())))
 }
 
 fn open_repo(repo_path: &Path) -> AppResult<Repository> {
@@ -1804,10 +1753,17 @@ fn to_repo_relative(repo_root: &Path, raw: &str) -> AppResult<String> {
 /// no row here — matching `git status --porcelain` — without any filtering of our own. The tests
 /// named `빈_디렉토리는_status에_나타나지_않는다` and friends pin that dependency behavior, since a
 /// libgit2 bump or an added option flag could flip it.
+///
+/// A row carries one path pair, so an entry whose two halves disagree about it — a staged rename
+/// edited or renamed again afterwards — becomes a staged row and an unstaged row.
 fn collect_status_rows(repo: &Repository) -> AppResult<Vec<StatusRow>> {
+    status_rows(repo, git2::StatusShow::IndexAndWorkdir)
+}
+
+fn status_rows(repo: &Repository, show: git2::StatusShow) -> AppResult<Vec<StatusRow>> {
     let workdir = repo_workdir(repo)?;
     let mut opts = git2::StatusOptions::new();
-    opts.show(git2::StatusShow::IndexAndWorkdir)
+    opts.show(show)
         .include_untracked(true)
         .recurse_untracked_dirs(false)
         .include_ignored(false)
@@ -1825,37 +1781,55 @@ fn collect_status_rows(repo: &Repository) -> AppResult<Vec<StatusRow>> {
             continue;
         }
 
-        let Ok(path) = entry.path() else { continue };
-
-        let orig_path = entry
-            .head_to_index()
-            .or_else(|| entry.index_to_workdir())
-            .and_then(|delta| delta.old_file().path().map(|p| p.to_string_lossy().into_owned()))
-            .filter(|orig| orig != path);
-
-        rows.push(StatusRow {
-            abs_path: workdir.join(path).to_string_lossy().into_owned(),
-            orig_abs_path: orig_path.as_ref().map(|orig| workdir.join(orig).to_string_lossy().into_owned()),
-            path: path.to_string(),
-            orig_path,
-            staged: staged_change_kind(flags),
-            unstaged: unstaged_change_kind(flags),
-            is_conflicted: flags.contains(git2::Status::CONFLICTED),
-        });
+        let staged = staged_change_kind(flags).zip(entry.head_to_index().and_then(|delta| delta_paths(&delta)));
+        let unstaged = unstaged_change_kind(flags).zip(entry.index_to_workdir().and_then(|delta| delta_paths(&delta)));
+        let mut push = |(path, orig_path): DeltaPaths, staged, unstaged| {
+            rows.push(StatusRow {
+                abs_path: workdir.join(&path).to_string_lossy().into_owned(),
+                orig_abs_path: orig_path.as_ref().map(|orig| workdir.join(orig).to_string_lossy().into_owned()),
+                path,
+                orig_path,
+                staged,
+                unstaged,
+                is_conflicted: flags.contains(git2::Status::CONFLICTED),
+            });
+        };
+        match (staged, unstaged) {
+            (Some((staged, staged_paths)), Some((unstaged, unstaged_paths))) if staged_paths == unstaged_paths => {
+                push(staged_paths, Some(staged), Some(unstaged));
+            }
+            (staged, unstaged) => {
+                if let Some((kind, paths)) = staged {
+                    push(paths, Some(kind), None);
+                }
+                if let Some((kind, paths)) = unstaged {
+                    push(paths, None, Some(kind));
+                }
+            }
+        }
     }
 
     Ok(rows)
 }
 
+type DeltaPaths = (String, Option<String>);
+
+fn delta_paths(delta: &git2::DiffDelta) -> Option<DeltaPaths> {
+    let path = delta.new_file().path()?.to_str()?.to_string();
+    let orig_path = delta.old_file().path().and_then(Path::to_str).filter(|orig| *orig != path);
+    let orig_path = orig_path.map(str::to_string);
+    Some((path, orig_path))
+}
+
 fn staged_change_kind(flags: git2::Status) -> Option<GitChangeKind> {
     if flags.contains(git2::Status::INDEX_NEW) {
         Some(GitChangeKind::Added)
+    } else if flags.contains(git2::Status::INDEX_RENAMED) {
+        Some(GitChangeKind::Renamed)
     } else if flags.contains(git2::Status::INDEX_MODIFIED) {
         Some(GitChangeKind::Modified)
     } else if flags.contains(git2::Status::INDEX_DELETED) {
         Some(GitChangeKind::Deleted)
-    } else if flags.contains(git2::Status::INDEX_RENAMED) {
-        Some(GitChangeKind::Renamed)
     } else if flags.contains(git2::Status::INDEX_TYPECHANGE) {
         Some(GitChangeKind::TypeChange)
     } else {
@@ -1868,12 +1842,12 @@ fn unstaged_change_kind(flags: git2::Status) -> Option<GitChangeKind> {
         Some(GitChangeKind::Conflicted)
     } else if flags.contains(git2::Status::WT_NEW) {
         Some(GitChangeKind::Untracked)
+    } else if flags.contains(git2::Status::WT_RENAMED) {
+        Some(GitChangeKind::Renamed)
     } else if flags.contains(git2::Status::WT_MODIFIED) {
         Some(GitChangeKind::Modified)
     } else if flags.contains(git2::Status::WT_DELETED) {
         Some(GitChangeKind::Deleted)
-    } else if flags.contains(git2::Status::WT_RENAMED) {
-        Some(GitChangeKind::Renamed)
     } else if flags.contains(git2::Status::WT_TYPECHANGE) {
         Some(GitChangeKind::TypeChange)
     } else {
@@ -1933,9 +1907,9 @@ fn collect_refs_by_oid(repo: &Repository) -> HashMap<git2::Oid, Vec<String>> {
             if let Some(target) = repo
                 .find_reference(&format!("refs/tags/{tag}"))
                 .ok()
-                .and_then(|reference| reference.target())
+                .and_then(|reference| reference.peel_to_commit().ok())
             {
-                map.entry(target).or_default().push(tag.to_string());
+                map.entry(target.id()).or_default().push(tag.to_string());
             }
         }
     }
@@ -2122,14 +2096,15 @@ fn run_git(repo_path: &Path, args: &[&str]) -> AppResult<String> {
     };
 
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(git_command_failed(&args.join(" "), stderr.trim()));
+        let streams = [&output.stderr, &output.stdout].map(|bytes| String::from_utf8_lossy(bytes).trim().to_string());
+        let reason = streams.into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n");
+        return Err(git_command_failed(&args.join(" "), &reason));
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Builds the error for a `git` command that exited non-zero, with the subprocess's `stderr`
+/// Builds the error for a `git` command that exited non-zero, with the subprocess's output
 /// masked ([`mask_known_secrets`]) before it reaches *either* the fallback message or the `detail`
 /// argument — both end up in the frontend toast and in the on-disk `tauri_plugin_log` file.
 ///
@@ -2137,16 +2112,20 @@ fn run_git(repo_path: &Path, args: &[&str]) -> AppResult<String> {
 /// `https://user:<token>@host` remote fails with git echoing that remote back verbatim, and the
 /// generic mask (`infra::redact::mask_provider_error`) cannot be used here — it also deletes the
 /// shas, refs and paths that *are* the diagnostic. Contract §1.D.
-fn git_command_failed(command: &str, stderr: &str) -> AppError {
-    let stderr = mask_known_secrets(stderr);
+fn git_command_failed(command: &str, output: &str) -> AppError {
+    let detail = mask_known_secrets(output);
     AppError::localized(
         AppErrorKind::Internal,
         "error.git.commandFailed",
-        format!("git {command} failed: {stderr}"),
+        format!("git {command} failed: {detail}"),
     )
     .with_arg("command", command)
-    .with_arg("detail", &stderr)
+    .with_arg("detail", &detail)
 }
+
+#[cfg(test)]
+#[path = "service_git_tests.rs"]
+mod git_tests;
 
 #[cfg(test)]
 mod tests {

@@ -775,6 +775,7 @@ impl NativeApplication {
                     .warn(format!("native explorer reveal failed: {:?}", error.kind())),
             },
             Reply::ProjectReopened { closed, failure } => {
+                self.retry_unread_files(&closed);
                 self.forget_explorer_search_project(&closed);
                 if let Some(error) = failure {
                     self.report(&error);
@@ -1234,10 +1235,8 @@ impl NativeApplication {
         &self,
         snapshot: &taide_native_ui::snapshot::ShellSnapshot,
     ) -> HashMap<ProjectId, String> {
-        let is_files = |project: &ProjectId, mount: &ShellSlotId| {
-            self.explorer_search_state
-                .symbol_sidebars
-                .view(project, mount)
+        let is_files = |mount: &ShellSlotId| {
+            self.explorer_search_state.symbol_sidebars.view(mount)
                 == crate::symbol_sidebar::View::Files
         };
         let main = snapshot
@@ -1251,7 +1250,7 @@ impl NativeApplication {
                     .layouts
                     .get(*project)
                     .is_some_and(|layout| !layout.shell_view.sidebar_collapsed)
-                    && is_files(project, mount)
+                    && is_files(mount)
             })
             .map(|(_, project)| project.clone());
         let auxiliary = self
@@ -1259,7 +1258,7 @@ impl NativeApplication {
             .auxiliary_windows
             .windows()
             .iter()
-            .filter(|window| window.is_explorer_open && is_files(&window.project, &window.explorer))
+            .filter(|window| window.is_explorer_open && is_files(&window.explorer))
             .map(|window| window.project.clone());
         main.chain(auxiliary)
             .filter_map(|project| {

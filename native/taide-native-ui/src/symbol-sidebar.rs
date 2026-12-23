@@ -102,18 +102,17 @@ impl<S: SearchState, R> Views<S, R> {
         tree: Option<&ShellSlotTree>,
         auxiliary: &HashMap<ShellSlotId, ProjectId>,
     ) {
-        let mut cancelled = Vec::new();
+        let cancelled = &mut self.cancelled;
         self.entries.retain(|slot, entry| {
-            let is_kept = tree
+            let project = tree
                 .and_then(|tree| crate::snapshot::slot_project(tree, slot))
-                .or_else(|| auxiliary.get(slot))
-                == Some(&entry.project);
-            if !is_kept {
-                cancelled.extend(entry.running_search());
-            }
-            is_kept
+                .or_else(|| auxiliary.get(slot));
+            cancelled.extend(match project {
+                Some(project) => entry.follow(project),
+                None => entry.running_search(),
+            });
+            project.is_some()
         });
-        self.cancelled.extend(cancelled);
     }
 
     pub fn entry(&mut self, project: &ProjectId, slot: &ShellSlotId) -> &mut Sidebar<S, R> {
@@ -121,10 +120,7 @@ impl<S: SearchState, R> Views<S, R> {
             .entries
             .entry(slot.clone())
             .or_insert_with(|| Sidebar::new(project));
-        if entry.project != *project {
-            self.cancelled.extend(entry.running_search());
-            *entry = Sidebar::new(project);
-        }
+        self.cancelled.extend(entry.follow(project));
         entry
     }
 
@@ -146,24 +142,21 @@ impl<S: SearchState, R> Views<S, R> {
     }
 
     /// The view the slot's sidebar shows; a slot that has not drawn one yet starts on Files.
-    pub fn view(&self, project: &ProjectId, slot: &ShellSlotId) -> View {
+    pub fn view(&self, slot: &ShellSlotId) -> View {
         self.entries
             .get(slot)
-            .filter(|entry| entry.project == *project)
             .map_or_else(View::default, |entry| entry.view)
     }
 
     /// Takes the slot's sidebar out for a render inside the sidebar panel's error boundary;
     /// [`Views::put`] returns it. A sidebar that is never put back starts over as a new mount.
     pub fn take(&mut self, project: &ProjectId, slot: &ShellSlotId) -> Sidebar<S, R> {
-        match self.entries.remove(slot) {
-            Some(entry) if entry.project == *project => entry,
-            Some(stale) => {
-                self.cancelled.extend(stale.running_search());
-                Sidebar::new(project)
-            }
-            None => Sidebar::new(project),
-        }
+        let mut sidebar = self
+            .entries
+            .remove(slot)
+            .unwrap_or_else(|| Sidebar::new(project));
+        self.cancelled.extend(sidebar.follow(project));
+        sidebar
     }
 
     pub fn put(&mut self, slot: ShellSlotId, sidebar: Sidebar<S, R>) {
@@ -334,6 +327,23 @@ impl<S: SearchState, R> Sidebar<S, R> {
     /// The backend session of this sidebar's search panel while its run is still going.
     pub fn running_search(&self) -> Option<S::Session> {
         self.search.as_ref().and_then(SearchState::running)
+    }
+
+    /// Points the sidebar at the project its slot shows now. The view stays, as nothing above the
+    /// original switcher remounts on a project change (`explorer-panel.tsx` 74-80); the search and
+    /// the outline belong to the previous project and start over, returning the search still running.
+    fn follow(&mut self, project: &ProjectId) -> Option<S::Session> {
+        if self.project == *project {
+            return None;
+        }
+        let running = self.running_search();
+        *self = Self {
+            view: self.view,
+            open_nonce: self.open_nonce,
+            composing: self.composing,
+            ..Self::new(project)
+        };
+        running
     }
 }
 

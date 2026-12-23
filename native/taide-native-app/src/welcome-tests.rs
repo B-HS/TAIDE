@@ -6,6 +6,7 @@ use taide_model::paths::AppPaths;
 
 const DEADLINE: Duration = Duration::from_secs(5);
 const PROJECTS: usize = RECENT_DISPLAY_LIMIT + 2;
+const GENERATION: u64 = 1;
 
 fn locale() -> ResolvedLocale {
     ResolvedLocale {
@@ -79,14 +80,13 @@ async fn welcome_최근목록은_자기를_제외하고_상한과_root누락과_
     let app = AppState::new(paths);
     let tasks = TaskSupervisor::new(tokio::runtime::Handle::current());
     let context = eframe::egui::Context::default();
-    let snapshot = Arc::new(ShellSnapshot::read(&app).await);
     let mut state = State::default();
     assert_eq!(state.content(None, &[]).recent, Some(Vec::new()));
-    state.tick(&snapshot, &app, &tasks, &context);
+    state.tick(GENERATION, &app, &tasks, &context);
     tokio::time::timeout(DEADLINE, async {
         while state.recent.is_none() {
             crate::idle_step::idle_async(&context).await;
-            state.tick(&snapshot, &app, &tasks, &context);
+            state.tick(GENERATION, &app, &tasks, &context);
         }
     })
     .await
@@ -99,7 +99,7 @@ async fn welcome_최근목록은_자기를_제외하고_상한과_root누락과_
     assert!(recent[0].root_missing);
     assert!(recent[1..].iter().all(|row| !row.root_missing));
     assert_eq!(state.content(None, &[]).recent.unwrap()[0].id, newest.id);
-    state.tick(&snapshot, &app, &tasks, &context);
+    state.tick(GENERATION, &app, &tasks, &context);
     assert!(state.pending.is_none(), "the same snapshot does not reload");
     state.recent = Some(Err(()));
     assert_eq!(state.content(None, &[]).recent, None);
@@ -171,14 +171,13 @@ async fn welcome_invalidate는_진행중_조회_결과를_버리고_같은_snaps
     let app = AppState::new(AppPaths::new(directory.join("data")));
     let tasks = TaskSupervisor::new(tokio::runtime::Handle::current());
     let context = eframe::egui::Context::default();
-    let snapshot = Arc::new(ShellSnapshot::read(&app).await);
     let mut state = State::default();
     let (stale, receiver) = oneshot::channel();
-    state.pending = Some((Arc::as_ptr(&snapshot) as usize, receiver));
+    state.pending = Some((GENERATION, receiver));
     state.invalidate();
     let _ = stale.send(Ok(Arc::new(Vec::new())));
     state.rail(&[]);
-    state.tick(&snapshot, &app, &tasks, &context);
+    state.tick(GENERATION, &app, &tasks, &context);
     assert!(
         state.recent.is_none(),
         "the result requested before reload is dropped"
@@ -188,6 +187,40 @@ async fn welcome_invalidate는_진행중_조회_결과를_버리고_같은_snaps
         "reload fetches again for the same snapshot"
     );
     state.clear();
+    tokio::time::timeout(DEADLINE, async {
+        while tasks.tracked_count() != 0 {
+            crate::idle_step::idle_async(&context).await;
+        }
+    })
+    .await
+    .unwrap();
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[tokio::test]
+async fn welcome_최근목록은_snapshot_번호가_바뀔_때마다_다시_읽고_같은_번호에서는_읽지_않는다() {
+    const GENERATIONS: u64 = 3;
+    let directory = std::env::temp_dir().join(format!("taide-welcome-{}", ProjectId::new()));
+    let app = AppState::new(AppPaths::new(directory.join("data")));
+    let tasks = TaskSupervisor::new(tokio::runtime::Handle::current());
+    let context = eframe::egui::Context::default();
+    let mut state = State::default();
+    for generation in 0..GENERATIONS {
+        state.rail(&[]);
+        state.tick(generation, &app, &tasks, &context);
+        assert!(state.pending.is_some(), "generation {generation} is read");
+        tokio::time::timeout(DEADLINE, async {
+            while state.pending.is_some() {
+                crate::idle_step::idle_async(&context).await;
+                state.tick(generation, &app, &tasks, &context);
+            }
+        })
+        .await
+        .unwrap();
+        state.rail(&[]);
+        state.tick(generation, &app, &tasks, &context);
+        assert!(state.pending.is_none(), "generation {generation} is kept");
+    }
     tokio::time::timeout(DEADLINE, async {
         while tasks.tracked_count() != 0 {
             crate::idle_step::idle_async(&context).await;

@@ -17,6 +17,7 @@ use crate::{groups, shell_slots};
 
 const BACKUP_SUFFIX: &str = ".bak";
 const PROJECTS_DIR_NAME: &str = "projects";
+const WINDOW_CHROME_FIELD: &str = "windowChrome";
 const DISPLAY_ICON_NAME_MAX_BYTES: usize = 64;
 const DISPLAY_LABEL_MAX_CODEPOINTS: usize = 4;
 /// The color tokens a project display may name, mirroring the theme system's `graph.lane1..lane12`
@@ -320,13 +321,22 @@ pub fn set_window_chrome(paths: &AppPaths, session: &mut SessionState, patch: &W
     Ok(session.window_chrome)
 }
 
-/// One-time boot promotion of the two window-chrome axes off the per-project
-/// `ProjectLayout::shell_view` and onto `SessionState::window_chrome` (contract §0.1 S-6). The
-/// source values are **cleared** on every layout as part of the promotion, and the ids of the
-/// layouts that changed are returned so the caller can persist them: without that clearing the
-/// promotion would re-fire on a later boot (the trigger is "session chrome is still at its default",
-/// which a user turning Zen back off restores), silently resurrecting a stale Zen from a layout file
-/// nothing reads any more.
+/// Whether the stored session was written before `SessionState::window_chrome` existed. Every save
+/// since then writes the field, so its absence is what tells an old session apart: the chrome being
+/// at its default says nothing, because that is also where a user who turned Zen off leaves it.
+pub fn predates_window_chrome(paths: &AppPaths) -> AppResult<bool> {
+    let session: Option<serde_json::Value> = persist::read_json(&paths.session_file())?;
+    Ok(session.is_some_and(|session| session.get(WINDOW_CHROME_FIELD).is_none()))
+}
+
+/// One-time boot promotion of Zen off the per-project `ProjectLayout::shell_view` and onto
+/// `SessionState::window_chrome` (contract §0.1 S-6), for a session that [`predates_window_chrome`].
+/// Zen is **cleared** on every layout as part of the promotion, and the ids of the layouts that
+/// changed are returned so the caller can persist them.
+///
+/// `shell_view.sidebar_collapsed` is neither promoted nor cleared: it is the collapsed sidebar of
+/// that one project, which the sidebar toggle still writes there. No version ever stored a hidden
+/// icon rail in a layout.
 ///
 /// The value promoted is the active project's, falling back to the first listed project that has
 /// either axis set — the same "what was the user actually looking at" ordering
@@ -336,7 +346,7 @@ pub fn promote_legacy_window_chrome(session: &mut SessionState, shell_views: &mu
         return Vec::new();
     }
 
-    let has_legacy_value = |view: &ShellViewState| view.zen || view.sidebar_collapsed;
+    let has_stored_view = |view: &ShellViewState| view.zen || view.sidebar_collapsed;
     let ordered: Vec<ProjectId> = session
         .active_project
         .iter()
@@ -350,27 +360,17 @@ pub fn promote_legacy_window_chrome(session: &mut SessionState, shell_views: &mu
         )
         .collect();
 
-    let source = ordered
-        .into_iter()
-        .find(|id| shell_views.get(id).is_some_and(has_legacy_value))
-        .and_then(|id| shell_views.get(&id).copied());
-    let Some(source) = source else {
-        return Vec::new();
-    };
-
-    session.window_chrome = WindowChrome {
-        zen: source.zen,
-        sidebar_rail_collapsed: source.sidebar_collapsed,
-    };
+    session.window_chrome.zen = ordered
+        .iter()
+        .filter_map(|id| shell_views.get(id))
+        .find(|view| has_stored_view(view))
+        .is_some_and(|view| view.zen);
 
     let mut cleared = Vec::new();
     for (project_id, view) in shell_views.iter_mut() {
-        if !has_legacy_value(view) {
-            continue;
+        if std::mem::take(&mut view.zen) {
+            cleared.push(project_id.clone());
         }
-        view.zen = false;
-        view.sidebar_collapsed = false;
-        cleared.push(project_id.clone());
     }
     cleared.sort();
     cleared
@@ -917,8 +917,12 @@ pub fn save_project(paths: &AppPaths, project: &Project) -> AppResult<()> {
     persist::write_json(&paths.project_file(&project.id), project)
 }
 
+/// Loads the session with its project records, and shows the project icon rail again if the session
+/// was stored with it hidden: no surface can bring a hidden rail back, and what hid it was an
+/// earlier boot taking a collapsed sidebar for a hidden rail.
 pub fn restore_session(paths: &AppPaths) -> AppResult<(SessionState, Vec<Project>, Vec<String>)> {
     let (mut session, mut warnings) = load_session(paths)?;
+    session.window_chrome.sidebar_rail_collapsed = false;
     let mut projects = Vec::with_capacity(session.projects.len());
 
     for reference in &mut session.projects {
@@ -2558,7 +2562,7 @@ mod tests {
     }
 
     #[test]
-    fn 창_크롬은_활성_프로젝트의_구_shell_view에서_한_번만_승격된다() {
+    fn 창의_zen은_활성_프로젝트의_구_shell_view에서_한_번만_승격되고_접은_사이드바는_그대로_남는다() {
         let mut session = 슬롯_세션(&["a", "b"]);
         let mut shell_views: HashMap<ProjectId, ShellViewState> = HashMap::from([
             (
@@ -2586,8 +2590,9 @@ mod tests {
                 sidebar_rail_collapsed: false
             }
         );
-        assert_eq!(promoted, vec![ProjectId("a".to_string()), ProjectId("b".to_string())]);
-        assert!(shell_views.values().all(|view| !view.zen && !view.sidebar_collapsed));
+        assert_eq!(promoted, vec![ProjectId("a".to_string())]);
+        assert!(shell_views.values().all(|view| !view.zen));
+        assert!(shell_views[&ProjectId("b".to_string())].sidebar_collapsed);
 
         let again = promote_legacy_window_chrome(&mut session, &mut shell_views);
         assert!(again.is_empty(), "원본이 비워졌으므로 다음 부팅에 다시 승격되지 않는다");

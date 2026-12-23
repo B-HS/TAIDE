@@ -26,6 +26,7 @@ const OURS: &str = "ours\n";
 const THEIRS: &str = "theirs\n";
 const MESSAGE: &str = "feat: commit box";
 const FAILING_MESSAGE: &str = "chore: nothing to commit";
+const CLEAN_REASON: &str = "working tree clean";
 const LOCK_FILE: &str = "Cargo.lock";
 const SHORT_HASH: usize = 7;
 const SAME_SPOT: f32 = 1.0;
@@ -433,6 +434,14 @@ fn 실제_app_커밋_박스는_빈_메시지와_진행_중을_막고_전체_스�
             > failures_before
             && !application.git_state.commit.committing.contains(&project)
     });
+    assert!(
+        application
+            .toasts
+            .inspection()
+            .iter()
+            .any(|toast| toast.kind == Kind::Error && toast.title.contains(CLEAN_REASON)),
+        "git 이 stdout 에 쓴 이유를 보입니다"
+    );
     assert_eq!(draft(application, &project), FAILING_MESSAGE);
     assert_eq!(
         workspace.git(0, &["log", "-1", "--format=%s"]),

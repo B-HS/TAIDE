@@ -721,7 +721,7 @@ fn 실제_app_터미널에서_열기는_그_폴더를_cwd로_한_고정_터미�
             application
                 .explorer_search_state
                 .symbol_sidebars
-                .view(&project, &slot)
+                .view(&slot)
                 == crate::symbol_sidebar::View::Search
                 && texts(output).contains(&chip)
         },

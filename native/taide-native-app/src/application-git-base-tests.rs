@@ -37,6 +37,8 @@ const MAIN_BRANCH: &str = "main";
 const NESTED_DIRECTORY: &str = "docs";
 const NESTED_NAME: &str = "d.txt";
 const NESTED: &str = "docs/d.txt";
+const OUTSIDE_BRANCH: &str = "outside-branch";
+const OUTSIDE_SUMMARY: &str = "outside";
 
 pub(super) struct Workspace {
     pub(super) fixture: Fixture,
@@ -514,6 +516,82 @@ fn 실제_app_비저장소_git_보기는_안내와_초기화_버튼을_보이고
 }
 
 #[test]
+fn 실제_app은_worktree와_앱에서_만든_저장소에서도_바깥_커밋과_새_브랜치를_git_보기에_반영한다() {
+    let _os_watch_registration = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(crate::projects::NativeProjects::exclusive_os_watch_registration());
+    for is_worktree in [true, false] {
+        let mut workspace = Workspace::new("outside", &["alpha"]);
+        let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+        if is_worktree {
+            let main = workspace.fixture.directory.join("main");
+            fixture::repository(&main, &empty, &[("a.txt", ORIGINAL)]);
+            fixture::git(
+                &main,
+                &empty,
+                &["worktree", "add", "-b", "side", root.to_str().unwrap()],
+            );
+        }
+        std::fs::write(root.join("q.txt"), ORIGINAL).unwrap();
+        let state = workspace.state(isolated_state(workspace.data.clone()));
+        let context = launch(&mut workspace.fixture, state);
+        let application = workspace.fixture.application.as_mut().unwrap();
+        settle(application, &context);
+        show_git(application, &context);
+        if !is_worktree {
+            let button = text(application, "git.initRepository");
+            let output = until(application, &context, "init button", |_, output| {
+                node(output, &button).is_some()
+            });
+            let (target, _) = node(&output, &button).unwrap();
+            frame(
+                application,
+                &context,
+                pointer(target.center(), egui::PointerButton::Primary),
+            );
+        }
+        let watched = workspace.projects[0].clone();
+        until(
+            application,
+            &context,
+            "watched changes",
+            |application, output| {
+                node(output, "q.txt").is_some()
+                    && application
+                        .services
+                        .state
+                        .git_watchers
+                        .read()
+                        .contains_key(&watched)
+            },
+        );
+
+        fixture::git(&root, &empty, &["add", "--", "q.txt"]);
+        fixture::git(
+            &root,
+            &empty,
+            &[
+                "-c",
+                "user.name=Outside",
+                "-c",
+                "user.email=outside@example.invalid",
+                "commit",
+                "-m",
+                OUTSIDE_SUMMARY,
+            ],
+        );
+        fixture::git(&root, &empty, &["checkout", "-b", OUTSIDE_BRANCH]);
+
+        until(application, &context, "outside commit", |_, output| {
+            has_text(output, OUTSIDE_BRANCH)
+                && has_text(output, OUTSIDE_SUMMARY)
+                && node(output, "q.txt").is_none()
+        });
+    }
+}
+
+#[test]
 fn 실제_app_변경_목록은_그룹과_건수와_행_표시를_원본대로_그리고_git과_fs_변경_뒤_다시_읽는다() {
     let mut workspace = Workspace::new("changes", &["alpha"]);
     let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
@@ -548,11 +626,11 @@ fn 실제_app_변경_목록은_그룹과_건수와_행_표시를_원본대로_�
         "staged and unstaged rows"
     );
     assert_eq!(
-        nodes(&output, "b.txt").count(),
+        nodes(&output, "c.txt").count(),
         1,
-        "git2 names an index rename by its old path"
+        "an index rename is listed by its new path"
     );
-    assert!(node(&output, "c.txt").is_none());
+    assert!(node(&output, "b.txt").is_none());
     for title in [&staged, &changes] {
         assert!(has_text(&output, &title.to_uppercase()), "{title}");
         assert_eq!(
@@ -564,7 +642,7 @@ fn 실제_app_변경_목록은_그룹과_건수와_행_표시를_원본대로_�
     let (staged_header, _) = node(&output, &staged).unwrap();
     let (changes_header, _) = node(&output, &changes).unwrap();
     let staged_rows = nodes(&output, "a.txt")
-        .chain(nodes(&output, "b.txt"))
+        .chain(nodes(&output, "c.txt"))
         .filter(|(rect, _)| rect.top() > staged_header.top() && rect.top() < changes_header.top())
         .count();
     assert_eq!(staged_rows, 2);
