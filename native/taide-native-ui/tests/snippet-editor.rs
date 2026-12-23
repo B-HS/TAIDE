@@ -841,6 +841,77 @@ fn snippet_이름_label과_input은_원본_세로_배치와_좌측_inset을_사�
 }
 
 #[test]
+fn snippet_입력의_이름_글을_누르면_원본_label처럼_그_입력이_초점을_받는다() {
+    let mut scene = Scene::new();
+    let request = scene.enter();
+    assert!(scene.views.accept_snippet(Reply {
+        request,
+        result: Ok(Outcome::Listed(vec![file(
+            "shared.code-snippets",
+            r#"{"Entry":{"prefix":"entry","body":"line"}}"#
+        )]))
+    }));
+    let (output, _) = scene.frame(Vec::new(), true);
+    scene.frame(
+        click(scene.point(&output, "file:shared.code-snippets", 0)),
+        true,
+    );
+    let mut failures = Vec::new();
+    for (field, label) in [
+        ("name", "snippetEditor.nameLabel"),
+        ("prefix", "snippetEditor.prefixLabel"),
+        ("body", "snippetEditor.bodyLabel"),
+        ("description", "snippetEditor.descriptionLabel"),
+        ("scope", "snippetEditor.scopeLabel"),
+    ] {
+        let (output, drawing) = scene.frame(Vec::new(), true);
+        let id = output
+            .editor_traces
+            .iter()
+            .find(|(name, _, _)| name == field)
+            .unwrap()
+            .1;
+        let screen = Rect::from_min_size(Pos2::ZERO, scene.screen.into());
+        let text = text_in(&drawing, screen, &scene.locale.messages[label])
+            .unwrap_or_else(|| panic!("{label} is not painted"));
+        scene.frame(click(text.center()), true);
+        scene.frame(Vec::new(), true);
+        let focused = scene.context.memory(|memory| memory.focused());
+        if focused != Some(id) {
+            failures.push(format!("{field}: {focused:?} instead of {id:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn snippet_새_파일의_언어_이름_글을_누르면_원본_label처럼_목록이_열린다() {
+    let mut scene = Scene::new();
+    let request = scene.enter();
+    assert!(scene.views.accept_snippet(Reply {
+        request,
+        result: Ok(Outcome::Listed(Vec::new()))
+    }));
+    let (output, _) = scene.frame(Vec::new(), true);
+    scene.frame(click(scene.point(&output, "new-file", 0)), true);
+    for _ in 0..NEW_FILE_OPENING_FRAMES {
+        scene.frame(Vec::new(), true);
+    }
+    let (_, drawing) = scene.frame(Vec::new(), true);
+    let screen = Rect::from_min_size(Pos2::ZERO, scene.screen.into());
+    let name = text_in(&drawing, screen, &scene.locale.messages[LANGUAGE_FIELD])
+        .expect("the language name");
+    scene.frame(click(name.center()), true);
+    let (output, _) = scene.frame(Vec::new(), true);
+    assert!(
+        output
+            .editor_traces
+            .iter()
+            .any(|(field, _, _)| field == "picker-option")
+    );
+}
+
+#[test]
 fn snippet_응답_알림은_편집기_렌더_없이도_한_번만_배출된다() {
     let mut scene = Scene::new();
     let request = scene.enter();
@@ -2153,4 +2224,186 @@ fn 스니펫_새_파일_대화상자는_원본_option_picker처럼_이름은_왼
     }
     assert!(measured >= NEW_FILE_MEASURED, "{measured}");
     assert!(found.is_empty(), "{found:#?}");
+}
+
+const HINT_LINE_HEIGHT: f32 = 16.5;
+const HINT_SIZE: f32 = 11.0;
+const TEXT_XS_LINE: f32 = 16.0;
+const BODY_LINE: f32 = 19.5;
+const PIXEL: f32 = 0.5;
+
+fn painted_texts(drawing: &egui::FullOutput) -> Vec<egui::epaint::TextShape> {
+    let mut pending = drawing
+        .shapes
+        .iter()
+        .map(|clipped| clipped.shape.clone())
+        .collect::<Vec<_>>();
+    let mut found = Vec::new();
+    while let Some(shape) = pending.pop() {
+        match shape {
+            egui::Shape::Vec(shapes) => pending.extend(shapes),
+            egui::Shape::Text(text) => found.push(text),
+            _ => (),
+        }
+    }
+    found
+}
+
+fn painted_line(drawing: &egui::FullOutput, value: &str, area: Rect) -> egui::epaint::TextShape {
+    painted_texts(drawing)
+        .into_iter()
+        .find(|text| {
+            text.galley.job.text == value
+                && area.contains(text.galley.rect.translate(text.pos.to_vec2()).center())
+        })
+        .unwrap_or_else(|| panic!("{value} is not painted in {area:?}"))
+}
+
+fn line_format(text: &egui::epaint::TextShape) -> &egui::TextFormat {
+    &text.galley.job.sections[0].format
+}
+
+fn line_rect(text: &egui::epaint::TextShape) -> Rect {
+    text.galley.rect.translate(text.pos.to_vec2())
+}
+
+fn global_entry_scene() -> (Scene, Output, egui::FullOutput) {
+    let mut scene = Scene::new();
+    scene.screen = [1000.0, 1200.0];
+    let request = scene.enter();
+    assert!(scene.views.accept_snippet(Reply {
+        request,
+        result: Ok(Outcome::Listed(vec![file(
+            "global.code-snippets",
+            r#"{"Entry":{"prefix":"entry","body":"line"}}"#
+        )]))
+    }));
+    let (output, _) = scene.frame(Vec::new(), true);
+    scene.frame(
+        click(scene.point(&output, "file:global.code-snippets", 0)),
+        true,
+    );
+    scene.frame(vec![Event::PointerGone], true);
+    let (output, drawing) = scene.frame(Vec::new(), true);
+    (scene, output, drawing)
+}
+
+#[test]
+fn snippet_안내_글은_원본처럼_11px에_줄_16_5px이고_비어_있는_입력의_글은_글자색의_절반이다() {
+    let (scene, output, drawing) = global_entry_scene();
+    let message = |key: &str| scene.locale.messages.get(key).unwrap().clone();
+    for key in [
+        "snippetEditor.prefixHint",
+        "snippetEditor.bodyHint",
+        "snippetEditor.scopeHint",
+    ] {
+        let hint = painted_line(&drawing, &message(key), Rect::EVERYTHING);
+        assert_eq!(line_format(&hint).font_id.size, HINT_SIZE, "{key}");
+        assert_eq!(
+            line_format(&hint).line_height,
+            Some(HINT_LINE_HEIGHT),
+            "{key}"
+        );
+    }
+    let foreground = taide_native_ui::presentation::color(&scene.theme, "app.foreground").unwrap();
+    for (field, key) in [
+        ("description", "snippetEditor.descriptionPlaceholder"),
+        ("scope", "snippetEditor.scopePlaceholder"),
+    ] {
+        let input = output
+            .editor_traces
+            .iter()
+            .find(|(name, _, _)| name == field)
+            .unwrap()
+            .2;
+        let placeholder = painted_line(&drawing, &message(key), input.expand(1.0));
+        assert_eq!(
+            line_format(&placeholder).color,
+            foreground.gamma_multiply(0.5),
+            "{key}"
+        );
+        let text = taide_native_ui::line_text::content_area(&placeholder);
+        assert!(
+            (text.center().y - input.center().y).abs() <= PIXEL,
+            "{key}: {text:?} in {input:?}"
+        );
+    }
+}
+
+#[test]
+fn snippet_목록_제목은_원본_items_center처럼_버튼과_가운데가_같고_줄_상자_가운데에_놓인다() {
+    let (scene, output, drawing) = global_entry_scene();
+    let message = |key: &str| scene.locale.messages.get(key).unwrap().clone();
+    let button = |field: &str| {
+        output
+            .editor_traces
+            .iter()
+            .find(|(name, _, _)| name == field)
+            .unwrap()
+            .2
+    };
+    for (key, field) in [
+        ("snippetEditor.fileListTitle", "new-file"),
+        ("snippetEditor.snippetListTitle", "add-entry"),
+    ] {
+        let title = painted_line(&drawing, &message(key), Rect::EVERYTHING);
+        assert_eq!(line_format(&title).line_height, Some(TEXT_XS_LINE), "{key}");
+        let (title, button) = (line_rect(&title), button(field));
+        assert!(
+            (title.center().y - button.center().y).abs() <= PIXEL,
+            "{key}: {title:?} {button:?}"
+        );
+    }
+    let name = painted_line(
+        &drawing,
+        "global.code-snippets",
+        Rect::everything_above(button("back").bottom()),
+    );
+    assert_eq!(line_format(&name).line_height, Some(GLOBAL_LINE_HEIGHT));
+    let findings = taide_native_ui::button_audit::line_box_findings(&drawing, Rect::EVERYTHING);
+    assert!(findings.is_empty(), "{findings:#?}");
+}
+
+#[test]
+fn snippet_파일이_없으면_안내_글을_원본_본문_줄에_놓고_선택한_파일은_hover_때_hover_색이다() {
+    let mut scene = Scene::new();
+    let request = scene.enter();
+    assert!(scene.views.accept_snippet(Reply {
+        request,
+        result: Ok(Outcome::Listed(Vec::new()))
+    }));
+    scene.frame(Vec::new(), true);
+    let (_, drawing) = scene.frame(Vec::new(), true);
+    let no_files = scene.locale.messages.get("snippetEditor.noFiles").unwrap();
+    let advice = painted_texts(&drawing)
+        .into_iter()
+        .filter(|text| text.galley.job.text == *no_files)
+        .collect::<Vec<_>>();
+    assert_eq!(advice.len(), EMPTY_ADVICE_COUNT);
+    for text in &advice {
+        assert_eq!(line_format(text).line_height, Some(BODY_LINE));
+    }
+    let (mut scene, output, drawing) = global_entry_scene();
+    let row = output
+        .editor_traces
+        .iter()
+        .find(|(name, _, _)| name == "file:global.code-snippets")
+        .unwrap()
+        .2;
+    let color = |key: &str| taide_native_ui::presentation::color(&scene.theme, key).unwrap();
+    let (active, hover) = (
+        color("appSidebar.itemActive"),
+        color("appSidebar.itemHover"),
+    );
+    assert!(filled(&drawing, active).contains(&row));
+    let (_, drawing) = scene.frame(vec![Event::PointerMoved(row.center())], true);
+    assert!(filled(&drawing, hover).contains(&row));
+    let press = Event::PointerButton {
+        pos: row.center(),
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    };
+    let (_, drawing) = scene.frame(vec![press], true);
+    assert!(filled(&drawing, hover).contains(&row));
 }
