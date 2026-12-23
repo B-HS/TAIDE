@@ -8,6 +8,9 @@ use taide_lsp::native::protocol::lsp_types;
 use taide_model::ids::ProjectId;
 use taide_model::snippet::SnippetFile;
 use taide_native_editor::completion::{CompletionItemKind, PreparationOptions};
+use taide_native_editor::decoration::{
+    Decoration, DecorationKind, DecorationLayer, InlineStyle, Stickiness,
+};
 use taide_native_editor::document::EditorError;
 use taide_native_editor::documentation::{ImageDimensions, RichDocument};
 use taide_native_editor::editing::line_content_range;
@@ -27,6 +30,10 @@ use super::{Context, PreparationContext, Request, SnippetClock, State, colors, e
 
 const SNIPPET_NESTING_LIMIT: usize = 128;
 const SNIPPET_MARKER_LIMIT: usize = 65_536;
+const DARK_TABSTOP: [u8; 4] = [124, 124, 124, 77];
+const LIGHT_TABSTOP: [u8; 4] = [10, 50, 100, 51];
+const DARK_FINAL_TABSTOP: [u8; 4] = [82, 82, 82, 255];
+const LIGHT_FINAL_TABSTOP: [u8; 4] = [10, 50, 100, 128];
 const CLASS_DARK: Color32 = Color32::from_rgb(0xee, 0x9d, 0x28);
 const CLASS_LIGHT: Color32 = Color32::from_rgb(0xd6, 0x7e, 0x00);
 const FUNCTION_DARK: Color32 = Color32::from_rgb(0xb1, 0x80, 0xd7);
@@ -116,6 +123,54 @@ impl Consumer<'_, '_> {
 }
 
 impl State {
+    /// The tab stops of the view's running snippet, drawn like monaco's `.snippet-placeholder` and
+    /// `.finish-snippet-placeholder` in the default colors of `editor.snippetTabstopHighlight*`
+    /// and `editor.snippetFinalTabstopHighlight*`, which no TAIDE theme overrides.
+    pub(crate) fn snippet_layer(
+        &mut self,
+        store: &EditorStore,
+        view: ViewId,
+        is_dark: bool,
+    ) -> Option<DecorationLayer> {
+        let session = &mut self.snippet_sessions.get_mut(&view)?.session;
+        if !session.synchronize(store) {
+            self.snippet_sessions.remove(&view);
+            return None;
+        }
+        let document = store.views().get(view)?.document;
+        let revision = store.documents().snapshot(document).ok()?.revision;
+        let (fill, outline) = if is_dark {
+            (DARK_TABSTOP, DARK_FINAL_TABSTOP)
+        } else {
+            (LIGHT_TABSTOP, LIGHT_FINAL_TABSTOP)
+        };
+        let items = session
+            .decorations(store)
+            .ok()?
+            .into_iter()
+            .map(|placeholder| Decoration {
+                bytes: placeholder.bytes,
+                kind: DecorationKind::Inline(if placeholder.is_final {
+                    InlineStyle {
+                        outline: Some(outline),
+                        ..InlineStyle::default()
+                    }
+                } else {
+                    InlineStyle {
+                        background: Some(fill),
+                        ..InlineStyle::default()
+                    }
+                }),
+                stickiness: if placeholder.is_active && !placeholder.is_final {
+                    Stickiness::AlwaysGrowsWhenTypingAtEdges
+                } else {
+                    Stickiness::NeverGrowsWhenTypingAtEdges
+                },
+            })
+            .collect();
+        Some(DecorationLayer::new(revision, 0, items))
+    }
+
     pub(crate) fn prepare_code(
         &mut self,
         store: &mut EditorStore,

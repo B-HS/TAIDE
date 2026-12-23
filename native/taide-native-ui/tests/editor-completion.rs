@@ -52,6 +52,9 @@ const EDIT_SOURCE_LINES: usize = 40;
 const EDIT_PREVIEW: &str = "generated\nsecond";
 const EDIT_REMOVED: Color32 = Color32::from_rgb(140, 20, 30);
 const EDIT_PRIMARY: Color32 = Color32::from_rgb(20, 80, 160);
+const EDIT_PLACEHOLDER: Color32 = Color32::from_rgb(120, 130, 140);
+const EDIT_CANCEL: &str = "\u{d7}";
+const EDIT_TOLERANCE: f32 = 0.51;
 const INLINE_SUGGESTION_COUNT: usize = 1;
 const INLINE_GHOST: &str = "obar baz\nqux";
 const TOOLBAR_SHOW_DELAY: f64 = 0.3;
@@ -274,6 +277,7 @@ impl Provider for Completions {
             foreground: Color32::WHITE,
             border: Color32::GRAY,
             removed: EDIT_REMOVED,
+            placeholder: EDIT_PLACEHOLDER,
             primary: EDIT_PRIMARY,
             primary_foreground: Color32::WHITE,
         })
@@ -464,6 +468,8 @@ struct Fixture {
     editor_geometry: Option<taide_native_ui::editor_geometry::EditorGeometry>,
     preview_colors: taide_native_ui::editor_completion::PreviewColors,
     top_padding: f32,
+    screen: Vec2,
+    pane: Option<Rect>,
     formatting_inputs: Vec<taide_native_ui::editor_formatting_input::Input>,
     shapes: Vec<egui::epaint::ClippedShape>,
     color_decorations: Option<taide_native_ui::editor_color_decorators::ColorDecorations>,
@@ -544,6 +550,8 @@ impl Fixture {
             preview_colors: taide_native_ui::editor_completion::PreviewColors::for_dark_mode(true),
             editor_geometry: None,
             top_padding: 0.0,
+            screen: SCREEN,
+            pane: None,
             formatting_inputs: Vec::new(),
             shapes: Vec::new(),
             color_decorations: None,
@@ -593,9 +601,11 @@ impl Fixture {
             preview: self.preview_colors,
         });
         let mut rendered = None;
-        let mut output = self.context.run_ui(RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), SCREEN)), time: Some(time), events, ..Default::default() }, |ui| {
+        let mut output = self.context.run_ui(RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), self.screen)), time: Some(time), events, ..Default::default() }, |ui| {
             self.other_id = Some(ui.text_edit_singleline(&mut self.other).id);
             ui.add_space(self.top_padding);
+            let mut pane = self.pane.map(|rect| ui.new_child(egui::UiBuilder::new().max_rect(rect)));
+            let ui = pane.as_mut().unwrap_or(ui);
             rendered = Some(self.editor.show_request(ui, &mut self.store, self.view, EditorRequest { request_focus: self.body.is_none(), keymap: |_: &Ui, event: &Event, _: bool| matches!(event, Event::Key { key, pressed: true, .. } if Some(*key) == self.intercepted), route: |response: &egui::Response| response.ctx.keyboard_input_route(response.id), presentation: &presentation, tokens: |_: &EditorStore| None, language: None, decorations: &[], fold_commands: &[], fold_controls: None, problems: None, locations: None, documentation: None, documentation_commands: &[], completion: Some(&mut self.completion), completion_commands: commands, syntax_folds: None }).unwrap());
         });
         self.shapes = output.shapes.clone();
@@ -1986,7 +1996,7 @@ fn completion_상세_본문_글자는_원본_suggest_details처럼_화살표이�
             false,
             ["ai.inlineEditReject", "ai.inlineEditAccept"].as_slice(),
         ),
-        (true, ["common.cancel"].as_slice()),
+        (true, [EDIT_CANCEL].as_slice()),
     ] {
         let mut fixture = Fixture::new();
         open_ai_edit(&mut fixture, (!loading).then_some(EDIT_PREVIEW), loading);
@@ -2049,6 +2059,304 @@ fn click_ai_edit(fixture: &mut Fixture, label: &str, time: f64) -> bool {
     fixture.frame(time + FRAME_STEP, vec![pointer(false)], &[])
 }
 
+struct EditWidget {
+    rect: Rect,
+    line: Rect,
+}
+
+fn edit_widget(fixture: &Fixture) -> EditWidget {
+    let rect = fixture
+        .shapes
+        .iter()
+        .flat_map(|clipped| match &clipped.shape {
+            egui::Shape::Vec(shapes) => shapes.as_slice(),
+            shape => std::slice::from_ref(shape),
+        })
+        .find_map(|shape| match shape {
+            egui::Shape::Rect(shape)
+                if shape.fill == Color32::DARK_GRAY && shape.stroke.color == Color32::GRAY =>
+            {
+                Some(shape.rect)
+            }
+            _ => None,
+        })
+        .expect("visible AI edit widget");
+    let line = fixture
+        .editor_geometry
+        .as_ref()
+        .unwrap()
+        .caret_rect(0)
+        .unwrap();
+    EditWidget { rect, line }
+}
+
+fn edit_text(fixture: &Fixture, text: &str) -> (Rect, f32, Color32) {
+    fixture
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == text => {
+                let format = &shape.galley.job.sections[0].format;
+                let color = if format.color == Color32::PLACEHOLDER {
+                    shape.fallback_color
+                } else {
+                    format.color
+                };
+                Some((
+                    shape.galley.rect.translate(shape.pos.to_vec2()),
+                    format.font_id.size,
+                    color,
+                ))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{text} was not painted: {:?}", fixture.painted))
+}
+
+fn near(left: f32, right: f32) -> bool {
+    (left - right).abs() <= EDIT_TOLERANCE
+}
+
+#[test]
+fn ai_edit의_지시_입력은_원본처럼_칸_하나에_글자만_있고_폭은_306px이다() {
+    const WIDTH: f32 = 306.0;
+    const HEIGHT: f32 = 33.5;
+    const TEXT_INSET: f32 = 9.0;
+    const INPUT_FONT: f32 = 13.0;
+    let mut fixture = Fixture::new();
+    open_ai_edit(&mut fixture, None, false);
+    let widget = edit_widget(&fixture).rect;
+    assert!(near(widget.width(), WIDTH), "{widget:?}");
+    assert!(near(widget.height(), HEIGHT), "{widget:?}");
+    let boxes = fixture
+        .rectangles
+        .iter()
+        .filter(|shape| {
+            widget.shrink(1.0).contains_rect(shape.rect)
+                && shape.rect.width() > TEXT_INSET
+                && (shape.fill != Color32::TRANSPARENT || !shape.stroke.is_empty())
+        })
+        .collect::<Vec<_>>();
+    assert!(boxes.is_empty(), "{boxes:?}");
+    let (hint, size, color) = edit_text(&fixture, "ai.inlineEditPlaceholder");
+    assert!(near(hint.left(), widget.left() + TEXT_INSET), "{hint:?}");
+    assert!(near(hint.center().y, widget.center().y), "{hint:?}");
+    assert_eq!((size, color), (INPUT_FONT, EDIT_PLACEHOLDER));
+}
+
+#[test]
+fn ai_edit의_칸은_모든_상태에서_원본_content_widget처럼_대상_줄에_맞닿고_줄을_덮지_않는다() {
+    for (name, preview, loading) in [
+        ("input", None, false),
+        ("loading", None, true),
+        ("preview", Some(EDIT_PREVIEW), false),
+    ] {
+        let mut fixture = Fixture::new();
+        fixture.top_padding = TOP_PADDING;
+        open_ai_edit(&mut fixture, preview, loading);
+        let EditWidget { rect, line } = edit_widget(&fixture);
+        assert!(
+            near(rect.bottom(), line.top()),
+            "{name}: {rect:?} is not on top of {line:?}"
+        );
+        let mut fixture = Fixture::new();
+        open_ai_edit(&mut fixture, preview, loading);
+        let EditWidget { rect, line } = edit_widget(&fixture);
+        assert!(
+            near(rect.top(), line.bottom()),
+            "{name}: {rect:?} is not right under {line:?}"
+        );
+    }
+}
+
+#[test]
+fn ai_edit의_칸은_원본_content_widget처럼_편집기_왼쪽_끝을_제_폭까지만_벗어난다() {
+    const PANE_LEFT: f32 = 500.0;
+    const LINE_CHARS: usize = 300;
+    const SCROLL: f32 = 400.0;
+    let mut fixture = Fixture::new();
+    fixture.pane = Some(Rect::from_min_max(
+        pos2(PANE_LEFT, SCREEN.y / 2.0),
+        SCREEN.to_pos2(),
+    ));
+    let state = fixture.store.views().get(fixture.view).unwrap().clone();
+    let revision = fixture
+        .store
+        .documents()
+        .snapshot(fixture.document)
+        .unwrap()
+        .revision;
+    fixture
+        .store
+        .apply_separate(
+            fixture.document,
+            Transaction {
+                revision,
+                edits: vec![Edit {
+                    bytes: 2..2,
+                    text: "x".repeat(LINE_CHARS),
+                }],
+                group: UndoGroup(revision),
+                origin: Some(fixture.view),
+                selection_after: None,
+            },
+        )
+        .unwrap();
+    open_ai_edit(&mut fixture, None, false);
+    fixture
+        .store
+        .set_view_state(
+            fixture.view,
+            state.selection,
+            ScrollPosition { x: SCROLL, y: 0.0 },
+            state.folds,
+        )
+        .unwrap();
+    for time in [0.4, 0.5] {
+        fixture.frame(time, Vec::new(), &[]);
+    }
+    let EditWidget { rect, line } = edit_widget(&fixture);
+    assert!(line.left() < PANE_LEFT - rect.width(), "{line:?}");
+    assert!(near(rect.right(), PANE_LEFT), "{rect:?}");
+    assert!(near(rect.bottom(), line.top()), "{rect:?} {line:?}");
+}
+
+#[test]
+fn ai_edit의_칸은_위아래_모두_모자라면_원본처럼_대상_줄_위에_그대로_둔다() {
+    const LOW_SCREEN: Vec2 = vec2(800.0, 90.0);
+    let mut fixture = Fixture::new();
+    fixture.screen = LOW_SCREEN;
+    fixture.pane = Some(Rect::from_min_max(pos2(0.0, 30.0), LOW_SCREEN.to_pos2()));
+    open_ai_edit(&mut fixture, None, false);
+    let EditWidget { rect, line } = edit_widget(&fixture);
+    assert!(near(rect.bottom(), line.top()), "{rect:?} {line:?}");
+}
+
+#[test]
+fn ai_edit의_생성중은_원본처럼_고리와_옅은_글과_오른쪽_끝의_바탕없는_취소_글자를_그린다() {
+    const HEIGHT: f32 = 36.0;
+    const EDGE: f32 = 9.0;
+    const RING_RADIUS: f32 = 6.0;
+    const RING_WIDTH: f32 = 2.0;
+    const RING_SIDE: f32 = 14.0;
+    const GAP: f32 = 8.0;
+    const CANCEL_PADDING: f32 = 6.0;
+    const SMALL_FONT: f32 = 12.0;
+    let mut fixture = Fixture::new();
+    open_ai_edit(&mut fixture, None, true);
+    let widget = edit_widget(&fixture).rect;
+    assert!(near(widget.width(), 288.0), "{widget:?}");
+    assert!(near(widget.height(), HEIGHT), "{widget:?}");
+    let ring = fixture
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Circle(circle) => Some(*circle),
+            _ => None,
+        })
+        .expect("visible spinner ring");
+    assert_eq!(ring.radius, RING_RADIUS);
+    assert_eq!(ring.stroke.width, RING_WIDTH);
+    assert_eq!(ring.stroke.color, Color32::WHITE.gamma_multiply(0.3));
+    assert!(near(ring.center.x, widget.left() + EDGE + RING_SIDE / 2.0));
+    assert!(near(ring.center.y, widget.center().y));
+    let arc = fixture
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Path(path)
+                if widget.contains_rect(egui::Rect::from_points(&path.points)) =>
+            {
+                Some(path.clone())
+            }
+            _ => None,
+        })
+        .expect("visible spinner arc");
+    assert!(!arc.closed);
+    let first = arc.points[0] - ring.center;
+    let last = arc.points[arc.points.len() - 1] - ring.center;
+    assert!((first.length() - RING_RADIUS).abs() < GEOMETRY_EPSILON);
+    assert!(
+        first.dot(last).abs() < GEOMETRY_EPSILON,
+        "the arc covers one side of the ring"
+    );
+    let (label, size, color) = edit_text(&fixture, "ai.inlineEditGenerating");
+    assert!(near(label.left(), widget.left() + EDGE + RING_SIDE + GAP));
+    assert_eq!(
+        (size, color),
+        (SMALL_FONT, Color32::WHITE.gamma_multiply(0.8))
+    );
+    let (cancel, size, color) = edit_text(&fixture, EDIT_CANCEL);
+    assert!(near(cancel.right(), widget.right() - EDGE - CANCEL_PADDING));
+    assert_eq!(
+        (size, color),
+        (SMALL_FONT, Color32::WHITE.gamma_multiply(0.7))
+    );
+    assert!(!fixture.painted.iter().any(|text| text == "common.cancel"));
+}
+
+#[test]
+fn ai_edit의_미리보기는_원본처럼_바탕없는_거절과_강조색_적용을_그리고_제안을_12px_들여쓴다() {
+    const HEIGHT: f32 = 36.0;
+    const EDGE: f32 = 9.0;
+    const GAP: f32 = 8.0;
+    const PADDING: f32 = 8.0;
+    const BUTTON_HEIGHT: f32 = 22.0;
+    const BUTTON_RADIUS: u8 = 4;
+    const SMALL_FONT: f32 = 12.0;
+    const PREVIEW_INDENT: f32 = 12.0;
+    let mut fixture = Fixture::new();
+    fixture.top_padding = TOP_PADDING;
+    open_ai_edit(&mut fixture, Some(EDIT_PREVIEW), false);
+    let widget = edit_widget(&fixture).rect;
+    assert!(near(widget.width(), 288.0), "{widget:?}");
+    assert!(near(widget.height(), HEIGHT), "{widget:?}");
+    let accept = fixture
+        .rectangles
+        .iter()
+        .find(|shape| shape.fill == EDIT_PRIMARY)
+        .unwrap();
+    let (label, size, color) = edit_text(&fixture, "ai.inlineEditAccept");
+    assert!(near(accept.rect.height(), BUTTON_HEIGHT), "{accept:?}");
+    assert!(
+        near(accept.rect.right(), widget.right() - EDGE),
+        "{accept:?}"
+    );
+    assert!(near(accept.rect.width(), label.width() + PADDING * 2.0));
+    assert_eq!(
+        accept.corner_radius,
+        egui::CornerRadius::same(BUTTON_RADIUS)
+    );
+    assert_eq!((size, color), (SMALL_FONT, Color32::WHITE));
+    let (reject, size, color) = edit_text(&fixture, "ai.inlineEditReject");
+    assert!(near(reject.right(), accept.rect.left() - GAP - PADDING));
+    assert_eq!(
+        (size, color),
+        (SMALL_FONT, Color32::WHITE.gamma_multiply(0.8))
+    );
+    let boxes = fixture
+        .rectangles
+        .iter()
+        .filter(|shape| {
+            shape.rect.contains_rect(reject)
+                && widget.shrink(1.0).contains_rect(shape.rect)
+                && (shape.fill != Color32::TRANSPARENT || !shape.stroke.is_empty())
+        })
+        .collect::<Vec<_>>();
+    assert!(boxes.is_empty(), "{boxes:?}");
+    let (preview, _, _) = edit_text(&fixture, EDIT_PREVIEW);
+    let line = edit_widget(&fixture).line;
+    assert!(near(preview.left(), line.left() + PREVIEW_INDENT));
+    let visible = taide_native_ui::button_audit::visible_texts(
+        &fixture.shapes,
+        fixture.editor_geometry.as_ref().unwrap().rect,
+    );
+    assert!(
+        visible.iter().any(|text| text == EDIT_PREVIEW),
+        "{visible:?}"
+    );
+}
+
 #[test]
 fn ai_edit의_마우스_수락은_단일_undo이고_거절과_생성취소는_원문을_보존한다() {
     let mut fixture = Fixture::new();
@@ -2071,7 +2379,7 @@ fn ai_edit의_마우스_수락은_단일_undo이고_거절과_생성취소는_�
     assert_eq!(fixture.text(), "fo");
     assert!(!fixture.store.undo(fixture.document).unwrap());
 
-    for (loading, label) in [(false, "ai.inlineEditReject"), (true, "common.cancel")] {
+    for (loading, label) in [(false, "ai.inlineEditReject"), (true, EDIT_CANCEL)] {
         let mut fixture = Fixture::new();
         open_ai_edit(&mut fixture, (!loading).then_some(EDIT_PREVIEW), loading);
         assert!(!click_ai_edit(&mut fixture, label, 0.3));
@@ -2326,7 +2634,7 @@ fn inline_suggest_toolbar는_hover_지연_뒤_표시하고_항목을_inline_명�
     let (toolbar, menu) = inspect(&fixture.context, body).unwrap();
     assert!(menu.is_none());
     assert!(toolbar.top() >= caret.bottom() || toolbar.bottom() <= caret.top());
-    for text in ["1/1", ACCEPT, "Tab", ACCEPT_WORD, "\u{2318}\u{2192}"] {
+    for text in ["1/1", ACCEPT, "Tab", ACCEPT_WORD, "\u{2318}", "\u{2192}"] {
         assert!(
             fixture.painted.iter().any(|painted| painted == text),
             "{text}"
@@ -2389,6 +2697,120 @@ fn inline_suggest_toolbar는_hover_지연_뒤_표시하고_항목을_inline_명�
             .selections,
         vec![Selection { anchor: 2, head: 2 }]
     );
+}
+
+#[test]
+fn 인라인_제안의_글자와_추가_줄은_편집기_배경에_덮이지_않고_화면에_보인다() {
+    let mut fixture = Fixture::new();
+    fixture.editor.appearance.current_line = Color32::DARK_GRAY;
+    fixture.completion.inline = Some(INLINE_GHOST.into());
+    fixture.frame(0.0, Vec::new(), &[]);
+    fixture.frame(FRAME_STEP, Vec::new(), &[]);
+    let visible = taide_native_ui::button_audit::visible_texts(
+        &fixture.shapes,
+        fixture.editor_geometry.as_ref().unwrap().rect,
+    );
+    for line in ["foobar baz", "qux"] {
+        assert!(
+            visible.iter().any(|text| text == line),
+            "{line:?} is not on the screen: {visible:?}"
+        );
+    }
+}
+
+#[test]
+fn inline_suggest_toolbar는_조합_중에_제안_글과_함께_숨고_조합이_끝나면_돌아온다() {
+    use taide_native_ui::editor_inline_suggest_toolbar::{inspect, toggle_always_shown};
+    let preedit = |text: &str| {
+        Event::Ime(egui::ImeEvent::Preedit {
+            text: text.into(),
+            active_range_chars: None,
+        })
+    };
+    let mut fixture = Fixture::new();
+    fixture.completion.automatic = false;
+    fixture.completion.inline = Some(INLINE_GHOST.into());
+    toggle_always_shown(&fixture.context);
+    let mut time = 0.0;
+    for (text, is_shown) in [(None, true), (Some("한"), false), (Some(""), true)] {
+        for events in [
+            text.map(preedit).into_iter().collect(),
+            Vec::new(),
+            Vec::new(),
+        ] {
+            fixture.frame(time, events, &[]);
+            time += FRAME_STEP;
+        }
+        let has_ghost = fixture
+            .painted
+            .iter()
+            .any(|painted| painted.contains("obar"));
+        assert_eq!(has_ghost, is_shown, "{text:?} {:?}", fixture.painted);
+        let toolbar = inspect(&fixture.context, fixture.body.unwrap());
+        assert_eq!(toolbar.is_some(), is_shown, "{text:?} {toolbar:?}");
+    }
+}
+
+#[test]
+fn inline_suggest_toolbar는_원본_action_label_크기와_단축키_상자와_각진_틀을_쓴다() {
+    use taide_native_ui::editor_inline_suggest_toolbar::{
+        ACCEPT, ACCEPT_WORD, inspect, toggle_always_shown,
+    };
+    const FONT: f32 = 11.0;
+    const KEY_FONT: f32 = 8.0;
+    const KEY_HEIGHT: f32 = 16.0;
+    const KEY_MINIMUM: f32 = 12.0;
+    const KEY_SIDES: f32 = 8.0;
+    const KEY_RADIUS: u8 = 3;
+    const KEY_GAP: f32 = 4.0;
+    const LABEL_TO_KEY: f32 = 7.0;
+    const HEIGHT: f32 = 38.0;
+    let mut fixture = Fixture::new();
+    fixture.completion.inline = Some(INLINE_GHOST.into());
+    toggle_always_shown(&fixture.context);
+    for time in [0.0, FRAME_STEP, FRAME_STEP * 2.0] {
+        fixture.frame(time, Vec::new(), &[]);
+    }
+    let (toolbar, _) = inspect(&fixture.context, fixture.body.unwrap()).unwrap();
+    assert!(near(toolbar.height(), HEIGHT), "{toolbar:?}");
+    let frame = fixture
+        .rectangles
+        .iter()
+        .find(|shape| shape.fill == Color32::DARK_GRAY && near(shape.rect.top(), toolbar.top()))
+        .unwrap();
+    assert_eq!(frame.corner_radius, egui::CornerRadius::ZERO);
+    let key_color = Color32::WHITE.gamma_multiply(0.6);
+    let key = |text: &str| {
+        let (label, size, color) = edit_text(&fixture, text);
+        assert_eq!((size, color), (KEY_FONT, key_color), "{text}");
+        let shape = fixture
+            .rectangles
+            .iter()
+            .find(|shape| shape.stroke.color == key_color && shape.rect.contains(label.center()))
+            .unwrap_or_else(|| panic!("{text} has no key box"));
+        assert_eq!(shape.stroke.width, 1.0, "{text}");
+        assert_eq!(shape.corner_radius, egui::CornerRadius::same(KEY_RADIUS));
+        assert!(near(shape.rect.height(), KEY_HEIGHT), "{text}: {shape:?}");
+        assert!(
+            near(
+                shape.rect.width(),
+                (label.width() + KEY_SIDES).max(KEY_MINIMUM)
+            ),
+            "{text}: {shape:?}"
+        );
+        assert!(near(shape.rect.center().x, label.center().x), "{text}");
+        assert!(near(shape.rect.center().y, toolbar.center().y), "{text}");
+        shape.rect
+    };
+    let [accept, word] = [ACCEPT, ACCEPT_WORD].map(|text| {
+        let (label, size, color) = edit_text(&fixture, text);
+        assert_eq!((size, color), (FONT, Color32::WHITE), "{text}");
+        label
+    });
+    assert!(near(key("Tab").left(), accept.right() + LABEL_TO_KEY));
+    let command = key("\u{2318}");
+    assert!(near(command.left(), word.right() + LABEL_TO_KEY));
+    assert!(near(key("\u{2192}").left(), command.right() + KEY_GAP));
 }
 
 #[test]

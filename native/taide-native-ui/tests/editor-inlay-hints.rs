@@ -208,6 +208,21 @@ fn formats(output: &FullOutput) -> Vec<(String, Color32, Color32)> {
 }
 
 #[test]
+fn 힌트_글자는_편집기_배경과_현재_줄_띠에_덮이지_않고_화면에_보인다() {
+    let mut fixture = Fixture::new();
+    fixture.editor.appearance.current_line = Color32::DARK_GRAY;
+    let (shown, painted) = fixture.frame(Vec::new(), false);
+    let visible =
+        taide_native_ui::button_audit::visible_texts(&painted.shapes, shown.geometry.rect);
+    for label in ["param:\u{a0}", ":\u{a0}Type"] {
+        assert!(
+            visible.iter().any(|text| text.contains(label)),
+            "{label:?} is not on the screen: {visible:?}"
+        );
+    }
+}
+
+#[test]
 fn 종류별_표시와_여백은_문서와_revision을_바꾸지_않는다() {
     let mut fixture = Fixture::new();
     let before = fixture

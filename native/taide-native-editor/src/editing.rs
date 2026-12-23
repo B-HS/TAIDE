@@ -1294,6 +1294,39 @@ pub fn type_text(store: &mut EditorStore, view: ViewId, text: &str) -> Result<bo
     apply_step(store, view, transaction, typing_step(previous, operation))
 }
 
+/// The range each selection gives up when the primary selection composes over `replaced`.
+pub fn composed_ranges(
+    document: &DocumentSnapshot,
+    selections: &SelectionSet,
+    replaced: &Range<usize>,
+) -> Result<Vec<Range<usize>>, EditorError> {
+    if replaced.start > replaced.end {
+        return Err(EditorError::InvalidBoundary);
+    }
+    let first = byte_to_char(&document.rope, replaced.start)?;
+    let last = byte_to_char(&document.rope, replaced.end)?;
+    let primary = ordered(&selections.selections[selections.primary]);
+    let delta_start = first as isize - document.rope.byte_to_char(primary.start) as isize;
+    let delta_end = last as isize - document.rope.byte_to_char(primary.end) as isize;
+    let moved = |byte: usize, delta: isize| {
+        document
+            .rope
+            .byte_to_char(byte)
+            .saturating_add_signed(delta)
+            .min(document.rope.len_chars())
+    };
+    Ok(selections
+        .selections
+        .iter()
+        .map(|selection| {
+            let selected = ordered(selection);
+            let start = moved(selected.start, delta_start);
+            let end = moved(selected.end, delta_end);
+            document.rope.char_to_byte(start.min(end))..document.rope.char_to_byte(start.max(end))
+        })
+        .collect())
+}
+
 pub fn compose_text(
     store: &mut EditorStore,
     view: ViewId,
@@ -1304,32 +1337,10 @@ pub fn compose_text(
         return Ok(false);
     }
     let (current, document) = view_document(store, view)?;
-    if bytes.start > bytes.end {
-        return Err(EditorError::InvalidBoundary);
-    }
-    let first = byte_to_char(&document.rope, bytes.start)?;
-    let last = byte_to_char(&document.rope, bytes.end)?;
-    let primary = ordered(&current.selection.selections[current.selection.primary]);
-    let delta_start = first as isize - document.rope.byte_to_char(primary.start) as isize;
-    let delta_end = last as isize - document.rope.byte_to_char(primary.end) as isize;
+    let ranges = composed_ranges(&document, &current.selection, &bytes)?;
     let mut plan = Plan::new(&current.selection);
-    for (index, selection) in current.selection.selections.iter().enumerate() {
-        let selected = ordered(selection);
-        let start = document
-            .rope
-            .byte_to_char(selected.start)
-            .saturating_add_signed(delta_start)
-            .min(document.rope.len_chars());
-        let end = document
-            .rope
-            .byte_to_char(selected.end)
-            .saturating_add_signed(delta_end)
-            .min(document.rope.len_chars());
-        plan.replace(
-            index,
-            document.rope.char_to_byte(start.min(end))..document.rope.char_to_byte(start.max(end)),
-            text.into(),
-        );
+    for (index, range) in ranges.into_iter().enumerate() {
+        plan.replace(index, range, text.into());
     }
     let previous = previous_operation(&current, &document);
     apply_step(

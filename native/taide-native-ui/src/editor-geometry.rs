@@ -2,14 +2,17 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
 
+use egui::emath::GuiRounding;
 use egui::text::CCursor;
 use egui::{Color32, FontFamily, FontId, Galley, Painter, Pos2, Rangef, Rect, Vec2, pos2, vec2};
 use taide_native_editor::decoration::{DecorationKind, UnderlineKind};
-use taide_native_editor::display_map::{DisplayMap, RowSegment, WrapSettings, WrappingIndent};
+use taide_native_editor::display_map::{
+    DisplayMap, JoinedTail, RowSegment, WrapSettings, WrappingIndent,
+};
 use taide_native_editor::document::DocumentSnapshot;
 
 use crate::editor_paint::{FrameDecoration, color32};
-use crate::editor_row_text::{RowColumns, RowInlineStyle, RowText, RowTokens};
+use crate::editor_row_text::{RowColumns, RowInlineStyle, RowText, RowTokens, SPAN_FIELDS};
 use crate::editor_surface::{EditorAppearance, EditorTokens};
 
 pub(crate) const CURSOR_STROKE: f32 = 1.0;
@@ -38,14 +41,21 @@ pub struct EditorGeometry {
 }
 
 pub(crate) fn caret_rect(rows: &[Row], rect: Rect, line_height: f32, byte: usize) -> Option<Rect> {
-    let row = rows.iter().find(|row| {
-        let bytes = &row.segment.bytes;
-        row.origin.y + line_height > rect.top()
-            && row.origin.y < rect.bottom()
-            && bytes.start <= byte
-            && (byte < bytes.end
-                || (byte == bytes.end
-                    && (!row.wraps || row.text.injection_anchor(byte - bytes.start))))
+    let shown =
+        |row: &&Row| row.origin.y + line_height > rect.top() && row.origin.y < rect.bottom();
+    let composed = rows
+        .iter()
+        .rev()
+        .filter(shown)
+        .find(|row| row.composed_left(byte).is_some());
+    let row = composed.or_else(|| {
+        rows.iter().filter(shown).find(|row| {
+            let bytes = &row.segment.bytes;
+            bytes.start <= byte
+                && (byte < bytes.end
+                    || (byte == bytes.end
+                        && (!row.wraps || row.text.injection_anchor(byte - bytes.start))))
+        })
     })?;
     Some(Rect::from_x_y_ranges(
         Rangef::point(row.caret_rect(byte).left()),
@@ -154,6 +164,7 @@ pub(crate) struct Row {
     pub(crate) segment: RowSegment,
     pub(crate) wraps: bool,
     pub(crate) heads_hidden_lines: bool,
+    pub(crate) line_number: usize,
     pub(crate) text: RowText,
     pub(crate) origin: Pos2,
     pub(crate) half_leading: f32,
@@ -190,43 +201,108 @@ pub(crate) type SemanticRows<'a> = (
 );
 
 impl RowLayout<'_> {
+    fn highlight_tail(
+        &self,
+        text: &mut RowText,
+        segment: &RowSegment,
+        tokens: EditorTokens<'_>,
+        tail: &JoinedTail,
+    ) {
+        let line_start = self.document.rope.line_to_byte(tail.line);
+        let first = tail.start_byte.max(segment.bytes.start);
+        let spans = tokens.lines.spans(tail.line).as_chunks::<SPAN_FIELDS>().0;
+        for (index, [start, style]) in spans.iter().enumerate() {
+            let end = spans
+                .get(index + 1)
+                .map_or(segment.bytes.end, |[next, _]| line_start + *next as usize)
+                .min(segment.bytes.end);
+            let start = (line_start + *start as usize).max(first);
+            if start < end {
+                let chars = text.display_char(start - segment.bytes.start)
+                    ..text.display_char(end - segment.bytes.start);
+                text.restyle(chars, tokens.styles.style(*style));
+            }
+        }
+    }
+
+    fn shown_bytes(&self, bytes: &Range<usize>) -> Vec<Range<usize>> {
+        let mut shown = Vec::with_capacity(1);
+        let mut start = bytes.start;
+        let compositions = self.display.compositions();
+        let first = compositions.partition_point(|composed| composed.replace.end <= bytes.start);
+        for composed in &compositions[first..] {
+            if composed.replace.start >= bytes.end {
+                break;
+            }
+            if start < composed.replace.start {
+                shown.push(start..composed.replace.start);
+            }
+            start = composed.replace.end;
+        }
+        if start < bytes.end || shown.is_empty() {
+            shown.push(start..bytes.end.max(start));
+        }
+        shown
+    }
+
     pub(crate) fn row(&self, index: usize, origin: Pos2) -> Row {
         let segment = self.display.segment(self.document, index);
-        let source = Cow::from(self.document.rope.byte_slice(segment.bytes.clone()));
+        let is_composing = !self.display.compositions().is_empty();
+        let shown_bytes = self.shown_bytes(&segment.bytes);
         let columns = RowColumns {
             tab_size: self.tab_size,
             start_column: self.display.row_start_column(index),
             indent_columns: segment.indent_columns,
         };
         let mut text = self.display.row_projection(index).map_or_else(
-            || RowText::expanded(&source, columns, self.appearance.foreground),
+            || {
+                let source = Cow::from(self.document.rope.byte_slice(segment.bytes.clone()));
+                RowText::expanded(&source, columns, self.appearance.foreground)
+            },
             |projection| RowText::projected(projection, columns, self.appearance.foreground),
         );
+        let row_tokens = self.tokens.map(|tokens| RowTokens {
+            spans: tokens.lines.spans(segment.line),
+            styles: tokens.styles,
+            row_start_byte: segment
+                .bytes
+                .start
+                .saturating_sub(self.document.rope.line_to_byte(segment.line)),
+        });
+        if let Some(tokens) = row_tokens {
+            text.highlight(tokens);
+        }
         if let Some(tokens) = self.tokens {
-            let line_start = self.document.rope.line_to_byte(segment.line);
-            text.highlight(RowTokens {
-                spans: tokens.lines.spans(segment.line),
-                styles: tokens.styles,
-                row_start_byte: segment.bytes.start.saturating_sub(line_start),
-            });
+            for tail in self.display.joined_tails(segment.line) {
+                self.highlight_tail(&mut text, &segment, tokens, tail);
+            }
         }
         if let Some((layer, styles)) = self.semantic {
-            for token in layer.intersecting(segment.bytes.clone()) {
-                let start = token.bytes.start.max(segment.bytes.start);
-                let end = token.bytes.end.min(segment.bytes.end);
+            for (token, shown) in shown_bytes.iter().flat_map(|shown| {
+                layer
+                    .intersecting(shown.clone())
+                    .map(move |token| (token, shown))
+            }) {
+                let start = token.bytes.start.max(shown.start);
+                let end = token.bytes.end.min(shown.end);
                 let chars = text.display_char(start - segment.bytes.start)
                     ..text.display_char(end - segment.bytes.start);
                 text.restyle(chars, styles[token.target.index()]);
             }
         }
+        if is_composing {
+            text.style_compositions(row_tokens);
+        }
         if let Some((model, colors)) = self.brackets {
-            for bracket in model
-                .brackets_in(segment.bytes.clone())
-                .iter()
-                .filter(|bracket| bracket.colorized)
-            {
-                let start = bracket.bytes.start.max(segment.bytes.start);
-                let end = bracket.bytes.end.min(segment.bytes.end);
+            for (bracket, shown) in shown_bytes.iter().flat_map(|shown| {
+                model
+                    .brackets_in(shown.clone())
+                    .iter()
+                    .filter(|bracket| bracket.colorized)
+                    .map(move |bracket| (bracket, shown))
+            }) {
+                let start = bracket.bytes.start.max(shown.start);
+                let end = bracket.bytes.end.min(shown.end);
                 let chars = text.display_char(start - segment.bytes.start)
                     ..text.display_char(end - segment.bytes.start);
                 text.decorate(
@@ -332,9 +408,10 @@ impl RowLayout<'_> {
         let mut injection_carets = Vec::new();
         for (index, (byte, injected)) in text.model_bytes.iter().zip(&text.injected).enumerate() {
             if !injected
+                || (is_composing && text.composed_chars(*byte as usize).is_some())
                 || injection_carets
-                    .iter()
-                    .any(|(source, _)| *source == *byte as usize)
+                    .last()
+                    .is_some_and(|(source, _)| *source == *byte as usize)
             {
                 continue;
             }
@@ -368,6 +445,20 @@ impl RowLayout<'_> {
             ));
         }
         let galley = self.painter.layout_job(job);
+        let compositions = self.display.compositions();
+        let first =
+            compositions.partition_point(|composed| composed.replace.start < segment.bytes.start);
+        for composed in &compositions[first..] {
+            if composed.replace.start > segment.bytes.end {
+                break;
+            }
+            let byte = composed.replace.start - segment.bytes.start;
+            if let Some(chars) = text.composed_chars(byte) {
+                let end = galley.pos_from_cursor(CCursor::new(chars.end)).left();
+                injection_carets.push((byte, end));
+            }
+        }
+        injection_carets.sort_by_key(|(byte, _)| *byte);
         let swatches = text
             .swatch_chars()
             .map(|(char_index, color)| {
@@ -385,7 +476,17 @@ impl RowLayout<'_> {
         Row {
             index,
             wraps: index + 1 < self.display.rows_of_line(segment.line).end,
-            heads_hidden_lines: self.display.hidden_lines_at(segment.line + 1).is_some(),
+            heads_hidden_lines: self
+                .display
+                .hidden_lines_at(
+                    self.display
+                        .joined_tails(segment.line)
+                        .last()
+                        .map_or(segment.line, |tail| tail.line)
+                        + 1,
+                )
+                .is_some(),
+            line_number: segment.line + 1 - self.display.joined_lines_before(segment.line),
             segment,
             text,
             origin,
@@ -450,9 +551,25 @@ impl Row {
             .galley
             .pos_from_cursor(CCursor::new(self.text.display_char(local)));
         self.injection_carets
-            .iter()
-            .find(|(source, _)| *source == local)
-            .map_or(rect, |(_, x)| rect.translate(vec2(*x - rect.left(), 0.0)))
+            .binary_search_by_key(&local, |(source, _)| *source)
+            .map_or(rect, |index| {
+                let (_, x) = self.injection_carets[index];
+                rect.translate(vec2(x - rect.left(), 0.0))
+            })
+    }
+
+    /// The left edge of the text composed at `byte`, in the row where that text starts or goes on.
+    pub(crate) fn composed_left(&self, byte: usize) -> Option<f32> {
+        let chars = self
+            .text
+            .composed_chars(byte.checked_sub(self.segment.bytes.start)?)?;
+        Some(
+            self.text_origin().x
+                + self
+                    .galley
+                    .pos_from_cursor(CCursor::new(chars.start))
+                    .left(),
+        )
     }
 
     pub(crate) fn caret_rect(&self, byte: usize) -> Rect {
@@ -484,9 +601,24 @@ impl Row {
     }
 }
 
+/// How far below the top of its line box a row's galley starts, so that the baseline lands on the
+/// pixel CSS rounds the middle of the line box to.
 pub(crate) fn half_leading(painter: &Painter, appearance: &EditorAppearance) -> f32 {
-    let font_height = painter.fonts_mut(|fonts| fonts.row_height(&appearance.font));
-    ((appearance.line_height - font_height) / LEADING_SIDES).round()
+    let galley = painter.layout_no_wrap(
+        TYPICAL_HALF_WIDTH_CHARACTER.into(),
+        appearance.font.clone(),
+        Color32::PLACEHOLDER,
+    );
+    let Some(glyph) = galley.rows.first().and_then(|row| row.row.glyphs.first()) else {
+        return 0.0;
+    };
+    let baseline = (appearance.line_height - glyph.font_height) / LEADING_SIDES + glyph.font_ascent;
+    baseline.round_to_pixels(painter.pixels_per_point()) - glyph.pos.y
+}
+
+/// Monaco's `typicalHalfwidthCharacterWidth`.
+pub(crate) fn half_width(painter: &Painter, appearance: &EditorAppearance) -> f32 {
+    advance_width(painter, &appearance.font, TYPICAL_HALF_WIDTH_CHARACTER)
 }
 
 fn advance_width(painter: &Painter, font: &FontId, character: char) -> f32 {

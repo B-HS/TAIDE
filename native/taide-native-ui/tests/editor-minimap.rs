@@ -32,6 +32,21 @@ const SLIDER_HOVER: Color32 = Color32::from_rgb(70, 80, 90);
 const SLIDER_ACTIVE: Color32 = Color32::from_rgb(100, 110, 120);
 const MINIMAP_GUTTER: usize = 8;
 const EPSILON: f32 = 0.001;
+const SCROLLBAR_SIZE: f32 = 14.0;
+const COLUMNS_BEYOND_LAST: f32 = 4.0;
+const FAR_RIGHT: f32 = 1.0e6;
+const CANVAS_ALPHA: u8 = 230;
+
+const OVERVIEW: taide_native_ui::editor_overview::OverviewColors =
+    taide_native_ui::editor_overview::OverviewColors {
+        error: Color32::RED,
+        warning: Color32::YELLOW,
+        information: Color32::GREEN,
+        find: Color32::ORANGE,
+        minimap_find: Color32::ORANGE,
+        bracket: Color32::GRAY,
+        border: Color32::GRAY,
+    };
 
 struct Fixture {
     context: Context,
@@ -120,7 +135,6 @@ impl Fixture {
                         slider: SLIDER,
                         slider_hover: SLIDER_HOVER,
                         slider_active: SLIDER_ACTIVE,
-                        shadow: Color32::TRANSPARENT,
                     }),
                     ..Default::default()
                 },
@@ -1043,4 +1057,302 @@ fn 빈줄_진단과_찾기는_미니맵_행_배경을_표시하고_hint와_reado
         }
         assert_eq!(background_rects(FIND).len(), 1);
     }
+}
+
+#[test]
+fn 현재_줄_강조는_원본처럼_미니맵_왼쪽에서_끝나고_미니맵이_꺼지면_오른쪽_끝까지_칠한다() {
+    let mut fixture = Fixture::new(&text());
+    let band = |shown: &Shown| {
+        shown
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::epaint::Shape::Rect(rect) if rect.fill == Color32::DARK_GRAY => {
+                    Some(rect.rect.x_range())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let shown = fixture.warm();
+    let minimap = shown.geometry.minimap_rect.unwrap();
+    assert_eq!(
+        band(&shown),
+        [egui::Rangef::new(
+            shown.geometry.content_rect.left(),
+            minimap.left()
+        )]
+    );
+    fixture.presentation.options.minimap = false;
+    fixture.show(0.2, Vec::new());
+    let shown = fixture.show(0.3, Vec::new());
+    assert_eq!(
+        band(&shown),
+        [egui::Rangef::new(
+            shown.geometry.content_rect.left(),
+            shown.geometry.rect.right()
+        )]
+    );
+}
+
+#[test]
+fn 화면보다_긴_줄은_원본처럼_미니맵_아래로_옅게_이어지고_미니맵_왼쪽에_그림자가_없다() {
+    let mut fixture = Fixture::new(&("long ".repeat(DOCUMENT_LINES) + "\nend"));
+    let shown = fixture.warm();
+    let minimap = shown.geometry.minimap_rect.unwrap();
+    assert_eq!(
+        minimap.right(),
+        shown.geometry.rect.right() - SCROLLBAR_SIZE
+    );
+    let position = |matches: &dyn Fn(&egui::epaint::Shape) -> bool| {
+        shown
+            .shapes
+            .iter()
+            .position(|clipped| matches(&clipped.shape))
+            .unwrap()
+    };
+    let body = position(
+        &|shape| matches!(shape, egui::epaint::Shape::Text(text) if text.galley.text().starts_with("long")),
+    );
+    let canvas = position(&|shape| {
+        matches!(shape, egui::epaint::Shape::Rect(rect) if rect.brush.is_some())
+            || matches!(shape, egui::epaint::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default())
+    });
+    assert_eq!(shown.shapes[body].clip_rect.right(), minimap.right());
+    assert!(body < canvas);
+    let tint = match &shown.shapes[canvas].shape {
+        egui::epaint::Shape::Rect(rect) => rect.fill,
+        egui::epaint::Shape::Mesh(mesh) => mesh.vertices[0].color,
+        _ => unreachable!(),
+    };
+    assert_eq!(tint.a(), CANVAS_ALPHA);
+    for clipped in &shown.shapes[body..] {
+        match &clipped.shape {
+            egui::epaint::Shape::Rect(rect) if rect.brush.is_none() => assert!(
+                !(rect.fill.is_opaque() && rect.rect.intersect(minimap).is_positive()),
+                "{rect:?}"
+            ),
+            egui::epaint::Shape::Mesh(mesh) if mesh.texture_id == egui::TextureId::default() => {
+                assert!(
+                    !mesh.calc_bounds().x_range().contains(minimap.left() - 1.0),
+                    "{:?}",
+                    mesh.calc_bounds()
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn 미니맵이_꺼지면_긴_줄은_원본처럼_스크롤_막대_자리까지_이어진다() {
+    let mut fixture = Fixture::new(&("long ".repeat(DOCUMENT_LINES) + "\nend"));
+    fixture.presentation.options.minimap = false;
+    fixture.presentation.options.overview_colors = Some(OVERVIEW);
+    let shown = fixture.warm();
+    let body = shown
+        .shapes
+        .iter()
+        .find(|clipped| {
+            matches!(&clipped.shape, egui::epaint::Shape::Text(text) if text.galley.text().starts_with("long"))
+        })
+        .unwrap();
+    assert_eq!(body.clip_rect.right(), shown.geometry.rect.right());
+}
+
+#[test]
+fn 가로_스크롤은_원본처럼_가장_긴_줄에_네_글자와_스크롤_막대_폭을_더한_자리에서_끝난다() {
+    let character = |fixture: &Fixture| {
+        fixture.context.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap("n".into(), FontId::monospace(FONT_SIZE), Color32::WHITE)
+                .size()
+                .x
+        })
+    };
+    for (name, minimap, overview) in [
+        ("minimap", true, true),
+        ("overview ruler", false, true),
+        ("scrollbar only", false, false),
+    ] {
+        let long = "x".repeat(DOCUMENT_LINES);
+        let mut fixture = Fixture::new(&long);
+        fixture.presentation.options.minimap = minimap;
+        fixture.presentation.options.overview_colors = overview.then_some(OVERVIEW);
+        fixture.warm();
+        let state = fixture.store.views().get(fixture.view).unwrap().clone();
+        fixture
+            .store
+            .set_view_state(
+                fixture.view,
+                state.selection,
+                taide_native_editor::view::ScrollPosition {
+                    x: FAR_RIGHT,
+                    y: 0.0,
+                },
+                state.folds,
+            )
+            .unwrap();
+        let shown = fixture.show(0.2, Vec::new());
+        let width = character(&fixture);
+        let view_right = shown
+            .geometry
+            .minimap_rect
+            .map_or(shown.geometry.rect.right(), |minimap| {
+                minimap.left() + SCROLLBAR_SIZE
+            });
+        let last = shown.geometry.caret_rect(long.len()).unwrap().left();
+        let expected = view_right - SCROLLBAR_SIZE - COLUMNS_BEYOND_LAST * width;
+        assert!(
+            (last - expected).abs() <= 1.0,
+            "{name}: the last character ends at {last}, not {expected}"
+        );
+    }
+}
+
+#[test]
+fn 내용이_원본의_보이는_폭에_들어맞으면_가로_스크롤이_생기지_않는다() {
+    let mut fixture = Fixture::new("x");
+    let shown = fixture.warm();
+    let width = fixture.context.fonts_mut(|fonts| {
+        fonts
+            .layout_no_wrap("x".into(), FontId::monospace(FONT_SIZE), Color32::WHITE)
+            .size()
+            .x
+    });
+    let columns = (shown.geometry.content_rect.width() / width - COLUMNS_BEYOND_LAST).floor();
+    for (extra, scrolls) in [(0, false), (2, true)] {
+        let mut fixture = Fixture::new(&"x".repeat(columns as usize + extra));
+        fixture.warm();
+        let state = fixture.store.views().get(fixture.view).unwrap().clone();
+        fixture
+            .store
+            .set_view_state(
+                fixture.view,
+                state.selection,
+                taide_native_editor::view::ScrollPosition {
+                    x: FAR_RIGHT,
+                    y: 0.0,
+                },
+                state.folds,
+            )
+            .unwrap();
+        let shown = fixture.show(0.2, Vec::new());
+        assert_eq!(shown.geometry.scroll.x > 0.0, scrolls, "{extra}");
+    }
+}
+
+fn preedit(text: &str) -> Event {
+    Event::Ime(egui::ImeEvent::Preedit {
+        text: text.into(),
+        active_range_chars: None,
+    })
+}
+
+fn row_backgrounds(shown: &Shown) -> Vec<(f32, Color32)> {
+    let minimap = shown.geometry.minimap_rect.unwrap();
+    shown
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::epaint::Shape::Rect(rect) if shape.clip_rect == minimap => {
+                Some((rect.rect.top() - minimap.top(), rect.fill))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn 조합_중의_미니맵은_원본처럼_확정한_문서와_같은_글자와_접힌_줄_배경을_그린다() {
+    let wrapped = "x".repeat(DOCUMENT_LINES);
+    let folded = "ab\nhead {\n    body\n    last\n}\ntail";
+    let body = folded.find('{').unwrap() + 1..folded.find("\n}").unwrap();
+    for (content, ranges, word_wrap, folds, rows) in [
+        ("abcd\nefgh", vec![(2, 2)], false, Vec::new(), 2),
+        ("abc\ndef\nghi\njkl", vec![(1, 9)], false, Vec::new(), 2),
+        ("a\tb\ncd", vec![(2, 2), (5, 5)], false, Vec::new(), 2),
+        (wrapped.as_str(), vec![(5, 105)], true, Vec::new(), 0),
+        (folded, vec![(1, 4)], false, vec![body], 3),
+    ] {
+        let mut fixture = Fixture::new(content);
+        fixture.presentation.options.word_wrap = word_wrap;
+        fixture.presentation.options.folding = true;
+        fixture.warm();
+        let state = fixture.store.views().get(fixture.view).unwrap().clone();
+        let has_folds = !folds.is_empty();
+        fixture
+            .store
+            .set_view_state(
+                fixture.view,
+                SelectionSet {
+                    primary: 0,
+                    selections: ranges
+                        .iter()
+                        .map(|(anchor, head)| Selection {
+                            anchor: *anchor,
+                            head: *head,
+                        })
+                        .collect(),
+                },
+                state.scroll,
+                folds,
+            )
+            .unwrap();
+        fixture.show(0.2, Vec::new());
+        let composing = fixture.show(0.3, vec![preedit("한")]);
+        let backgrounds = row_backgrounds(&composing);
+        assert_eq!(!backgrounds.is_empty(), has_folds, "{content:?}");
+        if rows > 0 {
+            assert_eq!(composing.geometry.visible_rows, 0..rows, "{content:?}");
+        }
+        assert!(fixture.show(0.4, Vec::new()).images.is_empty());
+        let committed = fixture.show(
+            0.5,
+            vec![preedit(""), Event::Ime(egui::ImeEvent::Commit("한".into()))],
+        );
+        assert_eq!(composing.images.len(), 1, "{content:?}");
+        assert!(composing.images == committed.images, "{content:?}");
+        assert_eq!(backgrounds, row_backgrounds(&committed), "{content:?}");
+        assert_eq!(
+            composing.geometry.visible_rows,
+            committed.geometry.visible_rows
+        );
+    }
+    let mut fixture = Fixture::new("abc\ndef");
+    let before = fixture.show(0.0, Vec::new());
+    fixture.select(1, 5);
+    fixture.show(0.1, Vec::new());
+    assert!(fixture.show(0.2, vec![preedit("한")]).images != before.images);
+    let cancelled = fixture.show(0.3, vec![preedit("")]);
+    assert!(cancelled.images == before.images);
+}
+
+#[test]
+fn 조합_중의_미니맵은_남은_글자의_토큰_색을_그_글자가_있던_줄에서_가져온다() {
+    const STYLES: [[u8; 4]; 3] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
+    let styles = STYLES.map(|foreground| TokenStyle {
+        foreground,
+        is_italic: false,
+        is_bold: false,
+        is_underlined: false,
+        is_struck_through: false,
+        kind: TokenKind::Other,
+    });
+    let tokenized = |content: &str, spans: &[&[u32]]| {
+        let mut fixture = Fixture::new(content);
+        let mut lines = LineTokens::new(spans.len());
+        for (line, spans) in spans.iter().enumerate() {
+            lines.set_line(line, spans.to_vec(), false);
+        }
+        fixture.tokens = Some((0, lines, TokenStyleTable::new(styles[0], styles.to_vec())));
+        fixture
+    };
+    let mut fixture = tokenized("abc\ndefg", &[&[0, 1], &[0, 1, 2, 2]]);
+    fixture.warm();
+    fixture.select(1, 5);
+    fixture.show(0.2, Vec::new());
+    let composing = fixture.show(0.3, vec![preedit("한")]);
+    let expected = tokenized("a한efg", &[&[0, 1, 5, 2]]).show(0.0, Vec::new());
+    assert!(composing.images == expected.images);
 }

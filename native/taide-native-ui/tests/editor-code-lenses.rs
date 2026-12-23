@@ -9,6 +9,7 @@ use taide_model::ids::{PaneId, TabId};
 use taide_native_editor::document::DocumentId;
 use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::view::{ViewId, ViewKey};
+use taide_native_ui::button_audit::visible_texts;
 use taide_native_ui::editor_code_lenses::{Colors, Item, Presentation};
 use taide_native_ui::editor_surface::{
     EditorAdditions, EditorAppearance, EditorOutput, EditorPresentation, EditorRequest,
@@ -112,6 +113,46 @@ fn 실제_lens는_줄_위_그룹과_들여쓰기_글꼴_아이콘_구분자를_�
         (after.rope, after.revision, after.dirty),
         (before.rope, before.revision, before.dirty)
     );
+}
+
+#[test]
+fn lens_글자는_본문_위에_그려져_편집기_배경과_현재_줄_띠와_눈금선에_덮이지_않는다() {
+    let mut fixture = Fixture::new();
+    fixture.editor.appearance.current_line = Color32::DARK_GRAY;
+    fixture.presentation.options.rulers = vec![3];
+    let (shown, _) = fixture.frame(Vec::new(), false);
+    let lens = shown.code_lenses.geometry.commands[0].1;
+    for (state, events) in [
+        ("idle", Vec::new()),
+        ("hover", vec![Event::PointerMoved(lens.center())]),
+        ("settled hover", Vec::new()),
+    ] {
+        let (shown, painted) = fixture.frame(events, false);
+        let visible = visible_texts(&painted.shapes, shown.geometry.rect);
+        for text in [
+            "\u{eb2c}",
+            " Run",
+            "3 refs",
+            "\u{a0}|\u{a0}",
+            "$(run)",
+            " literal",
+        ] {
+            assert!(
+                visible.iter().any(|current| current == text),
+                "{state}: {text:?} is not on the screen: {visible:?}"
+            );
+        }
+        let order = |text: &str| {
+            painted
+                .shapes
+                .iter()
+                .position(|clipped| {
+                    matches!(&clipped.shape, egui::Shape::Text(shape) if shape.galley.text().starts_with(text))
+                })
+                .unwrap()
+        };
+        assert!(order(" Run") > order("last"), "{state}");
+    }
 }
 
 #[test]

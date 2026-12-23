@@ -403,6 +403,7 @@ editor-7 · semantic token 강조 · **missing**(`MATRIX` 206줄 비고: "해당
 #### (a) 상태
 editor-15 · minimap과 토글 액션 · **partial**(`MATRIX` 214줄: "남은 것은 section header(MARK·region)·접힌 영역 배경·선택 텍스트 발생 강조입니다").
 갱신(2026-11-09): editor-15 complete. 접힌 영역 미니맵 배경((d) 5-2, 머리 줄 끝 byte 기준), 선택 발생 미니맵 표시((d) 6, editor-90), section header((d) 1~5-1·5-3)를 연결했습니다. (d)와 다른 점: 계산은 `spawn_blocking`이 아니라 UI 프레임 동기(Normal 등급만), UI에는 `SectionHeaders { document, revision }` 대신 APP가 `ED/section-headers.rs` `track`으로 현재 revision에 옮긴 `Arc<Vec<SectionHeader>>`를 넘기며, 내용 변경은 새 revision마다 250ms 재예약(debounce), trait에는 `has_region_markers`도 추가했습니다(QA `2026-11-09-native-lane-editor-occurrence-minimap.md`).
+갱신(2026-12-23): minimap은 바탕을 따로 칠하지 않고 농도 0.9인 그림 한 장만 그립니다. 본문의 clip은 `body_rect`(minimap 오른쪽까지)라 긴 줄이 아래로 비칩니다. 왼쪽 그림자와 `EditorMinimapColors::shadow`는 지웠습니다. 입력기 조합 중에는 문서가 아니라 `DisplayMap::row_projection`의 글자를 그립니다(`shown_characters`). `QA/2026-12-23-native-lane-fix-desktop-32-marks.md`.
 
 #### (b) 원본 동작
 - 표시: `TS/features/editor/code-editor.tsx` 275줄 `updateOptions({ minimap: { enabled: minimap && !largeFile } })`, 토글 액션 `taide.toggleMinimap`(100줄 `TOGGLE_MINIMAP_ACTION_ID`, 문구 `LOC` ko 80줄 `editor.toggleMinimap` "미니맵 전환"). 이미 native에 있습니다.
@@ -479,6 +480,7 @@ editor-57 C1·C2(선행), E6(사용자 허락).
 갱신(2026-11-09): C1·C2 완료로 CSS 부분 완료(CSS 고정 줄 `[A]` 통과). 남은 것은 E6(허락 P16)과 전체 게이트라 partial.
 갱신(2026-11-30): complete. lane ts-service engine-symbols가 E6 문서 심볼(navigation tree, 메인 채택 결정으로 P16 해소)을 `editor_symbols.install_builtin`으로 공급해 TS/JS 고정 줄이 심볼 모델을 씁니다(실제 App `실제_app_ts_파일은_외부서버없이_navigation_tree_심볼로_outline과_고정줄을_공급한다`, `QA/2026-11-30-native-lane-ts-service-engine-symbols.md`).
 갱신(2026-12-16): lane fix-desktop-16 menus 리뷰 반영. 고정 줄 우클릭 메뉴(설정 토글 한 항목)가 다른 우클릭 메뉴와 같은 `ui_menu::context_popup`·`show_context` 를 써서 macOS 에서 누를 때 열고 메뉴 밖 누름에 닫으며 누른 채 놓아 고릅니다. 고정 줄 위 우클릭은 본문 메뉴를 열거나 커서를 옮기지 않습니다(`EditorGeometry::sticky_rect`, 원본 `contextmenu.js` 83-85). `QA/2026-12-16-native-lane-fix-desktop-16-menus.md` 12절.
+갱신(2026-12-23): 고정 줄의 접기 단추는 codicon 16px이고 본문의 접기 단추는 글꼴 크기의 1.4배입니다(`FoldControl::paint`). `QA/2026-12-23-native-lane-fix-desktop-32-body.md`.
 
 ### 3.4 editor-32 formatOnType·formatOnPaste
 
@@ -1110,3 +1112,5 @@ preview-14와 같은 구현·검사·판정·막는 요소입니다. 실기 항�
 19. **완료 판정 과대**: 리뷰는 "검사 함수 수", "자동 근거의 한계(실행되지 않은 경로)"를 과대 판정으로 지적했습니다(preview QA 120~128줄). 기능표 비고에는 실제로 실행된 검사만 적고, 실행되지 않은 경로(예: `tick_preview_media` → WKWebView)는 남은 범위로 명시하십시오.
 20. **peek·mirror 표시 일치**: 편집기 표시 옵션을 문서별로 넣을 때 peek는 `editor_presentation.clone()`(`APP/domains/editor.rs` 5634줄)으로 그려지므로 본문 문서의 값을 그대로 받습니다. semantic·section header처럼 문서별 값은 문서 id와 revision을 함께 들고 UI에서 대조하고, peek에는 peek 문서의 값을 따로 넣으십시오(3.1 (d) 6-4).
 21. **LSP 기능은 File 문서만**: `APP/lsp.rs` `plans`(1310줄)가 `DocumentKey::File`만 세션을 만들므로 Untitled·AppFile·Virtual 문서에는 LSP 공급자가 없습니다. LSP 기반 새 기능의 대상 조건을 Untitled까지 넓히지 마십시오.
+22. **조합 중 글자**(갱신 2026-12-23): 입력기가 조합 중인 글자는 문서가 아니라 `DisplayMap::set_compositions`(`ED/display-injections.rs`)로만 보입니다. 그리기 단계의 `state.selection`은 조합 글자 뒤의 빈 캐럿이고, 저장된 선택은 `stored_selection`입니다. 여러 줄을 덮어쓰는 조합은 뒤 줄을 `joined_lines`로 숨기므로 행 하나의 `segment.bytes`가 여러 줄에 걸칠 수 있습니다. `IMEOutput::rect`에는 캐럿 자리를 넣습니다(egui-winit이 후보 창 자리로 `rect`만 씀).
+23. **그리는 순서**(갱신 2026-12-23): 도형 목록에 글자가 있다고 화면에 보이는 것은 아닙니다. 편집기에서 `layers.background()`보다 먼저 그린 것은 배경에 덮입니다(CodeLens에서 실제로 있었음, `docs/bug/2026-12-22-native-code-lens-hidden-by-background.md`). 본문 위에 뜨는 글을 더하면 `button_audit::visible_texts`로 단언합니다.

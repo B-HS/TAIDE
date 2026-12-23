@@ -293,6 +293,7 @@ fn 층은_시작_바이트_순으로_정렬되고_범위와_닿는_장식만_돌
             kind: UnderlineKind::Straight,
             color: BRACKET,
         }),
+        outline: Some(BRACKET),
     });
     let decoration = |bytes: Range<usize>, kind: DecorationKind| Decoration {
         bytes,

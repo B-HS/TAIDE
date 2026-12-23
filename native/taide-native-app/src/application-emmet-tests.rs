@@ -221,6 +221,101 @@ fn 실제_emmet의_다른파일_html_peek는_source만_수락하고_owner_디스
 }
 
 #[test]
+fn 실제_peek_본문도_수락한_snippet의_다음_자리를_표시한다() {
+    const ABBREVIATION: &str = "a.foo";
+    let mut fixture = fixture_with_emmet_peek();
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let owner = body_view(application, &fixture.path, &fixture.tab);
+    application.editor_state.document_edits.push((
+        fixture.tab.clone(),
+        DocumentEdit::Location(taide_native_editor::symbol_locations::Command::Request {
+            kind: taide_native_editor::symbol_locations::Kind::Definition,
+            mode: taide_native_editor::symbol_locations::Mode::Peek,
+        }),
+    ));
+    let preview = |application: &NativeApplication| {
+        application
+            .editor_state
+            .editor_locations
+            .current(owner)
+            .and_then(|session| session.preview)
+    };
+    wait(application, context, "peek open", |application| {
+        preview(application).is_some()
+    });
+    let source = preview(application).unwrap();
+    let state = application.store.views().get(source).unwrap().clone();
+    let text = |application: &NativeApplication| {
+        application
+            .store
+            .documents()
+            .snapshot(state.document)
+            .unwrap()
+            .rope
+            .to_string()
+    };
+    let end = text(application).len();
+    application
+        .store
+        .set_view_state(
+            source,
+            taide_native_editor::view::SelectionSet {
+                primary: 0,
+                selections: vec![taide_native_editor::view::Selection {
+                    anchor: 0,
+                    head: end,
+                }],
+            },
+            state.scroll.clone(),
+            state.folds.clone(),
+        )
+        .unwrap();
+    let body = crate::editor_context_menu::body(context, source).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    paint(
+        application,
+        context,
+        vec![egui::Event::Text(ABBREVIATION.into())],
+    );
+    assert_eq!(text(application), ABBREVIATION);
+    application
+        .editor_state
+        .editor_completion
+        .queue_command(source, taide_native_editor::completion::Command::Trigger);
+    wait(application, context, "peek candidate", |application| {
+        let completion = &application.editor_state.editor_completion;
+        !completion.pending(&application.store, source)
+            && completion
+                .candidates(&application.store, source)
+                .is_some_and(|items| {
+                    items.iter().any(|candidate| {
+                        candidate.item.detail.as_deref() == Some("Emmet abbreviation")
+                    })
+                })
+    });
+    paint(application, context, Vec::new());
+    paint(
+        application,
+        context,
+        key(egui::Key::Tab, egui::Modifiers::NONE),
+    );
+    assert_eq!(text(application), "<a href=\"\" class=\"foo\"></a>");
+    let output = paint(application, context, Vec::new());
+    let tabstop = egui::Color32::from_rgba_unmultiplied(124, 124, 124, 77);
+    let tabstops = output
+        .shapes
+        .iter()
+        .filter(|clipped| matches!(&clipped.shape, egui::Shape::Rect(rect) if rect.fill == tabstop))
+        .count();
+    assert_eq!(tabstops, 1);
+    eframe::App::on_exit(application);
+    application.runtime.block_on(async {
+        application.services.tasks.shutdown().await;
+    });
+}
+
+#[test]
 fn 실제_emmet는_html파일_공급_표시_수락_undo와_설정변경을_연결한다() {
     actual_emmet(
         "div.foo>span",

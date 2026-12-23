@@ -2,7 +2,11 @@ use std::borrow::Cow;
 use std::iter::once;
 use std::ops::{Range, RangeInclusive};
 
-use egui::{Align2, Color32, Painter, Rangef, Rect, Shape, Stroke, pos2, vec2};
+use egui::emath::GuiRounding;
+use egui::epaint::Mesh;
+use egui::{
+    Align2, Color32, CornerRadius, Painter, Pos2, Rangef, Rect, Shape, Stroke, Vec2, pos2, vec2,
+};
 use taide_native_editor::decoration::{DecorationKind, DecorationLayer, UnderlineKind};
 use taide_native_editor::document::DocumentSnapshot;
 use taide_native_editor::view::{Selection, SelectionSet};
@@ -20,8 +24,13 @@ const SQUIGGLE_HEIGHT: f32 = 3.0;
 const SQUIGGLE_TROUGH_OFFSET: f32 = 1.75;
 const SQUIGGLE_CREST_OFFSET: f32 = 4.75;
 const SQUIGGLE_STROKE: f32 = 1.0;
+const SELECTION_RADIUS: u8 = 3;
+const SELECTION_FLAT_TOLERANCE: f32 = 0.25;
+const MULTIPLE_SELECTION_INSET: f32 = 1.0;
+const PIXEL_CENTER: f32 = 0.5;
 const SELECTION_ANCHOR_WIDTH: f32 = 2.0;
 const EMPTY_DECORATION_WIDTH: f32 = 2.0;
+const OUTLINE_WIDTH: f32 = 1.0;
 const SELECTION_ANCHOR_COLOR: Color32 = Color32::from_rgb(0, 122, 204);
 
 pub(crate) fn color32([red, green, blue, alpha]: [u8; 4]) -> Color32 {
@@ -66,17 +75,176 @@ pub(crate) fn frame_decorations(
         .collect()
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq)]
 struct RangeOverlay {
     background: Option<[u8; 4]>,
     squiggle: Option<[u8; 4]>,
+    outline: Option<[u8; 4]>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Corner {
+    Outer,
+    Inner,
+    Flat,
+}
+
+impl Corner {
+    fn radius(self) -> u8 {
+        match self {
+            Self::Outer => SELECTION_RADIUS,
+            Self::Inner | Self::Flat => 0,
+        }
+    }
+}
+
+/// The part of one selection on one row, with the corners `selections.js` 98-196 gives it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SelectionBand {
+    row: usize,
+    extent: Rangef,
+    insets: [f32; 2],
+    top: [Corner; 2],
+    bottom: [Corner; 2],
+}
+
+fn selection_extents(
+    rows: &[Row],
+    bytes: &Range<usize>,
+    line_end_width: f32,
+) -> Vec<(usize, Rangef)> {
+    let first = rows.partition_point(|row| row.segment.bytes.end < bytes.start);
+    rows[first..]
+        .iter()
+        .take_while(|row| row.segment.bytes.start <= bytes.end)
+        .filter(|row| {
+            let shown = &row.segment.bytes;
+            let starts_within = if row.wraps {
+                bytes.start < shown.end
+            } else {
+                bytes.start <= shown.end
+            };
+            starts_within && (bytes.end > shown.start || !row.segment.is_continuation)
+        })
+        .map(|row| {
+            let shown = &row.segment.bytes;
+            let left = row.caret_rect(bytes.start.max(shown.start)).left();
+            let right = row.caret_rect(bytes.end.min(shown.end)).left();
+            let line_end = if bytes.end > shown.end && !row.wraps {
+                line_end_width
+            } else {
+                0.0
+            };
+            (row.index, Rangef::new(left, right + line_end))
+        })
+        .collect()
+}
+
+pub(crate) fn selection_bands(
+    rows: &[Row],
+    selections: &SelectionSet,
+    half_width: f32,
+) -> Vec<SelectionBand> {
+    let Some((first_row, last_row)) = rows.first().zip(rows.last()) else {
+        return Vec::new();
+    };
+    let is_flat =
+        |edge: f32, neighbor: f32| (edge - neighbor).abs() < half_width * SELECTION_FLAT_TOLERANCE;
+    let inset = if selections.selections.len() > 1 {
+        MULTIPLE_SELECTION_INSET
+    } else {
+        0.0
+    };
+    let mut bands = Vec::new();
+    for selection in &selections.selections {
+        let bytes = ordered(selection);
+        if bytes.is_empty() {
+            continue;
+        }
+        let extents = selection_extents(rows, &bytes, half_width);
+        let continues_above = bytes.start < first_row.segment.bytes.start;
+        let continues_below = bytes.end > last_row.segment.bytes.end;
+        let last = extents.len().saturating_sub(1);
+        for (index, (row, extent)) in extents.iter().enumerate() {
+            let (left, right) = (extent.min, extent.max);
+            let top = match index.checked_sub(1).map(|above| extents[above].1) {
+                Some(above) => [
+                    if is_flat(left, above.min) {
+                        Corner::Flat
+                    } else if left > above.min {
+                        Corner::Inner
+                    } else {
+                        Corner::Outer
+                    },
+                    if is_flat(right, above.max) {
+                        Corner::Flat
+                    } else if above.min < right && right < above.max {
+                        Corner::Inner
+                    } else {
+                        Corner::Outer
+                    },
+                ],
+                None if continues_above => [Corner::Flat; 2],
+                None => [Corner::Outer; 2],
+            };
+            let bottom = match extents.get(index + 1).map(|(_, below)| *below) {
+                Some(below) => [
+                    if is_flat(left, below.min) {
+                        Corner::Flat
+                    } else if below.min < left && left < below.max {
+                        Corner::Inner
+                    } else {
+                        Corner::Outer
+                    },
+                    if is_flat(right, below.max) {
+                        Corner::Flat
+                    } else if right < below.max {
+                        Corner::Inner
+                    } else {
+                        Corner::Outer
+                    },
+                ],
+                None if continues_below => [Corner::Flat; 2],
+                None => [Corner::Outer; 2],
+            };
+            if extent.span() <= 0.0 {
+                continue;
+            }
+            bands.push(SelectionBand {
+                row: *row,
+                extent: *extent,
+                insets: [
+                    if index == 0 && !continues_above {
+                        inset
+                    } else {
+                        0.0
+                    },
+                    if index > 0 && index == last && !continues_below {
+                        inset
+                    } else {
+                        0.0
+                    },
+                ],
+                top,
+                bottom,
+            });
+        }
+    }
+    bands.sort_by_key(|band| band.row);
+    bands
+}
+
+fn ordered(selection: &Selection) -> Range<usize> {
+    selection.anchor.min(selection.head)..selection.anchor.max(selection.head)
 }
 
 pub(crate) struct Carets<'a> {
     pub(crate) selections: &'a SelectionSet,
+    pub(crate) selection_bands: &'a [SelectionBand],
     pub(crate) head_rows: &'a [usize],
     pub(crate) primary_row: usize,
     pub(crate) primary_line: usize,
+    pub(crate) highlighted_lines: &'a [usize],
     pub(crate) focused: bool,
 }
 
@@ -90,6 +258,7 @@ pub(crate) struct Layers<'a> {
     pub(crate) decorations: &'a [FrameDecoration],
     pub(crate) gutter_backgrounds: &'a [(Range<usize>, Color32)],
     pub(crate) line_end_fills: &'a [(usize, Color32)],
+    pub(crate) current_line_right: f32,
     pub(crate) selection: Color32,
     pub(crate) active_line_number: Color32,
 }
@@ -106,11 +275,21 @@ impl Layers<'_> {
     }
 
     pub(crate) fn row_background(&self, row: &Row, carets: &Carets<'_>) {
-        if row.segment.line == carets.primary_line {
+        if carets
+            .highlighted_lines
+            .binary_search(&row.segment.line)
+            .is_ok()
+        {
             self.current_line(row);
         }
-        for selection in &carets.selections.selections {
-            self.selection(row, selection);
+        let first = carets
+            .selection_bands
+            .partition_point(|band| band.row < row.index);
+        for band in carets.selection_bands[first..]
+            .iter()
+            .take_while(|band| band.row == row.index)
+        {
+            self.selection(row, band);
         }
         if row.heads_hidden_lines {
             self.folded_background(row);
@@ -151,40 +330,44 @@ impl Layers<'_> {
 
     fn current_line(&self, row: &Row) {
         self.painter.rect_filled(
-            Rect::from_min_size(
-                pos2(self.rect.left(), row.origin.y),
-                vec2(self.rect.width(), self.appearance.line_height),
+            Rect::from_x_y_ranges(
+                Rangef::new(self.text_rect.left(), self.current_line_right),
+                self.row_band(row),
             ),
             0.0,
             self.appearance.current_line,
         );
     }
 
-    fn selection(&self, row: &Row, selection: &Selection) {
-        let start = selection.anchor.min(selection.head);
-        let end = selection.anchor.max(selection.head);
-        let bytes = &row.segment.bytes;
-        let starts_within = if row.wraps {
-            start < bytes.end
-        } else {
-            start <= bytes.end
-        };
-        if start < end && starts_within && end > bytes.start {
-            let left = row.caret_rect(start.max(bytes.start));
-            let right = row.caret_rect(end.min(bytes.end));
-            let right_x = if end > bytes.end && !row.wraps {
-                self.text_rect.right().max(right.left())
-            } else {
-                right.left()
-            };
-            self.text_painter.rect_filled(
-                Rect::from_min_max(
-                    pos2(left.left(), row.origin.y),
-                    pos2(right_x, row.origin.y + self.appearance.line_height),
-                ),
-                0.0,
-                self.selection,
-            );
+    fn selection(&self, row: &Row, band: &SelectionBand) {
+        let [top_inset, bottom_inset] = band.insets;
+        let vertical = self.row_band(row);
+        let rect = Rect::from_x_y_ranges(
+            band.extent,
+            Rangef::new(vertical.min + top_inset, vertical.max - bottom_inset),
+        );
+        let [top_left, top_right] = band.top;
+        let [bottom_left, bottom_right] = band.bottom;
+        self.text_painter.rect_filled(
+            rect,
+            CornerRadius {
+                nw: top_left.radius(),
+                ne: top_right.radius(),
+                sw: bottom_left.radius(),
+                se: bottom_right.radius(),
+            },
+            self.selection,
+        );
+        let snapped = rect.round_to_pixels(self.text_painter.pixels_per_point());
+        for (corner, position, inward) in [
+            (top_left, snapped.left_top(), vec2(-1.0, 1.0)),
+            (top_right, snapped.right_top(), vec2(1.0, 1.0)),
+            (bottom_left, snapped.left_bottom(), vec2(-1.0, -1.0)),
+            (bottom_right, snapped.right_bottom(), vec2(1.0, -1.0)),
+        ] {
+            if corner == Corner::Inner {
+                fillet(self.text_painter, position, inward, self.selection);
+            }
         }
     }
 
@@ -271,10 +454,16 @@ impl Layers<'_> {
                     .underline
                     .filter(|underline| underline.kind == UnderlineKind::Squiggly)
                     .map(|underline| underline.color),
+                outline: style.outline,
             };
-            if overlay.background.is_none() && overlay.squiggle.is_none() {
+            if overlay == RangeOverlay::default() {
                 continue;
             }
+            let empty_width = if overlay.background.is_some() || overlay.squiggle.is_some() {
+                EMPTY_DECORATION_WIDTH
+            } else {
+                0.0
+            };
             let extent = row.extent(&decoration.bytes);
             let extent = extent.or_else(|| {
                 (decoration.bytes.is_empty()
@@ -282,7 +471,7 @@ impl Layers<'_> {
                         || decoration.bytes.start == row.segment.bytes.end && !row.wraps))
                     .then(|| {
                         let x = row.caret_rect(decoration.bytes.start).left();
-                        Rangef::new(x, x + EMPTY_DECORATION_WIDTH)
+                        Rangef::new(x, x + empty_width)
                     })
             });
             let Some(extent) = extent else {
@@ -326,6 +515,20 @@ impl Layers<'_> {
         if let Some(color) = overlay.squiggle {
             squiggle(self.text_painter, extent, band.max, color32(color));
         }
+        if let Some(color) = overlay.outline {
+            let inner = Rect::from_x_y_ranges(extent, band);
+            let outer = inner.expand(OUTLINE_WIDTH);
+            for line in [
+                Rect::from_min_max(outer.min, pos2(inner.left(), outer.bottom())),
+                Rect::from_min_max(pos2(inner.right(), outer.top()), outer.max),
+                Rect::from_min_max(pos2(inner.left(), outer.top()), inner.right_top()),
+                Rect::from_min_max(inner.left_bottom(), pos2(inner.right(), outer.bottom())),
+            ] {
+                if line.is_positive() {
+                    self.text_painter.rect_filled(line, 0.0, color32(color));
+                }
+            }
+        }
     }
 
     fn caret(&self, row: &Row, head: usize) {
@@ -357,23 +560,6 @@ impl Layers<'_> {
         }
     }
 
-    pub(crate) fn composition(&self, caret: Rect, preedit: &str) {
-        let galley = self.text_painter.layout_no_wrap(
-            preedit.to_owned(),
-            self.appearance.font.clone(),
-            self.appearance.foreground,
-        );
-        let preedit_rect = Rect::from_min_size(caret.min, galley.size());
-        self.text_painter
-            .rect_filled(preedit_rect, 0.0, self.appearance.background);
-        self.text_painter
-            .galley(caret.min, galley, self.appearance.foreground);
-        self.text_painter.line_segment(
-            [preedit_rect.left_bottom(), preedit_rect.right_bottom()],
-            Stroke::new(CURSOR_STROKE, self.appearance.cursor),
-        );
-    }
-
     pub(crate) fn selection_anchor(&self, row: &Row, byte: usize) {
         let caret = row.caret_rect(byte);
         self.text_painter.rect_filled(
@@ -394,6 +580,28 @@ impl Layers<'_> {
         };
         self.appearance.muted.gamma_multiply(strength * opacity)
     }
+}
+
+fn fillet(painter: &Painter, corner: Pos2, inward: Vec2, color: Color32) {
+    let pixels_per_point = painter.pixels_per_point();
+    let radius = f32::from(SELECTION_RADIUS) * pixels_per_point;
+    let pixels = radius.ceil() as usize;
+    let mut mesh = Mesh::default();
+    for (column, row) in (0..pixels).flat_map(|column| (0..pixels).map(move |row| (column, row))) {
+        let near = vec2(column as f32, row as f32);
+        let distance = (Vec2::splat(radius - PIXEL_CENTER) - near).length();
+        let coverage = (distance - radius + PIXEL_CENTER).clamp(0.0, 1.0);
+        if coverage > 0.0 {
+            mesh.add_colored_rect(
+                Rect::from_two_pos(
+                    corner + near * inward / pixels_per_point,
+                    corner + (near + Vec2::splat(1.0)) * inward / pixels_per_point,
+                ),
+                color.gamma_multiply(coverage),
+            );
+        }
+    }
+    painter.add(Shape::mesh(mesh));
 }
 
 pub(crate) fn squiggle(painter: &Painter, extent: Rangef, bottom: f32, color: Color32) {

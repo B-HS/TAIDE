@@ -6,13 +6,13 @@ use std::time::Duration;
 
 use egui::os::OperatingSystem;
 use egui::{
-    Color32, Event, FontFamily, FontId, Id, ImeEvent, Key, Modifiers, Painter, PointerButton, Pos2,
-    Rect, Response, Sense, Ui, Vec2, pos2, vec2,
+    Align2, Color32, Event, FontFamily, FontId, Id, ImeEvent, Key, Modifiers, Painter,
+    PointerButton, Pos2, Rect, Response, Sense, Ui, Vec2, pos2, vec2,
 };
 use taide_native_editor::auto_closing::AutoClosedPairs;
 use taide_native_editor::decoration::DecorationLayer;
 use taide_native_editor::display_layout::VerticalLayout;
-use taide_native_editor::display_map::DisplayMap;
+use taide_native_editor::display_map::{ComposedText, DisplayMap, joined_lines};
 use taide_native_editor::document::{DocumentId, DocumentSnapshot, EditorError};
 use taide_native_editor::editing::{
     ClipboardText, Motion, clipboard_text, compose_text, cut, delete_forward, delete_to_line_start,
@@ -37,10 +37,10 @@ use taide_native_editor::view::{
 
 use crate::editor_geometry::{
     EditorGeometry, FOLD_PLACEHOLDER, FOLD_PLACEHOLDER_MARGIN_EM, Row, RowLayout, half_leading,
-    scroll_x_revealing, wrap_settings,
+    half_width, scroll_x_revealing, wrap_settings,
 };
 use crate::editor_gutter::{FoldControlFade, Gutter};
-use crate::editor_paint::{Carets, Layers, frame_decorations};
+use crate::editor_paint::{Carets, Layers, frame_decorations, selection_bands};
 use crate::editor_pointer::{
     PointerInput, PointerSelection, TextDrop, is_text_copy, paint_text_marker, zone_positions,
 };
@@ -60,8 +60,9 @@ const SCROLLBAR_FADE_OUT: f32 = 0.8;
 const CLIPBOARD_MEMORY: &str = "native-code-editor-clipboard";
 const TAB_FOCUS_MODE_MEMORY: &str = "native-code-editor-tab-focus-mode";
 const SCROLLBAR_FADE: &str = "scrollbar-fade";
-const COLLAPSED_CHEVRON_ROTATION: f32 = 0.0;
-const EXPANDED_CHEVRON_ROTATION: f32 = std::f32::consts::FRAC_PI_2;
+const LINE_BREAKS: [char; 2] = ['\n', '\r'];
+const CHEVRON_DOWN_CODICON: char = '\u{eab4}';
+const CHEVRON_RIGHT_CODICON: char = '\u{eab6}';
 
 type KeyboardInputRoute = (Vec<(Option<bool>, bool)>, (Option<bool>, bool));
 
@@ -172,8 +173,25 @@ impl EditorTokens<'_> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FoldControl {
     pub rect: Rect,
-    pub chevron_rotation: f32,
+    pub is_collapsed: bool,
     pub color: Color32,
+}
+
+impl FoldControl {
+    /// Paints the codicon of `foldingDecorations.js` 26-27 at the font size of the box.
+    pub fn paint(&self, ui: &Ui) {
+        ui.painter().text(
+            self.rect.center(),
+            Align2::CENTER_CENTER,
+            if self.is_collapsed {
+                CHEVRON_RIGHT_CODICON
+            } else {
+                CHEVRON_DOWN_CODICON
+            },
+            FontId::new(self.rect.height(), crate::font_families::codicons(ui)),
+            self.color,
+        );
+    }
 }
 
 pub type FoldControlPainter<'a> = dyn FnMut(&Ui, FoldControl) + 'a;
@@ -619,6 +637,7 @@ struct Projection<'a> {
     rendered_extra_zones: Vec<ExtraZone>,
     extra_hidden_lines: Vec<Range<usize>>,
     preview_views: Vec<taide_native_editor::completion_preview_view::ViewData>,
+    compositions: Vec<ComposedText>,
     inlay_hints: Option<&'a crate::editor_inlay_hints::Presentation>,
     retain_cached_hints: bool,
     code_lenses: Option<crate::editor_code_lenses::Presentation>,
@@ -721,13 +740,15 @@ impl Projection<'_> {
         } else {
             Vec::new()
         };
-        let hidden = if self.extra_hidden_lines.is_empty() {
+        let joined = joined_lines(document, &self.compositions);
+        let hidden = if self.extra_hidden_lines.is_empty() && joined.is_empty() {
             hidden
         } else {
             taide_native_editor::display_map::merged_line_ranges(
                 hidden
                     .into_iter()
-                    .chain(self.extra_hidden_lines.iter().cloned()),
+                    .chain(self.extra_hidden_lines.iter().cloned())
+                    .chain(joined),
                 document.rope.len_lines(),
             )
         };
@@ -758,6 +779,7 @@ impl Projection<'_> {
                         || stale.preview_views() != self.preview_views
                         || stale.inlay_hints() != hints
                         || stale.color_swatches() != swatches
+                        || (wrap.is_some() && stale.compositions() != self.compositions)
                         || zone_changed)
             })
             .zip(
@@ -808,6 +830,7 @@ impl Projection<'_> {
             taide_native_editor::inlay_hints::DEFAULT_MAXIMUM_LENGTH,
         )?;
         map.set_color_swatches(document, swatches)?;
+        map.set_compositions(document, &self.compositions)?;
         if let Some((byte, delta)) = viewport_start
             && map
                 .hidden_lines_at(document.rope.byte_to_line(byte))
@@ -839,6 +862,37 @@ impl Projection<'_> {
         }
         Ok((map, self.stable_scroll_top))
     }
+}
+
+fn commit_preedit(
+    ui: &Ui,
+    store: &mut EditorStore,
+    view: ViewId,
+    input: &mut InputState,
+    context: &InputContext<'_>,
+) -> Result<bool, EditorError> {
+    let Some(composition) = store
+        .views()
+        .get(view)
+        .and_then(|view| view.composition.clone())
+    else {
+        return Ok(false);
+    };
+    input.ime_revision = None;
+    let committed = commit_composition(
+        store,
+        view,
+        composition.replace,
+        &composition.preedit,
+        &mut Typing {
+            language: context.language,
+            indent: context.indent,
+            auto_closed: &mut input.auto_closed,
+        },
+    );
+    store.set_composition(view, None)?;
+    ui.memory_mut(|memory| memory.interrupt_ime());
+    committed.map(|_| true)
 }
 
 struct InputContext<'a> {
@@ -1511,6 +1565,7 @@ impl NativeEditor {
                 })
                 .map_or_else(Vec::new, |input| input.rendered_hidden_lines),
             preview_views: Vec::new(),
+            compositions: Vec::new(),
             inlay_hints: None,
             retain_cached_hints: true,
             code_lenses: code_lenses.clone(),
@@ -2041,6 +2096,11 @@ impl NativeEditor {
         } else {
             rect.right()
         };
+        let body_right = if minimap_width > 0.0 {
+            (rect.right() - VERTICAL_SCROLLBAR_SIZE).max(rect.left())
+        } else {
+            rect.right()
+        };
         let minimap_rect = minimap_dimensions.map(|_| {
             Rect::from_min_max(
                 pos2(editor_right, rect.top()),
@@ -2191,6 +2251,11 @@ impl NativeEditor {
                     .as_ref()
                     .filter(|map| map.revision() == previous.revision)
                     .map_or_else(Vec::new, |map| map.preview_views().to_vec()),
+                compositions: crate::editor_composition::texts(
+                    &previous,
+                    &current.selection,
+                    current.composition.as_ref(),
+                )?,
                 inlay_hints: inlay_hints.as_ref(),
                 retain_cached_hints: false,
                 code_lenses: code_lenses.clone(),
@@ -2262,6 +2327,7 @@ impl NativeEditor {
         let focused = routed_focus.unwrap_or_else(|| response.has_focus());
         let has_owned_input = ownership.iter().any(|(owned, _)| *owned == Some(true));
         let mut last_editor_event = None;
+        let mut keeps_scroll = false;
         let sticky_owned = sticky_start.is_some()
             || ui.memory(|memory| sticky_ids.iter().any(|id| memory.has_focus(*id)))
             || sticky_routes
@@ -2384,6 +2450,12 @@ impl NativeEditor {
                 }
                 let route_index = raw_index;
                 let (owned, lost) = ownership.get(route_index).copied().unwrap_or_default();
+                if matches!(event, Event::PointerButton { pressed: true, .. }) {
+                    match commit_preedit(ui, store, view, &mut input_state, &input_context) {
+                        Ok(committed) => keeps_scroll |= committed,
+                        Err(error) => output.errors.push(error),
+                    }
+                }
                 if lost {
                     input_state.ime_revision = None;
                     store.set_composition(view, None)?;
@@ -2797,9 +2869,28 @@ impl NativeEditor {
                             )
                         },
                     );
-                    projection.preview_views = preview.views.clone();
+                    projection.preview_views = if state.composition.is_some() {
+                        Vec::new()
+                    } else {
+                        preview.views.clone()
+                    };
                     preview
                 };
+                projection.compositions = crate::editor_composition::texts(
+                    &document,
+                    &state.selection,
+                    state.composition.as_ref(),
+                )?;
+                let composition = state.composition.clone();
+                let stored_selection = state.selection.clone();
+                if let Some(composition) = &composition {
+                    state.selection = crate::editor_composition::carets(
+                        &document,
+                        &stored_selection,
+                        composition,
+                    )?;
+                    state.wrap_affinities = None;
+                }
                 let location_widget = locations
                     .as_deref_mut()
                     .and_then(|provider| provider.current(store, view))
@@ -2859,6 +2950,15 @@ impl NativeEditor {
                         rect.bottom(),
                     ),
                 );
+                let body_rect = Rect::from_min_max(
+                    text_rect.min,
+                    pos2(body_right.max(text_rect.left()), text_rect.bottom()),
+                );
+                let horizontal_view = if wrap_column.is_some() {
+                    text_rect.width()
+                } else {
+                    (rect.right() - minimap_width - text_rect.left()).max(0.0)
+                };
                 let layout =
                     preview_layout(appearance.line_height, display, ai_edit_zone, &extra_zones);
                 let ai_edit_zone_order = display.preview_views().len();
@@ -2902,7 +3002,7 @@ impl NativeEditor {
                     base_content_height
                         + if presentation.options.colors.is_some()
                             && !presentation.options.scroll_beyond_last_line
-                            && width > text_rect.width()
+                            && width > horizontal_view
                         {
                             HORIZONTAL_SCROLLBAR_SIZE
                         } else {
@@ -2969,8 +3069,10 @@ impl NativeEditor {
                             .clamp(0.0, scroll_max);
                     }
                 }
-                let moved = document.revision != previous.revision
-                    || state.selection != current.selection
+                let moved = !keeps_scroll
+                    && (document.revision != previous.revision
+                        || stored_selection != current.selection
+                        || (composition.is_some() && composition != current.composition))
                     || requested_reveal.is_some();
                 let head = state.selection.selections[state.selection.primary].head;
                 let caret_row = head_row(&state, state.selection.primary);
@@ -3239,7 +3341,7 @@ impl NativeEditor {
                 } else {
                     input_state.widest_line + beyond_last_column + VERTICAL_SCROLLBAR_SIZE
                 };
-                let scroll_x_max = (content_width - text_width).max(0.0);
+                let scroll_x_max = (content_width - horizontal_view).max(0.0);
                 let wheel_target_x =
                     (wheel.x != 0.0).then(|| input_state.scroll.x.future(state.scroll.x) - wheel.x);
                 if moved
@@ -3268,7 +3370,7 @@ impl NativeEditor {
                             rect.bottom(),
                         ),
                     ),
-                    text_width,
+                    horizontal_view,
                     content_width,
                 );
                 if let Some(scrollbar) = &horizontal {
@@ -3370,7 +3472,7 @@ impl NativeEditor {
                     row.origin.x -= state.scroll.x;
                 }
                 let mut writes = vec![ViewWrite::State {
-                    selection: state.selection.clone(),
+                    selection: stored_selection.clone(),
                     scroll: state.scroll.clone(),
                     folds: state.folds.clone(),
                 }];
@@ -3411,7 +3513,7 @@ impl NativeEditor {
                 let is_sticky_press = press.origin.is_some_and(|origin| {
                     sticky_rect.contains(origin) && sticky_rect.height() > 0.0
                 });
-                let code_lens_output = input_state.code_lenses.show(
+                let mut code_lens_output = input_state.code_lenses.show(
                     ui,
                     crate::editor_code_lenses::Frame {
                         id,
@@ -3429,6 +3531,7 @@ impl NativeEditor {
                     },
                     code_lenses.as_ref(),
                 );
+                let code_lens_shapes = std::mem::take(&mut code_lens_output.shapes);
                 let is_code_lens_press = press.origin.is_some_and(|origin| {
                     code_lens_output
                         .geometry
@@ -3807,7 +3910,7 @@ impl NativeEditor {
                         },
                     });
                 }
-                let text_painter = painter.with_clip_rect(text_rect);
+                let text_painter = painter.with_clip_rect(body_rect);
                 let (selection_color, active_line_number) = presentation.options.colors.map_or(
                     (appearance.selection, appearance.muted),
                     |colors| {
@@ -3831,6 +3934,11 @@ impl NativeEditor {
                     decorations: &decorations,
                     gutter_backgrounds: &extras.gutter_backgrounds,
                     line_end_fills: &extras.line_end_fills,
+                    current_line_right: if minimap_rect.is_some() {
+                        text_rect.right()
+                    } else {
+                        rect.right()
+                    },
                     selection: selection_color,
                     active_line_number,
                 };
@@ -3852,11 +3960,30 @@ impl NativeEditor {
                     .map(|selection| head_row(&state, selection))
                     .collect();
                 let primary_row = head_rows[state.selection.primary];
+                let highlighted_lines = if state
+                    .selection
+                    .selections
+                    .iter()
+                    .all(|selection| selection.anchor == selection.head)
+                {
+                    let mut lines = head_rows
+                        .iter()
+                        .map(|row| display.segment(&document, *row).line)
+                        .collect::<Vec<_>>();
+                    lines.sort_unstable();
+                    lines
+                } else {
+                    Vec::new()
+                };
+                let selection_bands =
+                    selection_bands(&rows, &state.selection, half_width(&painter, appearance));
                 let carets = Carets {
                     selections: &state.selection,
+                    selection_bands: &selection_bands,
                     head_rows: &head_rows,
                     primary_row,
                     primary_line: display.segment(&document, primary_row).line,
+                    highlighted_lines: &highlighted_lines,
                     focused: focused
                         && presentation.options.cursor_style == CursorStyle::LineThin
                         && presentation.options.cursor_blinking == CursorBlinking::Solid
@@ -4002,6 +4129,12 @@ impl NativeEditor {
                         text.paint_injections(&text_painter, origin, &galley);
                     }
                 }
+                painter
+                    .with_clip_rect(Rect::from_min_max(
+                        pos2(body_rect.left(), sticky_rect.bottom()),
+                        body_rect.max,
+                    ))
+                    .extend(code_lens_shapes);
                 if presentation.options.cursor_style != CursorStyle::LineThin
                     || presentation.options.cursor_blinking != CursorBlinking::Solid
                     || presentation.options.smooth_caret
@@ -4020,7 +4153,7 @@ impl NativeEditor {
                             scroll: vec2(state.scroll.x, state.scroll.y),
                             origin: text_rect.min,
                             focused: focused && ui.is_enabled(),
-                            composing: state.composition.is_some(),
+                            composition: state.composition.as_ref(),
                         },
                     )?;
                 }
@@ -4048,23 +4181,30 @@ impl NativeEditor {
                     let clip = ui.clip_rect();
                     ui.set_clip_rect(gutter_rect.intersect(clip));
                     for row in rows.iter().filter(|row| !row.segment.is_continuation) {
-                        let (chevron_rotation, color) = match model.header(row.segment.line) {
-                            Some(true) => (COLLAPSED_CHEVRON_ROTATION, color),
-                            Some(false) if opacity > 0.0 => {
-                                (EXPANDED_CHEVRON_ROTATION, color.gamma_multiply(opacity))
-                            }
+                        let (is_collapsed, color) = match model.header(row.segment.line) {
+                            Some(true) => (true, color),
+                            Some(false) if opacity > 0.0 => (false, color.gamma_multiply(opacity)),
                             _ => continue,
                         };
                         paint(
                             ui,
                             FoldControl {
                                 rect: gutter.fold_control_rect(rect.left(), row, appearance),
-                                chevron_rotation,
+                                is_collapsed,
                                 color,
                             },
                         );
                     }
                     ui.set_clip_rect(clip);
+                }
+                if state.scroll.y > 0.0
+                    && let Some(colors) = presentation.options.colors
+                {
+                    crate::editor_display::scroll_shadow(
+                        &painter,
+                        Rect::from_min_max(rect.min, pos2(body_right, rect.bottom())),
+                        colors.shadow,
+                    );
                 }
                 if let Some(widget) = problem_widget.as_ref()
                     && let Some(problem_rect) = problem_rect
@@ -4254,7 +4394,6 @@ impl NativeEditor {
                             hovered: minimap_input
                                 .as_ref()
                                 .is_some_and(|input| input.response.hovered()),
-                            horizontal_overflow: state.scroll.x + text_width < content_width,
                         },
                     );
                     Some(minimap_layout)
@@ -4273,22 +4412,36 @@ impl NativeEditor {
                 {
                     layers.selection_anchor(row, anchor);
                 }
-                if focused
-                    && ui.is_enabled()
-                    && !document.metadata.read_only
-                    && let Some(cursor_rect) = caret_rect
-                {
-                    if let Some(composition) = &state.composition {
-                        for (index, selection) in state.selection.selections.iter().enumerate() {
-                            if let Some(row) = rows.iter().find(|row| row.index == head_rows[index])
-                            {
-                                layers.composition(
-                                    row.caret_rect(selection.head.min(row.segment.bytes.end)),
-                                    &composition.preedit,
-                                );
-                            }
-                        }
-                    }
+                if focused && ui.is_enabled() && !document.metadata.read_only {
+                    let cursor_rect = rows
+                        .iter()
+                        .filter(|_| state.composition.is_some())
+                        .find_map(|row| {
+                            let left = row.composed_left(primary.head)?;
+                            let caret = row.caret_rect(primary.head);
+                            Some(caret.translate(vec2(left - caret.left(), 0.0)))
+                        })
+                        .or(caret_rect)
+                        .unwrap_or_else(|| {
+                            Rect::from_min_size(
+                                pos2(
+                                    text_rect.left(),
+                                    rect.top() + layout.row_top(primary_row) - state.scroll.y,
+                                ),
+                                vec2(0.0, appearance.line_height),
+                            )
+                        });
+                    let cursor_rect = cursor_rect.translate(
+                        cursor_rect
+                            .min
+                            .clamp(
+                                text_rect.min,
+                                (text_rect.max - vec2(0.0, cursor_rect.height()))
+                                    .max(text_rect.min),
+                            )
+                            .to_vec2()
+                            - cursor_rect.min.to_vec2(),
+                    );
                     let transform = ui
                         .ctx()
                         .layer_transform_to_global(ui.layer_id())
@@ -4297,7 +4450,7 @@ impl NativeEditor {
                         output.mutable_text_under_cursor = response.hovered();
                         output.ime = Some(egui::output::IMEOutput {
                             purpose: egui::IMEPurpose::Normal,
-                            rect: transform * rect,
+                            rect: transform * cursor_rect,
                             cursor_rect: transform * cursor_rect,
                             should_interrupt_composition: false,
                         });
@@ -4658,7 +4811,9 @@ impl NativeEditor {
                         colors,
                         provider,
                     )?;
-                    let ghosts = if provider.current(read, view).is_none() || list.accepts() {
+                    let ghosts = if state.composition.is_none()
+                        && (provider.current(read, view).is_none() || list.accepts())
+                    {
                         preview.views.as_slice()
                     } else {
                         &[]
@@ -5116,6 +5271,10 @@ impl NativeEditor {
                 if document.metadata.read_only {
                     return Err(EditorError::ReadOnly);
                 }
+                let preedit = text.replace(LINE_BREAKS, "");
+                if preedit.is_empty() && !text.is_empty() {
+                    return Ok(true);
+                }
                 if state
                     .ime_revision
                     .is_some_and(|revision| revision != document.revision)
@@ -5130,7 +5289,7 @@ impl NativeEditor {
                     .map(|composition| composition.replace)
                     .unwrap_or(primary.anchor.min(primary.head)..primary.anchor.max(primary.head));
                 state.ime_revision = Some(document.revision);
-                if text.is_empty() {
+                if preedit.is_empty() {
                     store.set_composition(view, None)?;
                 } else {
                     store.set_composition(
@@ -5138,7 +5297,7 @@ impl NativeEditor {
                         Some(Composition {
                             revision: document.revision,
                             replace,
-                            preedit: text.clone(),
+                            preedit,
                         }),
                     )?;
                 }
@@ -5197,6 +5356,11 @@ impl NativeEditor {
                     output.read_only_attempt = true;
                     return Ok(true);
                 }
+                context.projection.compositions = crate::editor_composition::texts(
+                    &document,
+                    &current.selection,
+                    current.composition.as_ref(),
+                )?;
                 match action {
                     KeyAction::Move(motion) => move_selection_displayed(
                         store,

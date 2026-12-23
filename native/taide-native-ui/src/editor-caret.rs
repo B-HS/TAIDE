@@ -3,7 +3,7 @@ use std::time::Duration;
 use egui::{Color32, Painter, Rect, Ui, Vec2, pos2, vec2};
 use taide_native_editor::document::{DocumentId, DocumentSnapshot, EditorError};
 use taide_native_editor::editing::grapheme_boundary;
-use taide_native_editor::view::SelectionSet;
+use taide_native_editor::view::{Composition, SelectionSet};
 
 use crate::editor_geometry::Row;
 use crate::editor_surface::{CursorBlinking, CursorStyle, EditorAppearance, EditorDisplayOptions};
@@ -33,7 +33,7 @@ struct Signature {
     blinking: CursorBlinking,
     focused: bool,
     read_only: bool,
-    composing: bool,
+    composition: Option<Composition>,
 }
 
 #[derive(Clone)]
@@ -185,7 +185,7 @@ pub(crate) struct CaretFrame<'a> {
     pub(crate) scroll: Vec2,
     pub(crate) origin: egui::Pos2,
     pub(crate) focused: bool,
-    pub(crate) composing: bool,
+    pub(crate) composition: Option<&'a Composition>,
 }
 
 impl CaretState {
@@ -204,14 +204,13 @@ impl CaretState {
             blinking: frame.options.cursor_blinking,
             focused: frame.focused,
             read_only: frame.document.metadata.read_only,
-            composing: frame.composing,
+            composition: frame.composition.cloned(),
         };
         let reset = self.signature.as_ref() != Some(&signature);
         let snap = !frame.options.smooth_caret
             || self.signature.as_ref().is_none_or(|previous| {
                 previous.document != signature.document
                     || !previous.focused
-                    || previous.composing
                     || previous.style != signature.style
                     || previous.selections.selections.len() != signature.selections.selections.len()
             });
@@ -258,7 +257,7 @@ impl CaretState {
             }
             targets.push((index, row, target));
         }
-        if !frame.focused || frame.composing {
+        if !frame.focused {
             return Ok(());
         }
         let blinking = if frame.document.metadata.read_only {

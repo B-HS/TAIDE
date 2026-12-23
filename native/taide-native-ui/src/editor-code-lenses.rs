@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, LazyLock};
 
-use egui::{Align2, Color32, FontId, Id, Rect, Sense, Ui, Vec2, pos2};
+use egui::{Align2, Color32, FontId, Id, Rect, Sense, Shape, Ui, Vec2, pos2};
 use taide_native_editor::display_layout::VerticalLayout;
 use taide_native_editor::display_map::DisplayMap;
 use taide_native_editor::document::{DocumentId, DocumentSnapshot};
@@ -130,6 +130,8 @@ pub struct Output {
     pub geometry: Geometry,
     pub clicked: Option<usize>,
     pub visible: Vec<usize>,
+    /// The lens texts, which the editor paints over its background and body.
+    pub(crate) shapes: Vec<Shape>,
 }
 
 #[derive(Default, Clone)]
@@ -272,7 +274,7 @@ impl State {
                 .is_ok()
         });
         let font = font(frame.appearance);
-        let painter = ui.painter().with_clip_rect(frame.text_rect);
+        let painter = ui.painter().clone();
         let time = ui.input(|input| input.time);
         for (order, (line, indices)) in groups.into_iter().enumerate() {
             let had_line = self.lines.contains_key(&line);
@@ -404,7 +406,7 @@ impl State {
                                 SPIN_SECONDS / SPIN_STEPS,
                             ));
                     }
-                    painter.add(shape);
+                    output.shapes.push(shape.into());
                     x += galley.size().x;
                 }
                 if position + 1 < commands.len() {
@@ -414,11 +416,11 @@ impl State {
                         presentation.colors.foreground,
                     );
                     let y = top + (zone.end - zone.start - galley.size().y) * CENTER;
-                    painter.galley(
+                    output.shapes.push(Shape::galley(
                         pos2(x, y),
                         galley.clone(),
                         presentation.colors.foreground.gamma_multiply(opacity),
-                    );
+                    ));
                     x += galley.size().x;
                 }
             }

@@ -1,15 +1,15 @@
 use std::sync::Arc;
 
 use egui::{
-    Color32, Galley, Id, Image, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2,
-    WidgetInfo, WidgetText, WidgetType,
+    Color32, FontFamily, Galley, Id, Image, Rect, Response, RichText, Sense, Stroke, StrokeKind,
+    Ui, Vec2, WidgetInfo, WidgetText, WidgetType,
 };
 
 use crate::button_color_motion::{animate, animate_amount};
 use crate::line_text;
 use crate::ui_tokens::{
     BORDER_WIDTH, BoxOpacity, DISABLED_OPACITY, FOCUS_RING_OPACITY, FOCUS_RING_WIDTH, RADIUS_MD,
-    Tokens, backdrop,
+    RADIUS_SM, Tokens, backdrop,
 };
 
 const HOVER_OPACITY: f32 = 0.9;
@@ -22,14 +22,17 @@ const TEXT_SM: f32 = 14.0;
 const TEXT_SM_LINE_HEIGHT: f32 = 20.0;
 const TEXT_XS: f32 = 12.0;
 const TEXT_XS_LINE_HEIGHT: f32 = 16.0;
+const TEXT_PLAIN_LINE_HEIGHT: f32 = 18.0;
 const ICON: f32 = 16.0;
 const ICON_SMALL: f32 = 12.0;
 const HEIGHT_DEFAULT: f32 = 36.0;
 const HEIGHT_SM: f32 = 32.0;
 const HEIGHT_XS: f32 = 24.0;
+const HEIGHT_PLAIN: f32 = 22.0;
 const PADDING_DEFAULT: [f32; 2] = [16.0, 12.0];
 const PADDING_SM: [f32; 2] = [12.0, 10.0];
 const PADDING_XS: [f32; 2] = [8.0, 6.0];
+const PADDING_PLAIN: [f32; 2] = [8.0, 8.0];
 const GAP_DEFAULT: f32 = 8.0;
 const GAP_SM: f32 = 6.0;
 const GAP_XS: f32 = 4.0;
@@ -52,22 +55,40 @@ impl Variant {
     }
 }
 
-/// The `size` values of `buttonVariants` (`button.tsx` 20-27) that TAIDE screens pass.
+/// The `size` values of `buttonVariants` (`button.tsx` 20-27) that TAIDE screens pass, and
+/// `Plain` for a raw `<button>` with `rounded px-2 py-0.5 text-[12px]` and the inherited
+/// `font-normal` and `line-height: 1.5`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Size {
     Default,
     Xs,
     Sm,
     IconXs,
+    Plain,
 }
 
 impl Size {
-    /// The `h-*` of the size: 36, 24, 32 and 24px.
+    /// The `h-*` of the size: 36, 24, 32 and 24px, and the 22px a plain button's content takes.
     pub fn height(self) -> f32 {
         match self {
             Self::Default => HEIGHT_DEFAULT,
             Self::Sm => HEIGHT_SM,
             Self::Xs | Self::IconXs => HEIGHT_XS,
+            Self::Plain => HEIGHT_PLAIN,
+        }
+    }
+
+    fn radius(self) -> f32 {
+        match self {
+            Self::Plain => RADIUS_SM,
+            Self::Default | Self::Sm | Self::Xs | Self::IconXs => RADIUS_MD,
+        }
+    }
+
+    fn family(self, ui: &Ui) -> FontFamily {
+        match self {
+            Self::Plain => FontFamily::Proportional,
+            Self::Default | Self::Sm | Self::Xs | Self::IconXs => crate::font_families::medium(ui),
         }
     }
 
@@ -76,6 +97,7 @@ impl Size {
             Self::Default => PADDING_DEFAULT,
             Self::Sm => PADDING_SM,
             Self::Xs => PADDING_XS,
+            Self::Plain => PADDING_PLAIN,
             Self::IconXs => return 0.0,
         };
         if has_icon { icon } else { text }
@@ -85,20 +107,21 @@ impl Size {
         match self {
             Self::Default | Self::IconXs => GAP_DEFAULT,
             Self::Sm => GAP_SM,
-            Self::Xs => GAP_XS,
+            Self::Xs | Self::Plain => GAP_XS,
         }
     }
 
     fn text(self) -> (f32, f32) {
         match self {
             Self::Xs => (TEXT_XS, TEXT_XS_LINE_HEIGHT),
+            Self::Plain => (TEXT_XS, TEXT_PLAIN_LINE_HEIGHT),
             Self::Default | Self::Sm | Self::IconXs => (TEXT_SM, TEXT_SM_LINE_HEIGHT),
         }
     }
 
     fn icon(self) -> f32 {
         match self {
-            Self::Xs | Self::IconXs => ICON_SMALL,
+            Self::Xs | Self::IconXs | Self::Plain => ICON_SMALL,
             Self::Default | Self::Sm => ICON,
         }
     }
@@ -114,6 +137,7 @@ pub struct Spec<'a> {
     pub size: Size,
     pub enabled: bool,
     pub width: Option<f32>,
+    pub padding: Option<f32>,
     pub color: Option<Color32>,
     pub backdrop: Option<Color32>,
 }
@@ -128,9 +152,23 @@ impl<'a> Spec<'a> {
             size,
             enabled: true,
             width: None,
+            padding: None,
             color: None,
             backdrop: None,
         }
+    }
+
+    /// The `px-*` a class overrides the size padding with.
+    pub fn padding(mut self, padding: f32) -> Self {
+        self.padding = Some(padding);
+        self
+    }
+
+    fn inner_padding(&self) -> f32 {
+        self.padding.unwrap_or_else(|| {
+            self.size
+                .padding(self.icon.is_some() && self.label.is_some())
+        })
     }
 
     /// The opaque color behind the button, which a disabled one lets through. Without it the
@@ -211,7 +249,7 @@ pub fn paint_frame(
         opacity: 1.0,
         backdrop: tokens.background,
     };
-    paint_focus(ui, response, variant, tokens, (opacity, fill));
+    paint_focus(ui, response, variant, RADIUS_MD, tokens, (opacity, fill));
     foreground
 }
 
@@ -245,6 +283,7 @@ impl Fade {
 }
 
 struct Paint {
+    radius: f32,
     parent_opacity: f32,
     opacity: BoxOpacity,
     fill: Color32,
@@ -286,6 +325,7 @@ impl Paint {
             backdrop: spec.backdrop.unwrap_or_else(|| backdrop(ui, tokens)),
         };
         Self {
+            radius: spec.size.radius(),
             parent_opacity: fade.parent,
             opacity,
             fill,
@@ -315,9 +355,7 @@ pub fn show(ui: &mut Ui, spec: Spec<'_>, tokens: &Tokens) -> Response {
     let next = ui.next_auto_id();
     let paint = Paint::new(ui, next, &spec, tokens);
     let previous_padding = ui.spacing().button_padding;
-    let padding = spec
-        .size
-        .padding(spec.icon.is_some() && spec.label.is_some());
+    let padding = spec.inner_padding();
     ui.spacing_mut().button_padding = egui::vec2(padding, 0.0);
     let text_width = spec.width.filter(|_| spec.icon.is_none()).map(|width| {
         let frame = padding + spec.variant.border();
@@ -358,7 +396,7 @@ pub fn show(ui: &mut Ui, spec: Spec<'_>, tokens: &Tokens) -> Response {
         } else {
             Stroke::NONE
         })
-        .corner_radius(RADIUS_MD)
+        .corner_radius(paint.radius)
         .gap(0.0)
         .min_size(egui::vec2(
             spec.width.unwrap_or_default(),
@@ -366,7 +404,7 @@ pub fn show(ui: &mut Ui, spec: Spec<'_>, tokens: &Tokens) -> Response {
         ));
     let button = match spec.size {
         Size::IconXs => button.min_size(Vec2::splat(spec.size.height())),
-        Size::Default | Size::Xs | Size::Sm => button,
+        Size::Default | Size::Xs | Size::Sm | Size::Plain => button,
     };
     let enabled = spec.enabled;
     let previous_widgets = ui.visuals().widgets.clone();
@@ -405,7 +443,7 @@ fn label_galley(
         RichText::new(label)
             .size(font)
             .line_height(Some(line_height))
-            .family(crate::font_families::medium(ui))
+            .family(size.family(ui))
             .color(color),
     )
     .into_galley(ui, Some(wrap), width, egui::TextStyle::Button)
@@ -431,13 +469,10 @@ pub fn show_with_id(ui: &mut Ui, id: Id, name: &str, spec: Spec<'_>, tokens: &To
     };
     let content =
         icon_side.unwrap_or_default() + gap + galley.as_ref().map_or(0.0, |galley| galley.size().x);
-    let padding = spec
-        .size
-        .padding(spec.icon.is_some() && spec.label.is_some())
-        + spec.variant.border();
+    let padding = spec.inner_padding() + spec.variant.border();
     let minimum = match spec.size {
         Size::IconXs => spec.size.height(),
-        Size::Default | Size::Xs | Size::Sm => spec.width.unwrap_or_default(),
+        Size::Default | Size::Xs | Size::Sm | Size::Plain => spec.width.unwrap_or_default(),
     };
     let size = egui::vec2((content + padding * SIDES).max(minimum), spec.size.height());
     let (enabled, icon) = (spec.enabled, spec.icon);
@@ -455,7 +490,7 @@ pub fn show_with_id(ui: &mut Ui, id: Id, name: &str, spec: Spec<'_>, tokens: &To
                 ui.ctx().set_cursor_icon(cursor);
             }
             ui.painter()
-                .rect_filled(rect, RADIUS_MD, paint.opacity.fill(paint.fill));
+                .rect_filled(rect, paint.radius, paint.opacity.fill(paint.fill));
             let mut left = rect.center().x - content / 2.0;
             if let (Some(icon), Some(side)) = (icon, icon_side) {
                 icon.tint(paint.foreground).paint_at(
@@ -501,9 +536,16 @@ fn add(
             ..shadow_xs()
         };
         ui.painter()
-            .set(shadow_index, shadow.as_shape(response.rect, RADIUS_MD));
+            .set(shadow_index, shadow.as_shape(response.rect, paint.radius));
     }
-    paint_focus(ui, &response, variant, tokens, (paint.opacity, paint.fill));
+    paint_focus(
+        ui,
+        &response,
+        variant,
+        paint.radius,
+        tokens,
+        (paint.opacity, paint.fill),
+    );
     ui.set_opacity(old_opacity);
     ui.visuals_mut().disabled_alpha = old_disabled_alpha;
     response
@@ -513,6 +555,7 @@ fn paint_focus(
     ui: &Ui,
     response: &Response,
     variant: Variant,
+    radius: f32,
     tokens: &Tokens,
     (opacity, fill): (BoxOpacity, Color32),
 ) {
@@ -525,7 +568,7 @@ fn paint_focus(
         );
         ui.painter().rect_stroke(
             response.rect,
-            RADIUS_MD,
+            radius,
             Stroke::new(BORDER_WIDTH, opacity.content(color, fill)),
             StrokeKind::Inside,
         );
@@ -551,7 +594,7 @@ fn paint_focus(
     }
     ui.painter().rect_stroke(
         response.rect,
-        RADIUS_MD,
+        radius,
         Stroke::new(width, opacity.fill(color)),
         StrokeKind::Outside,
     );

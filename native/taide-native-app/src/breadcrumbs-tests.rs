@@ -881,3 +881,99 @@ fn breadcrumb_경로가_가로로_넘치면_원본_h_8_overflow_x_auto_border_b�
     ));
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+fn segment_text<'a>(
+    output: &'a egui::FullOutput,
+    label: &str,
+    within: Rect,
+) -> &'a egui::epaint::TextShape {
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text() == label && within.contains(text.pos) => {
+                Some(text)
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{label}"))
+}
+
+fn text_color(text: &egui::epaint::TextShape) -> egui::Color32 {
+    let color = text.galley.job.sections[0].format.color;
+    if color == egui::Color32::PLACEHOLDER {
+        text.fallback_color
+    } else {
+        color
+    }
+}
+
+#[test]
+fn 마지막_구간은_원본_font_medium이고_나머지_구간은_보통_굵기다() {
+    let (_, _, source) = document();
+    let rows = rows();
+    let mut h = Harness::new();
+    let mut definitions = egui::FontDefinitions::default();
+    let medium = egui::FontFamily::Name(taide_native_ui::font_families::MEDIUM_FAMILY.into());
+    let faces = definitions.families[&egui::FontFamily::Proportional].clone();
+    definitions.families.insert(medium.clone(), faces);
+    h.ctx.set_fonts(definitions);
+    let mut bar = Bar::default();
+    h.frame(&mut bar, scope(&source, &[], &rows, CARET), Vec::new());
+    let (shown, output) = h.frame(&mut bar, scope(&source, &[], &rows, CARET), Vec::new());
+    let last = shown.segments.len() - 1;
+    for (index, label) in source.path[ROOT.len() + 1..].split('/').enumerate() {
+        let text = segment_text(&output, label, shown.segments[index].rect);
+        assert_eq!(
+            text.galley.job.sections[0].format.font_id.family,
+            if index == last {
+                medium.clone()
+            } else {
+                egui::FontFamily::Proportional
+            },
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn 구간_hover는_원본_rounded_sm_4px과_사이드바_항목_hover_색이고_글자는_app_foreground로_바뀐다() {
+    const HOVER_RADIUS: u8 = 4;
+    const HOVER: egui::Color32 = egui::Color32::from_rgb(1, 2, 3);
+    const FOREGROUND: egui::Color32 = egui::Color32::from_rgb(4, 5, 6);
+    let (_, _, source) = document();
+    let rows = rows();
+    let mut h = Harness::new();
+    h.appearance.breadcrumb_hover = HOVER;
+    h.appearance.foreground = FOREGROUND;
+    let mut bar = Bar::default();
+    let (shown, output) = h.frame(&mut bar, scope(&source, &[], &rows, CARET), Vec::new());
+    let first = shown.segments[0].rect;
+    let label = source.path[ROOT.len() + 1..].split('/').next().unwrap();
+    assert_eq!(
+        text_color(segment_text(&output, label, first)),
+        h.appearance.muted
+    );
+    h.frame(
+        &mut bar,
+        scope(&source, &[], &rows, CARET),
+        vec![egui::Event::PointerMoved(first.center())],
+    );
+    let (_, output) = h.frame(&mut bar, scope(&source, &[], &rows, CARET), Vec::new());
+    let backgrounds = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.fill == HOVER => Some((rect.rect, rect.corner_radius)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        backgrounds,
+        [(first, egui::CornerRadius::same(HOVER_RADIUS))]
+    );
+    assert_eq!(
+        text_color(segment_text(&output, label, first)),
+        h.appearance.foreground
+    );
+}

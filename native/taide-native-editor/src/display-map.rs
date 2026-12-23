@@ -5,7 +5,10 @@ use ropey::{Rope, RopeSlice};
 
 use crate::completion_preview_view::ViewData;
 use crate::display_injections::Injections;
-pub use crate::display_injections::{COLOR_SWATCH_TEXT, ColorSwatch, RowProjection, SourceUnit};
+pub use crate::display_injections::{
+    COLOR_SWATCH_TEXT, ColorSwatch, ComposedText, JoinedTail, RowProjection, SourceUnit,
+    joined_lines,
+};
 use crate::document::{DocumentSnapshot, EditorError};
 use crate::editing::line_content_range;
 use crate::line_breaks::{LineBreakData, create_line_breaks};
@@ -465,6 +468,20 @@ impl DisplayMap {
         &self.injections.swatches
     }
 
+    pub fn compositions(&self) -> &[ComposedText] {
+        &self.injections.compositions
+    }
+
+    /// The later lines a composition joined to `line`, in the order they show.
+    pub fn joined_tails(&self, line: usize) -> &[JoinedTail] {
+        self.injections.tails(line)
+    }
+
+    /// How many lines before `line` a composition over several lines has joined away.
+    pub fn joined_lines_before(&self, line: usize) -> usize {
+        self.injections.joined_before(line)
+    }
+
     pub fn set_preview_views(
         &mut self,
         document: &DocumentSnapshot,
@@ -472,12 +489,14 @@ impl DisplayMap {
     ) -> Result<bool, EditorError> {
         let hints = self.injections.hints.clone();
         let swatches = self.injections.swatches.clone();
+        let compositions = self.injections.compositions.clone();
         self.set_injected_content(
             document,
             views,
             &hints,
             self.injections.hint_label_limit,
             &swatches,
+            &compositions,
         )
     }
 
@@ -489,7 +508,15 @@ impl DisplayMap {
     ) -> Result<bool, EditorError> {
         let views = self.injections.views.clone();
         let swatches = self.injections.swatches.clone();
-        self.set_injected_content(document, &views, hints, maximum_length, &swatches)
+        let compositions = self.injections.compositions.clone();
+        self.set_injected_content(
+            document,
+            &views,
+            hints,
+            maximum_length,
+            &swatches,
+            &compositions,
+        )
     }
 
     /// Injects one color decorator swatch before each color (`colorDetector.js` 168-200).
@@ -500,12 +527,37 @@ impl DisplayMap {
     ) -> Result<bool, EditorError> {
         let views = self.injections.views.clone();
         let hints = self.injections.hints.clone();
+        let compositions = self.injections.compositions.clone();
         self.set_injected_content(
             document,
             &views,
             &hints,
             self.injections.hint_label_limit,
             swatches,
+            &compositions,
+        )
+    }
+
+    /// Shows `compositions`, sorted by their start, in place of the ranges they replace. The
+    /// caller also hides [`joined_lines`].
+    pub fn set_compositions(
+        &mut self,
+        document: &DocumentSnapshot,
+        compositions: &[ComposedText],
+    ) -> Result<bool, EditorError> {
+        if self.injections.compositions == compositions {
+            return Ok(false);
+        }
+        let views = self.injections.views.clone();
+        let hints = self.injections.hints.clone();
+        let swatches = self.injections.swatches.clone();
+        self.set_injected_content(
+            document,
+            &views,
+            &hints,
+            self.injections.hint_label_limit,
+            &swatches,
+            compositions,
         )
     }
 
@@ -516,6 +568,7 @@ impl DisplayMap {
         hints: &[crate::inlay_hints::Hint],
         maximum_length: usize,
         swatches: &[ColorSwatch],
+        compositions: &[ComposedText],
     ) -> Result<bool, EditorError> {
         if document.revision != self.revision || document.rope.len_lines() != self.line_count {
             return Err(EditorError::StaleRevision);
@@ -524,11 +577,19 @@ impl DisplayMap {
             && self.injections.hints == hints
             && self.injections.hint_label_limit == maximum_length
             && self.injections.swatches == swatches
+            && self.injections.compositions == compositions
         {
             return Ok(false);
         }
-        self.injections =
-            Injections::build(document, self, views, hints, maximum_length, swatches)?;
+        self.injections = Injections::build(
+            document,
+            self,
+            views,
+            hints,
+            maximum_length,
+            swatches,
+            compositions,
+        )?;
         Ok(true)
     }
 

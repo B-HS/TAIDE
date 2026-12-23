@@ -383,6 +383,7 @@ pub fn editor_display_colors(
         scrollbar_hover: color(theme, "scrollbar.thumbHover")?,
         inactive_selection: color(theme, "editor.inactiveSelection")?,
         active_line_number: color(theme, "editor.lineNumberActive")?,
+        shadow: color(theme, "app.shadow")?,
     })
 }
 
@@ -444,7 +445,6 @@ pub fn editor_minimap_colors(
         slider: color(theme, "scrollbar.thumb")?,
         slider_hover: color(theme, "scrollbar.thumbHover")?,
         slider_active: color(theme, "scrollbar.thumbHover")?,
-        shadow: color(theme, "app.shadow")?,
     })
 }
 

@@ -17,11 +17,12 @@ const VARIANTS: [Variant; 4] = [
     Variant::Outline,
     Variant::Ghost,
 ];
-const SIZES: [(Size, f32, Option<f32>); 4] = [
+const SIZES: [(Size, f32, Option<f32>); 5] = [
     (Size::Default, 36.0, Some(14.0)),
     (Size::Xs, 24.0, Some(12.0)),
     (Size::Sm, 32.0, Some(14.0)),
     (Size::IconXs, 24.0, None),
+    (Size::Plain, 22.0, Some(12.0)),
 ];
 
 struct Scene {
@@ -236,7 +237,7 @@ fn key(key: Key) -> Vec<Event> {
 }
 
 #[test]
-fn 네_variant와_네_size는_원본_높이_글자크기_채움_테두리_반경으로_그린다() {
+fn 네_variant와_모든_size는_원본_높이_글자크기_채움_테두리_반경으로_그린다() {
     for variant in VARIANTS {
         for (size, height, text) in SIZES {
             let mut scene = Scene::new(variant, size, true);
@@ -269,7 +270,48 @@ fn 네_variant와_네_size는_원본_높이_글자크기_채움_테두리_반경
                 egui::Shape::Rect(shape) if shape.rect == scene.rect => Some(shape.corner_radius),
                 _ => None,
             });
-            assert_eq!(radius, Some(egui::CornerRadius::same(RADIUS_MD as u8)));
+            let expected = if size == Size::Plain {
+                RADIUS_SM
+            } else {
+                RADIUS_MD
+            };
+            assert_eq!(radius, Some(egui::CornerRadius::same(expected as u8)));
+        }
+    }
+}
+
+#[test]
+fn plain_size는_원본_생_button처럼_px_2이고_padding으로_px_1_5를_줄_수_있다() {
+    for (padding, inset) in [(None, 8.0), (Some(6.0), 6.0)] {
+        let context = egui::Context::default();
+        let tokens = Tokens::from_visuals(&egui::Visuals::dark());
+        let mut rects = Vec::new();
+        let mut output = context.run_ui(RawInput::default(), |ui| {
+            let spec = || {
+                let spec = Spec::new(LABEL, Variant::Ghost, Size::Plain);
+                match padding {
+                    Some(padding) => spec.padding(padding),
+                    None => spec,
+                }
+            };
+            rects = vec![
+                show(ui, spec(), &tokens).rect,
+                show_with_id(ui, Id::new(FIXED_ID), NAME, spec(), &tokens).rect,
+            ];
+        });
+        output.textures_delta.clear();
+        let text = shapes(&output)
+            .into_iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Text(text) if text.galley.text() == LABEL => Some(text.galley.size()),
+                _ => None,
+            })
+            .unwrap();
+        for rect in rects {
+            assert!(
+                (rect.width() - text.x - inset * SIDES).abs() < TOLERANCE,
+                "{padding:?} {rect:?} {text:?}"
+            );
         }
     }
 }

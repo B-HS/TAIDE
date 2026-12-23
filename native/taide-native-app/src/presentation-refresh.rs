@@ -266,6 +266,7 @@ impl Appearances {
                 foreground: taide_native_ui::presentation::color(theme, "editor.foreground")?,
                 border: taide_native_ui::presentation::color(theme, "editor.widgetBorder")?,
                 removed: taide_native_ui::presentation::color(theme, "diff.removedLineBackground")?,
+                placeholder: taide_native_ui::presentation::color(theme, "input.placeholder")?,
                 primary: taide_native_ui::presentation::color(theme, "button.primaryBackground")?,
                 primary_foreground: taide_native_ui::presentation::color(
                     theme,
