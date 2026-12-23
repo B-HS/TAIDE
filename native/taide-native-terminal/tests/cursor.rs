@@ -109,10 +109,10 @@ fn cursor_defaults는_실제_core_override_history_mode_query와_live_설정을_
         bar
     );
     let mut core = TerminalCore::new(size, HISTORY, Limits::default()).unwrap();
-    assert!(
-        core.advance(&vec![7; Limits::default().effect_count + 1])
-            .is_err()
-    );
+    core.advance(&vec![7; Limits::default().effect_count + 1])
+        .unwrap();
+    core.set_default_cursor_style(bar).unwrap();
+    core.retire();
     assert!(core.set_default_cursor_style(bar).is_err());
     assert!(core.cursor_style().is_err());
 }

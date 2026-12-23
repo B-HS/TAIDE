@@ -1,0 +1,856 @@
+case zsh-prompt 139 20
+write 6669727374206c696e650d0a72696768740d0a0d0d1b5b306d1b5b32376d1b5b32346d1b5b4a1b5b3130306d207573657240484f5354201b5b34346d207e2f646576656c6f706d656e742f54414944452d6c616e65732f7061726974792f6c616e65732f61756469742d7465726d696e616c2f706c6179201b5b34336d206d61696e201b5b34396d20
+state 0 78 2
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes/audit-terminal/play  main  
+resize 68 20
+state 0 67 2
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes/audit-terminal/pl
+write 0d0d1b5b306d1b5b32376d1b5b32346d1b5b4a1b5b3130306d207573657240484f5354201b5b34346d207e2f646576656c6f706d656e742f54414944452d6c616e65732f7061726974792f6c616e65732f61756469742d7465726d696e616c2f706c6179201b5b34336d206d61696e201b5b34396d20
+state 0 10 3
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes/audit-terminal/pl
++ay  main  
+resize 40 20
+state 0 10 3
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/pa
++ay  main  
+write 0d0d1b5b411b5b306d1b5b32376d1b5b32346d1b5b4a1b5b3130306d207573657240484f5354201b5b34346d207e2f646576656c6f706d656e742f54414944452d6c616e65732f7061726974792f6c616e65732f61756469742d7465726d696e616c2f706c6179201b5b34336d206d61696e201b5b34396d20
+state 0 38 3
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/pa
++rity/lanes/audit-terminal/play  main  
+resize 60 20
+state 0 38 3
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/pa
++rity/lanes/audit-terminal/play  main  
+write 0d0d1b5b411b5b306d1b5b32376d1b5b32346d1b5b4a1b5b3130306d207573657240484f5354201b5b34346d207e2f646576656c6f706d656e742f54414944452d6c616e65732f7061726974792f6c616e65732f61756469742d7465726d696e616c2f706c6179201b5b34336d206d61696e201b5b34396d20
+state 0 18 3
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes/audit-ter
++minal/play  main  
+resize 90 20
+state 0 18 3
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes/audit-ter
++minal/play  main  
+write 0d0d1b5b411b5b306d1b5b32376d1b5b32346d1b5b4a1b5b3130306d207573657240484f5354201b5b34346d207e2f646576656c6f706d656e742f54414944452d6c616e65732f7061726974792f6c616e65732f61756469742d7465726d696e616c2f706c6179201b5b34336d206d61696e201b5b34396d20
+state 0 78 2
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes/audit-terminal/play  main  
+resize 50 20
+state 0 49 2
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes
+write 0d0d1b5b306d1b5b32376d1b5b32346d1b5b4a1b5b3130306d207573657240484f5354201b5b34346d207e2f646576656c6f706d656e742f54414944452d6c616e65732f7061726974792f6c616e65732f61756469742d7465726d696e616c2f706c6179201b5b34336d206d61696e201b5b34396d20
+state 0 28 3
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes
++/audit-terminal/play  main  
+resize 68 20
+state 0 28 3
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes
++/audit-terminal/play  main  
+write 0d0d1b5b411b5b306d1b5b32376d1b5b32346d1b5b4a1b5b3130306d207573657240484f5354201b5b34346d207e2f646576656c6f706d656e742f54414944452d6c616e65732f7061726974792f6c616e65732f61756469742d7465726d696e616c2f706c6179201b5b34336d206d61696e201b5b34396d20
+state 0 10 3
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes/audit-terminal/pl
++ay  main  
+case zsh-prompt-dragged 139 20
+write 6669727374206c696e650d0a72696768740d0a0d0d1b5b306d1b5b32376d1b5b32346d1b5b4a1b5b3130306d207573657240484f5354201b5b34346d207e2f646576656c6f706d656e742f54414944452d6c616e65732f7061726974792f6c616e65732f61756469742d7465726d696e616c2f706c6179201b5b34336d206d61696e201b5b34396d20
+state 0 78 2
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes/audit-terminal/play  main  
+resize 120 20
+state 0 78 2
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes/audit-terminal/play  main  
+resize 90 20
+state 0 78 2
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes/audit-terminal/play  main  
+resize 70 20
+state 0 69 2
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes/audit-terminal/play
+resize 52 20
+state 0 51 2
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes/a
+write 0d0d1b5b306d1b5b32376d1b5b32346d1b5b4a1b5b3130306d207573657240484f5354201b5b34346d207e2f646576656c6f706d656e742f54414944452d6c616e65732f7061726974792f6c616e65732f61756469742d7465726d696e616c2f706c6179201b5b34336d206d61696e201b5b34396d20
+state 0 26 3
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes/a
++udit-terminal/play  main  
+resize 80 20
+state 0 26 3
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes/a
++udit-terminal/play  main  
+resize 110 20
+state 0 26 3
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes/a
++udit-terminal/play  main  
+write 0d0d1b5b411b5b306d1b5b32376d1b5b32346d1b5b4a1b5b3130306d207573657240484f5354201b5b34346d207e2f646576656c6f706d656e742f54414944452d6c616e65732f7061726974792f6c616e65732f61756469742d7465726d696e616c2f706c6179201b5b34336d206d61696e201b5b34396d20
+state 0 78 2
+|first line
+|right
+| user@HOST  ~/development/TAIDE-lanes/parity/lanes/audit-terminal/play  main  
+case wrapped-output-on-an-empty-screen 40 12
+write 746f700d0a616161616161616161616161616161616161616161616161616161616161616161617c300d0a626262626262626262626262626262626262626262626262626262626262626262627c310d0a636363636363636363636363636363636363636363636363636363636363636363637c320d0a2420
+state 0 2 4
+|top
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|cccccccccccccccccccccccccccccccccc|2
+|$ 
+resize 20 12
+state 0 2 7
+|top
+|aaaaaaaaaaaaaaaaaaaa
++aaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbb
++bbbbbbbbbbbbbb|1
+|cccccccccccccccccccc
++cccccccccccccc|2
+|$ 
+resize 15 12
+state 0 2 10
+|top
+|aaaaaaaaaaaaaaa
++aaaaaaaaaaaaaaa
++aaaa|0
+|bbbbbbbbbbbbbbb
++bbbbbbbbbbbbbbb
++bbbb|1
+|ccccccccccccccc
++ccccccccccccccc
++cccc|2
+|$ 
+resize 40 12
+state 0 2 4
+|top
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|cccccccccccccccccccccccccccccccccc|2
+|$ 
+resize 18 12
+state 0 2 7
+|top
+|aaaaaaaaaaaaaaaaaa
++aaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbb
++bbbbbbbbbbbbbbbb|1
+|cccccccccccccccccc
++cccccccccccccccc|2
+|$ 
+resize 60 12
+state 0 2 4
+|top
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|cccccccccccccccccccccccccccccccccc|2
+|$ 
+resize 40 12
+state 0 2 4
+|top
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|cccccccccccccccccccccccccccccccccc|2
+|$ 
+case wrapped-output-past-the-bottom 40 8
+write 746f700d0a616161616161616161616161616161616161616161616161616161616161616161617c300d0a626262626262626262626262626262626262626262626262626262626262626262627c310d0a636363636363636363636363636363636363636363636363636363636363636363637c320d0a646464646464646464646464646464646464646464646464646464646464646464647c330d0a2420
+state 0 2 5
+|top
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|cccccccccccccccccccccccccccccccccc|2
+|dddddddddddddddddddddddddddddddddd|3
+|$ 
+resize 20 8
+state 2 2 7
+|top
+|aaaaaaaaaaaaaaaaaaaa
++aaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbb
++bbbbbbbbbbbbbb|1
+|cccccccccccccccccccc
++cccccccccccccc|2
+|dddddddddddddddddddd
++dddddddddddddd|3
+|$ 
+resize 10 8
+state 10 2 7
+|top
+|aaaaaaaaaa
++aaaaaaaaaa
++aaaaaaaaaa
++aaaa|0
+|bbbbbbbbbb
++bbbbbbbbbb
++bbbbbbbbbb
++bbbb|1
+|cccccccccc
++cccccccccc
++cccccccccc
++cccc|2
+|dddddddddd
++dddddddddd
++dddddddddd
++dddd|3
+|$ 
+resize 40 8
+state 0 2 5
+|top
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|cccccccccccccccccccccccccccccccccc|2
+|dddddddddddddddddddddddddddddddddd|3
+|$ 
+resize 13 8
+state 6 2 7
+|top
+|aaaaaaaaaaaaa
++aaaaaaaaaaaaa
++aaaaaaaa|0
+|bbbbbbbbbbbbb
++bbbbbbbbbbbbb
++bbbbbbbb|1
+|ccccccccccccc
++ccccccccccccc
++cccccccc|2
+|ddddddddddddd
++ddddddddddddd
++dddddddd|3
+|$ 
+resize 60 8
+state 0 2 5
+|top
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|cccccccccccccccccccccccccccccccccc|2
+|dddddddddddddddddddddddddddddddddd|3
+|$ 
+case wrapped-output-with-scrollback 40 6
+write 616161616161616161616161616161616161616161616161616161616161616161617c300d0a626262626262626262626262626262626262626262626262626262626262626262627c310d0a636363636363636363636363636363636363636363636363636363636363636363637c320d0a646464646464646464646464646464646464646464646464646464646464646464647c330d0a656565656565656565656565656565656565656565656565656565656565656565657c340d0a666666666666666666666666666666666666666666666666666666666666666666667c350d0a676767676767676767676767676767676767676767676767676767676767676767677c360d0a686868686868686868686868686868686868686868686868686868686868686868687c370d0a696969696969696969696969696969696969696969696969696969696969696969697c380d0a2420
+state 4 2 5
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|cccccccccccccccccccccccccccccccccc|2
+|dddddddddddddddddddddddddddddddddd|3
+|eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee|4
+|ffffffffffffffffffffffffffffffffff|5
+|gggggggggggggggggggggggggggggggggg|6
+|hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh|7
+|iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii|8
+|$ 
+resize 20 6
+state 13 2 5
+|aaaaaaaaaaaaaaaaaaaa
++aaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbb
++bbbbbbbbbbbbbb|1
+|cccccccccccccccccccc
++cccccccccccccc|2
+|dddddddddddddddddddd
++dddddddddddddd|3
+|eeeeeeeeeeeeeeeeeeee
++eeeeeeeeeeeeee|4
+|ffffffffffffffffffff
++ffffffffffffff|5
+|gggggggggggggggggggg
++gggggggggggggg|6
+|hhhhhhhhhhhhhhhhhhhh
++hhhhhhhhhhhhhh|7
+|iiiiiiiiiiiiiiiiiiii
++iiiiiiiiiiiiii|8
+|$ 
+resize 12 6
+state 22 2 5
+|aaaaaaaaaaaa
++aaaaaaaaaaaa
++aaaaaaaaaa|0
+|bbbbbbbbbbbb
++bbbbbbbbbbbb
++bbbbbbbbbb|1
+|cccccccccccc
++cccccccccccc
++cccccccccc|2
+|dddddddddddd
++dddddddddddd
++dddddddddd|3
+|eeeeeeeeeeee
++eeeeeeeeeeee
++eeeeeeeeee|4
+|ffffffffffff
++ffffffffffff
++ffffffffff|5
+|gggggggggggg
++gggggggggggg
++gggggggggg|6
+|hhhhhhhhhhhh
++hhhhhhhhhhhh
++hhhhhhhhhh|7
+|iiiiiiiiiiii
++iiiiiiiiiiii
++iiiiiiiiii|8
+|$ 
+resize 40 6
+state 4 2 5
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|cccccccccccccccccccccccccccccccccc|2
+|dddddddddddddddddddddddddddddddddd|3
+|eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee|4
+|ffffffffffffffffffffffffffffffffff|5
+|gggggggggggggggggggggggggggggggggg|6
+|hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh|7
+|iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii|8
+|$ 
+resize 25 6
+state 13 2 5
+|aaaaaaaaaaaaaaaaaaaaaaaaa
++aaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbb
++bbbbbbbbb|1
+|ccccccccccccccccccccccccc
++ccccccccc|2
+|ddddddddddddddddddddddddd
++ddddddddd|3
+|eeeeeeeeeeeeeeeeeeeeeeeee
++eeeeeeeee|4
+|fffffffffffffffffffffffff
++fffffffff|5
+|ggggggggggggggggggggggggg
++ggggggggg|6
+|hhhhhhhhhhhhhhhhhhhhhhhhh
++hhhhhhhhh|7
+|iiiiiiiiiiiiiiiiiiiiiiiii
++iiiiiiiii|8
+|$ 
+resize 90 6
+state 4 2 5
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|cccccccccccccccccccccccccccccccccc|2
+|dddddddddddddddddddddddddddddddddd|3
+|eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee|4
+|ffffffffffffffffffffffffffffffffff|5
+|gggggggggggggggggggggggggggggggggg|6
+|hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh|7
+|iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii|8
+|$ 
+resize 40 6
+state 4 2 5
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|cccccccccccccccccccccccccccccccccc|2
+|dddddddddddddddddddddddddddddddddd|3
+|eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee|4
+|ffffffffffffffffffffffffffffffffff|5
+|gggggggggggggggggggggggggggggggggg|6
+|hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh|7
+|iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii|8
+|$ 
+case cleared-screen-with-scrollback 40 8
+write 6c696e6520310d0a6c696e6520320d0a6c696e6520330d0a6c696e6520340d0a6c696e6520350d0a6c696e6520360d0a6c696e6520370d0a6c696e6520380d0a6c696e6520390d0a6c696e652031300d0a6c696e652031310d0a6c696e652031320d0a6c696e652031330d0a6c696e652031340d0a6c696e652031350d0a6c696e652031360d0a6c696e652031370d0a6c696e652031380d0a6c696e652031390d0a6c696e652032300d0a1b5b481b5b4a616161616161616161616161616161616161616161616161616161616161616161617c300d0a626262626262626262626262626262626262626262626262626262626262626262627c310d0a2420
+state 13 2 2
+|line 1
+|line 2
+|line 3
+|line 4
+|line 5
+|line 6
+|line 7
+|line 8
+|line 9
+|line 10
+|line 11
+|line 12
+|line 13
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|$ 
+resize 20 8
+state 15 2 2
+|line 1
+|line 2
+|line 3
+|line 4
+|line 5
+|line 6
+|line 7
+|line 8
+|line 9
+|line 10
+|line 11
+|line 12
+|line 13
+|aaaaaaaaaaaaaaaaaaaa
++aaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbb
++bbbbbbbbbbbbbb|1
+|$ 
+resize 40 8
+state 13 2 2
+|line 1
+|line 2
+|line 3
+|line 4
+|line 5
+|line 6
+|line 7
+|line 8
+|line 9
+|line 10
+|line 11
+|line 12
+|line 13
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|$ 
+resize 40 12
+state 13 2 2
+|line 1
+|line 2
+|line 3
+|line 4
+|line 5
+|line 6
+|line 7
+|line 8
+|line 9
+|line 10
+|line 11
+|line 12
+|line 13
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|$ 
+resize 40 8
+state 13 2 2
+|line 1
+|line 2
+|line 3
+|line 4
+|line 5
+|line 6
+|line 7
+|line 8
+|line 9
+|line 10
+|line 11
+|line 12
+|line 13
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|$ 
+resize 40 5
+state 13 2 2
+|line 1
+|line 2
+|line 3
+|line 4
+|line 5
+|line 6
+|line 7
+|line 8
+|line 9
+|line 10
+|line 11
+|line 12
+|line 13
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|$ 
+resize 40 10
+state 13 2 2
+|line 1
+|line 2
+|line 3
+|line 4
+|line 5
+|line 6
+|line 7
+|line 8
+|line 9
+|line 10
+|line 11
+|line 12
+|line 13
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|$ 
+case rows-at-the-bottom 40 6
+write 6c696e6520310d0a6c696e6520320d0a6c696e6520330d0a6c696e6520340d0a6c696e6520350d0a6c696e6520360d0a6c696e6520370d0a6c696e6520380d0a6c696e6520390d0a6c696e652031300d0a6c696e652031310d0a6c696e652031320d0a6c696e652031330d0a6c696e652031340d0a6c696e652031350d0a6c696e652031360d0a6c696e652031370d0a6c696e652031380d0a6c696e652031390d0a6c696e652032300d0a2420
+state 15 2 5
+|line 1
+|line 2
+|line 3
+|line 4
+|line 5
+|line 6
+|line 7
+|line 8
+|line 9
+|line 10
+|line 11
+|line 12
+|line 13
+|line 14
+|line 15
+|line 16
+|line 17
+|line 18
+|line 19
+|line 20
+|$ 
+resize 40 9
+state 12 2 8
+|line 1
+|line 2
+|line 3
+|line 4
+|line 5
+|line 6
+|line 7
+|line 8
+|line 9
+|line 10
+|line 11
+|line 12
+|line 13
+|line 14
+|line 15
+|line 16
+|line 17
+|line 18
+|line 19
+|line 20
+|$ 
+resize 40 4
+state 17 2 3
+|line 1
+|line 2
+|line 3
+|line 4
+|line 5
+|line 6
+|line 7
+|line 8
+|line 9
+|line 10
+|line 11
+|line 12
+|line 13
+|line 14
+|line 15
+|line 16
+|line 17
+|line 18
+|line 19
+|line 20
+|$ 
+resize 40 30
+state 0 2 20
+|line 1
+|line 2
+|line 3
+|line 4
+|line 5
+|line 6
+|line 7
+|line 8
+|line 9
+|line 10
+|line 11
+|line 12
+|line 13
+|line 14
+|line 15
+|line 16
+|line 17
+|line 18
+|line 19
+|line 20
+|$ 
+resize 40 6
+state 15 2 5
+|line 1
+|line 2
+|line 3
+|line 4
+|line 5
+|line 6
+|line 7
+|line 8
+|line 9
+|line 10
+|line 11
+|line 12
+|line 13
+|line 14
+|line 15
+|line 16
+|line 17
+|line 18
+|line 19
+|line 20
+|$ 
+case rows-and-columns 40 8
+write 6c696e6520310d0a6c696e6520320d0a6c696e6520330d0a616161616161616161616161616161616161616161616161616161616161616161617c300d0a626262626262626262626262626262626262626262626262626262626262626262627c310d0a636363636363636363636363636363636363636363636363636363636363636363637c320d0a2420
+state 0 2 6
+|line 1
+|line 2
+|line 3
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|cccccccccccccccccccccccccccccccccc|2
+|$ 
+resize 20 12
+state 0 2 9
+|line 1
+|line 2
+|line 3
+|aaaaaaaaaaaaaaaaaaaa
++aaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbb
++bbbbbbbbbbbbbb|1
+|cccccccccccccccccccc
++cccccccccccccc|2
+|$ 
+resize 40 6
+state 1 2 5
+|line 1
+|line 2
+|line 3
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|cccccccccccccccccccccccccccccccccc|2
+|$ 
+resize 15 5
+state 8 2 4
+|line 1
+|line 2
+|line 3
+|aaaaaaaaaaaaaaa
++aaaaaaaaaaaaaaa
++aaaa|0
+|bbbbbbbbbbbbbbb
++bbbbbbbbbbbbbbb
++bbbb|1
+|ccccccccccccccc
++ccccccccccccccc
++cccc|2
+|$ 
+resize 60 14
+state 0 2 6
+|line 1
+|line 2
+|line 3
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|cccccccccccccccccccccccccccccccccc|2
+|$ 
+resize 40 8
+state 0 2 6
+|line 1
+|line 2
+|line 3
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|cccccccccccccccccccccccccccccccccc|2
+|$ 
+case long-input-is-cut-not-folded 30 8
+write 6265666f72650d0a2420696e70757420696e70757420696e70757420696e70757420696e70757420696e70757420696e70757420696e70757420
+state 0 20 2
+|before
+|$ input input input input inpu
++t input input input 
+resize 20 8
+state 0 19 2
+|before
+|$ input input input 
++t input input input 
+resize 12 8
+state 0 11 2
+|before
+|$ input inpu
++t input inpu
+resize 30 8
+state 0 11 2
+|before
+|$ input inpu
++t input inpu
+write 0d0a61667465720d0a2420
+state 0 2 4
+|before
+|$ input inpu
++t input inpu
+|after
+|$ 
+resize 20 8
+state 0 2 5
+|before
+|$ input inpu
++          t input in
++pu
+|after
+|$ 
+resize 40 8
+state 0 2 4
+|before
+|$ input inpu                  t input in
++pu
+|after
+|$ 
+case cursor-inside-a-wrapped-line 20 10
+write 6265666f72650d0a78787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878781b5b41
+state 0 10 2
+|before
+|xxxxxxxxxxxxxxxxxxxx
++xxxxxxxxxxxxxxxxxxxx
++xxxxxxxxxx
+resize 12 10
+state 0 10 2
+|before
+|xxxxxxxxxxxx
++xxxxxxxxxxxx
++xxxxxxxxxx
+resize 30 10
+state 0 10 2
+|before
+|xxxxxxxxxxxx
++xxxxxxxxxxxx
++xxxxxxxxxx
+resize 20 10
+state 0 10 2
+|before
+|xxxxxxxxxxxx
++xxxxxxxxxxxx
++xxxxxxxxxx
+case pending-wrap 20 6
+write 7979797979797979797979797979797979797979
+state 0 20 0
+|yyyyyyyyyyyyyyyyyyyy
+resize 26 6
+state 0 20 0
+|yyyyyyyyyyyyyyyyyyyy
+write 5a
+state 0 21 0
+|yyyyyyyyyyyyyyyyyyyyZ
+resize 20 6
+state 0 19 0
+|yyyyyyyyyyyyyyyyyyyy
+write 0d0a7777777777777777777777777777777777777777
+state 0 20 1
+|yyyyyyyyyyyyyyyyyyyy
+|wwwwwwwwwwwwwwwwwwww
+resize 14 6
+state 0 13 2
+|yyyyyyyyyyyyyy
++yyyyyy
+|wwwwwwwwwwwwww
+write 5a
+state 0 14 2
+|yyyyyyyyyyyyyy
++yyyyyy
+|wwwwwwwwwwwwwZ
+resize 20 6
+state 0 14 1
+|yyyyyyyyyyyyyyyyyyyy
+|wwwwwwwwwwwwwZ
+case wide-characters 21 10
+write ecb298ec9d8c0d0aeab080eb8298eb8ba4eb9dbceba788ebb094ec82acec9584ec9e90ecb0a8ecb9b4ed8380ed8c8ced9598eab080eb8298eb8ba4eb9dbceba788ebb094ec82acec9584ec9e90ecb0a8ecb9b4ed8380ed8c8ced95980d0a2420
+state 0 2 4
+|처음
+|가나다라마바사아자차
++카타파하가나다라마바
++사아자차카타파하
+|$ 
+resize 15 10
+state 0 2 5
+|처음
+|가나다라마바사
++아자차카타파하
++가나다라마바사
++아자차카타파하
+|$ 
+resize 12 10
+state 0 2 6
+|처음
+|가나다라마바
++사아자차카타
++파하가나다라
++마바사아자차
++카타파하
+|$ 
+resize 30 10
+state 0 2 3
+|처음
+|가나다라마바사아자차카타파하가
++나다라마바사아자차카타파하
+|$ 
+resize 21 10
+state 0 2 4
+|처음
+|가나다라마바사아자차
++카타파하가나다라마바
++사아자차카타파하
+|$ 
+resize 60 10
+state 0 2 2
+|처음
+|가나다라마바사아자차카타파하가나다라마바사아자차카타파하
+|$ 
+case alternate-screen 40 10
+write 616161616161616161616161616161616161616161616161616161616161616161617c300d0a626262626262626262626262626262626262626262626262626262626262626262627c310d0a242076696d1b5b3f31303439681b5b48656469746f72
+state 0 6 0
+|editor
+resize 20 10
+state 0 6 0
+|editor
+resize 30 7
+state 0 6 0
+|editor
+resize 25 12
+state 0 6 0
+|editor
+write 1b5b3f313034396c
+state 0 5 4
+|aaaaaaaaaaaaaaaaaaaaaaaaa
++aaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbb
++bbbbbbbbb|1
+|$ vim
+resize 40 10
+state 0 5 2
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|0
+|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1
+|$ vim

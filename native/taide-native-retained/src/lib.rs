@@ -60,6 +60,15 @@ pub trait RetainedBytes {
         true
     }
 
+    /// Returns whether a visit would find nothing to charge, so that a traversal can pass over the
+    /// value without spending a visit on it.
+    fn is_vacant(&self) -> bool
+    where
+        Self: Sized,
+    {
+        !Self::has_owned_children()
+    }
+
     fn visit<'value>(&'value self, visitor: &mut Visitor<'value, '_>) -> Result<(), Error>;
 }
 
@@ -96,7 +105,7 @@ impl<'value> Visitor<'value, '_> {
     }
 
     pub fn push<T: RetainedBytes>(&mut self, value: &'value T) -> Result<(), Error> {
-        if !T::has_owned_children() {
+        if value.is_vacant() {
             return Ok(());
         }
         self.push_dyn(value)
@@ -272,6 +281,9 @@ impl<T: RetainedBytes, const N: usize> RetainedBytes for [T; N] {
     fn has_owned_children() -> bool {
         T::has_owned_children()
     }
+    fn is_vacant(&self) -> bool {
+        !T::has_owned_children() || self.iter().all(T::is_vacant)
+    }
     fn visit<'value>(&'value self, visitor: &mut Visitor<'value, '_>) -> Result<(), Error> {
         for value in self {
             visitor.push(value)?;
@@ -283,6 +295,9 @@ impl<T: RetainedBytes, const N: usize> RetainedBytes for [T; N] {
 impl<T: RetainedBytes> RetainedBytes for Option<T> {
     fn has_owned_children() -> bool {
         T::has_owned_children()
+    }
+    fn is_vacant(&self) -> bool {
+        self.as_ref().is_none_or(T::is_vacant)
     }
     fn visit<'value>(&'value self, visitor: &mut Visitor<'value, '_>) -> Result<(), Error> {
         if let Some(value) = self {
@@ -457,6 +472,7 @@ macro_rules! tuple {
     ($($kind:ident:$position:tt),+ $(,)?) => {
         impl<$($kind: RetainedBytes),+> RetainedBytes for ($($kind,)+) {
             fn has_owned_children() -> bool { false $(|| $kind::has_owned_children())+ }
+            fn is_vacant(&self) -> bool { true $(&& self.$position.is_vacant())+ }
             fn visit<'value>(&'value self, visitor: &mut Visitor<'value, '_>) -> Result<(), Error> {
                 $(visitor.push(&self.$position)?;)+
                 Ok(())

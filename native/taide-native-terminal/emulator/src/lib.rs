@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use alacritty_terminal::{
@@ -11,9 +12,11 @@ use alacritty_terminal::{
 };
 use taide_model::error::{AppError, AppResult};
 use taide_model::terminal_scan::{MAX_TITLE_BYTES, ScanEvent, classify_osc_payload};
-use taide_native_retained::{Report, RetainedBytes, Visitor, measure};
+use taide_native_retained::{Report, RetainedBytes, Visitor};
 
 pub mod input;
+mod reflow;
+mod retention;
 mod selection_bounds;
 mod selection_text;
 mod stream;
@@ -35,11 +38,13 @@ pub use selection_bounds::SelectionGranularity;
 const DEFAULT_GRID_BYTES: usize = 128 * 1024 * 1024;
 const DEFAULT_FEED_BYTES: usize = 64 * 1024;
 const DEFAULT_EFFECT_BYTES: usize = 64 * 1024;
-const DEFAULT_EFFECT_COUNT: usize = 256;
-const DEFAULT_RETAINED_VISITS: usize = 1_000_000;
-const GRID_COUNT: usize = 2;
+const DEFAULT_EFFECT_COUNT: usize = 1024;
+const FEED_SLICE_BYTES: usize = 1024;
+const HEADROOM_DIVISOR: usize = 16;
+const SELECTION_CELL_VISITS: usize = 2;
+const SELECTION_ROW_VISITS: usize = 8;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, RetainedBytes)]
 pub struct Size {
     pub columns: u16,
     pub rows: u16,
@@ -64,7 +69,6 @@ pub struct Limits {
     pub effect_bytes: usize,
     pub effect_count: usize,
     pub retained_bytes: usize,
-    pub retained_visits: usize,
 }
 
 impl Default for Limits {
@@ -75,7 +79,6 @@ impl Default for Limits {
             effect_bytes: DEFAULT_EFFECT_BYTES,
             effect_count: DEFAULT_EFFECT_COUNT,
             retained_bytes: DEFAULT_GRID_BYTES,
-            retained_visits: DEFAULT_RETAINED_VISITS,
         }
     }
 }
@@ -118,49 +121,94 @@ pub struct Outcome {
     pub overlap: String,
 }
 
+impl Effect {
+    fn queued_bytes(&self) -> usize {
+        let payload = match self {
+            Self::Stream(
+                ScanEvent::Cwd(text)
+                | ScanEvent::Title(text)
+                | ScanEvent::AgentEvent(text)
+                | ScanEvent::Notification9(text),
+            )
+            | Self::Terminal(Event::PtyWrite(text)) => text.capacity(),
+            Self::Terminal(Event::NativeColorRequest(_, query)) => {
+                query.prefix.capacity() + query.terminator.capacity()
+            }
+            _ => 0,
+        };
+        payload + size_of::<Self>()
+    }
+
+    fn is_bell(&self) -> bool {
+        matches!(self, Self::Terminal(Event::Bell))
+    }
+
+    fn is_reply(&self) -> bool {
+        matches!(
+            self,
+            Self::Terminal(
+                Event::PtyWrite(_)
+                    | Event::NativeColorRequest(..)
+                    | Event::NativeTextAreaSizeRequest(_)
+            )
+        )
+    }
+}
+
 #[derive(RetainedBytes)]
 struct Pending {
-    effects: Vec<Effect>,
+    effects: VecDeque<Effect>,
     bytes: usize,
-    failed: bool,
+    has_bell: bool,
     limits: Limits,
     stream: stream::NormalizedStream,
+    growth: retention::Growth,
 }
 
 impl Pending {
-    fn retire(&mut self) {
-        self.effects = Vec::new();
-        self.bytes = 0;
-        self.stream = stream::NormalizedStream::default();
-        self.failed = true;
-    }
-    fn push_stream(&mut self, effect: ScanEvent) {
-        let bytes = match &effect {
-            ScanEvent::Cwd(text)
-            | ScanEvent::Title(text)
-            | ScanEvent::AgentEvent(text)
-            | ScanEvent::Notification9(text) => text.capacity(),
-            ScanEvent::CommandMarker(_) => 0,
-        };
-        self.push(Effect::Stream(effect), bytes);
+    fn new(limits: Limits) -> Self {
+        Self {
+            effects: VecDeque::new(),
+            bytes: 0,
+            has_bell: false,
+            limits,
+            stream: stream::NormalizedStream::default(),
+            growth: retention::Growth::default(),
+        }
     }
 
-    fn push(&mut self, effect: Effect, payload: usize) {
-        if self.failed {
+    fn push(&mut self, effect: Effect) {
+        let bytes = effect.queued_bytes();
+        if bytes > self.limits.effect_bytes || (effect.is_bell() && self.has_bell) {
             return;
         }
-        let bytes = self
-            .bytes
-            .checked_add(payload)
-            .and_then(|bytes| bytes.checked_add(size_of::<Effect>()));
-        let Some(bytes) = bytes.filter(|bytes| {
-            *bytes <= self.limits.effect_bytes && self.effects.len() < self.limits.effect_count
-        }) else {
-            self.retire();
+        while self.bytes + bytes > self.limits.effect_bytes
+            || self.effects.len() >= self.limits.effect_count
+        {
+            self.drop_oldest();
+        }
+        self.has_bell |= effect.is_bell();
+        self.bytes += bytes;
+        self.effects.push_back(effect);
+    }
+
+    fn drop_oldest(&mut self) {
+        let index = self
+            .effects
+            .iter()
+            .position(|effect| !effect.is_reply())
+            .unwrap_or_default();
+        let Some(dropped) = self.effects.remove(index) else {
             return;
         };
-        self.effects.push(effect);
-        self.bytes = bytes;
+        self.bytes -= dropped.queued_bytes();
+        self.has_bell &= !dropped.is_bell();
+    }
+
+    fn take_effects(&mut self) -> Vec<Effect> {
+        self.bytes = 0;
+        self.has_bell = false;
+        std::mem::take(&mut self.effects).into()
     }
 }
 
@@ -181,26 +229,15 @@ impl EventListener for Listener {
         }
         let mut pending = self.0.lock().unwrap_or_else(|error| error.into_inner());
         if let Event::Title(title) = &event {
+            pending.growth.title(title.len());
             if title.len() <= MAX_TITLE_BYTES
                 && let Some(effect) = classify_osc_payload(&format!("2;{title}"))
             {
-                pending.push_stream(effect);
+                pending.push(Effect::Stream(effect));
             }
             return;
         }
-        let payload = match &event {
-            Event::PtyWrite(bytes) => Some(bytes.capacity()),
-            Event::NativeColorRequest(_, query) => query
-                .prefix
-                .capacity()
-                .checked_add(query.terminator.capacity()),
-            _ => Some(0),
-        };
-        let Some(payload) = payload else {
-            pending.retire();
-            return;
-        };
-        pending.push(Effect::Terminal(event), payload);
+        pending.push(Effect::Terminal(event));
     }
 }
 
@@ -225,16 +262,13 @@ impl StreamObserver for Observer {
 
     fn observe_print(&mut self, character: char) {
         let mut pending = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        if !pending.failed {
-            pending.stream.print(character);
-        }
+        pending.stream.print(character);
+        pending.growth.print(character);
     }
 
     fn observe_execute(&mut self, byte: u8) {
         let mut pending = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        if !pending.failed {
-            pending.stream.execute(byte);
-        }
+        pending.stream.execute(byte);
     }
 
     fn observe_csi(
@@ -245,18 +279,15 @@ impl StreamObserver for Observer {
         action: char,
     ) {
         let mut pending = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        if !pending.failed {
-            pending
-                .stream
-                .csi(params, intermediates, is_ignored, action);
-        }
+        pending
+            .stream
+            .csi(params, intermediates, is_ignored, action);
+        pending.growth.csi(params, intermediates, action);
     }
 
     fn observe_payload(&mut self, payload: &[u8], _: bool) {
         let mut pending = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        if pending.failed {
-            return;
-        }
+        pending.growth.payload(payload);
         let Some(effect) = std::str::from_utf8(payload)
             .ok()
             .and_then(classify_osc_payload)
@@ -264,7 +295,7 @@ impl StreamObserver for Observer {
             return;
         };
         if !matches!(effect, ScanEvent::Title(_)) {
-            pending.push_stream(effect);
+            pending.push(Effect::Stream(effect));
         }
     }
 }
@@ -274,7 +305,12 @@ pub struct TerminalCore {
     terminal: Option<Term<Listener>>,
     parser: Processor,
     pending: Arc<Mutex<Pending>>,
+    size: Size,
     history: usize,
+    kept_history: usize,
+    other_bytes: usize,
+    allowance: usize,
+    spare_bytes: usize,
     limits: Limits,
 }
 
@@ -282,55 +318,58 @@ fn invalid(message: &str) -> AppError {
     AppError::InvalidArgument(message.into())
 }
 
-fn admit(size: &impl Dimensions, history: usize, limits: Limits) -> AppResult<()> {
+fn retired() -> AppError {
+    invalid("terminal core is retired")
+}
+
+fn admit(size: &impl Dimensions, limits: Limits) -> AppResult<()> {
     if size.columns() < alacritty_terminal::term::MIN_COLUMNS
         || size.screen_lines() < alacritty_terminal::term::MIN_SCREEN_LINES
         || limits.feed_bytes == 0
         || limits.effect_bytes == 0
         || limits.effect_count == 0
         || limits.retained_bytes == 0
-        || limits.retained_visits == 0
     {
         return Err(invalid("terminal size or effect limits are invalid"));
     }
-    let cells = size
-        .screen_lines()
-        .checked_mul(GRID_COUNT)
-        .and_then(|rows| rows.checked_add(history))
-        .and_then(|rows| rows.checked_mul(size.columns()))
-        .and_then(|cells| cells.checked_mul(size_of::<Cell>()));
-    if cells.is_none_or(|bytes| bytes > limits.grid_bytes) {
+    if retention::cell_bytes(size, 0) > limits.grid_bytes {
         return Err(invalid("terminal grid exceeds its admission budget"));
     }
     Ok(())
 }
 
+fn selection_visits(grid: &Grid<Cell>) -> usize {
+    grid.columns()
+        .saturating_mul(SELECTION_CELL_VISITS)
+        .saturating_add(SELECTION_ROW_VISITS)
+        .saturating_mul(grid.total_lines())
+}
+
 impl TerminalCore {
     pub fn new(size: Size, history: usize, limits: Limits) -> AppResult<Self> {
-        admit(&size, history, limits)?;
-        let pending = Arc::new(Mutex::new(Pending {
-            effects: Vec::new(),
-            bytes: 0,
-            failed: false,
-            limits,
-            stream: stream::NormalizedStream::default(),
-        }));
+        admit(&size, limits)?;
+        let pending = Arc::new(Mutex::new(Pending::new(limits)));
         let config = Config {
-            scrolling_history: history,
+            scrolling_history: 0,
             osc52: Osc52::Disabled,
             ..Default::default()
         };
         let terminal = Term::new(config, &size, Listener(pending.clone()));
         let mut parser = Processor::new();
         parser.set_stream_observer(Some(Box::new(Observer(pending.clone()))));
-        let core = Self {
+        let mut core = Self {
             terminal: Some(terminal),
             parser,
             pending,
+            size,
             history,
+            kept_history: 0,
+            other_bytes: 0,
+            allowance: 0,
+            spare_bytes: 0,
             limits,
         };
-        core.retained()?;
+        core.settle();
         Ok(core)
     }
 
@@ -371,11 +410,11 @@ impl TerminalCore {
         if bytes.len() > self.limits.feed_bytes {
             return Err(invalid("terminal feed exceeds its chunk limit"));
         }
-        let terminal = self
-            .terminal
-            .as_mut()
-            .ok_or_else(|| invalid("terminal core is retired"))?;
-        self.parser.advance(terminal, bytes);
+        for slice in bytes.chunks(FEED_SLICE_BYTES) {
+            let terminal = self.terminal.as_mut().ok_or_else(retired)?;
+            self.parser.advance(terminal, slice);
+            self.account(slice.len());
+        }
         self.drain()
     }
 
@@ -384,11 +423,9 @@ impl TerminalCore {
     }
 
     pub fn flush_sync_outcome(&mut self) -> AppResult<Outcome> {
-        let terminal = self
-            .terminal
-            .as_mut()
-            .ok_or_else(|| invalid("terminal core is retired"))?;
+        let terminal = self.terminal.as_mut().ok_or_else(retired)?;
         self.parser.stop_sync(terminal);
+        self.account(0);
         self.drain()
     }
 
@@ -397,61 +434,36 @@ impl TerminalCore {
     }
 
     fn drain(&mut self) -> AppResult<Outcome> {
-        self.enforce_retained()?;
+        self.terminal
+            .as_mut()
+            .ok_or_else(retired)?
+            .native_prune_commands();
         let mut pending = self
             .pending
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        if pending.failed {
-            self.terminal = None;
-            return Err(invalid("terminal effect budget overflow retired the core"));
-        }
-        let Some((text, overlap)) = pending.stream.take() else {
-            pending.retire();
-            self.terminal = None;
-            return Err(invalid(
-                "terminal normalized text overflow retired the core",
-            ));
-        };
-        pending.bytes = 0;
-        let outcome = Outcome {
-            effects: std::mem::take(&mut pending.effects),
+        let (text, overlap) = pending.stream.take();
+        Ok(Outcome {
+            effects: pending.take_effects(),
             text,
             overlap,
-        };
-        drop(pending);
-        let admission = self.retained().and_then(|report| {
-            let remaining = taide_native_retained::Limits {
-                bytes: self.limits.retained_bytes.saturating_sub(report.bytes),
-                visits: self.limits.retained_visits.saturating_sub(report.visits),
-            };
-            measure(&outcome, remaining)
-                .map_err(|_| invalid("terminal outcome exceeds its retained handoff budget"))
-        });
-        if let Err(error) = admission {
-            self.retire();
-            return Err(error);
-        }
-        Ok(outcome)
+        })
     }
 
     pub fn resize(&mut self, size: Size) -> AppResult<()> {
-        self.resize_terminal(size)?;
-        self.enforce_retained()
+        self.resize_terminal(size)
     }
 
     pub fn clear_current_row(&mut self) -> AppResult<bool> {
-        let changed = self
+        Ok(self
             .terminal
             .as_mut()
-            .ok_or_else(|| invalid("terminal core is retired"))?
-            .native_clear_current_row();
-        self.enforce_retained()?;
-        Ok(changed)
+            .ok_or_else(retired)?
+            .native_clear_current_row())
     }
 
     pub fn validate_resize(&self, size: Size) -> AppResult<()> {
-        admit(&size, self.history, self.limits)
+        admit(&size, self.limits)
     }
 
     pub fn history(&self) -> usize {
@@ -459,19 +471,15 @@ impl TerminalCore {
     }
 
     /// Changes the scrollback line limit of the running core, trimming the oldest history rows
-    /// when it shrinks. Returns `Ok(false)` for an unchanged limit and leaves the core untouched
-    /// when the new grid would exceed its admission budget.
+    /// when it shrinks. Returns `Ok(false)` for an unchanged limit. A limit that needs more memory
+    /// than the core may hold is accepted and keeps as many of the newest rows as fit.
     pub fn set_history(&mut self, lines: usize) -> AppResult<bool> {
+        self.grid()?;
         if lines == self.history {
             return Ok(false);
         }
-        admit(self.grid()?, lines, self.limits)?;
-        self.terminal
-            .as_mut()
-            .ok_or_else(|| invalid("terminal core is retired"))?
-            .native_set_scrolling_history(lines);
         self.history = lines;
-        self.enforce_retained()?;
+        self.settle();
         Ok(true)
     }
 
@@ -482,48 +490,181 @@ impl TerminalCore {
 
     fn resize_terminal(&mut self, size: Size) -> AppResult<()> {
         self.validate_resize(size)?;
-        self.terminal
-            .as_mut()
-            .ok_or_else(|| invalid("terminal core is retired"))?
-            .resize(size);
+        let limit = self.resized_history(size);
+        let terminal = self.terminal.as_mut().ok_or_else(retired)?;
+        let joined = retention::with_primary(terminal, |grid| {
+            reflow::joined_history(grid, size.columns(), limit)
+        });
+        self.keep(limit.max(joined));
+        self.reserve(size);
+        reflow::resize(
+            self.terminal.as_mut().ok_or_else(retired)?,
+            size,
+            self.kept_history,
+        );
+        self.keep(limit);
+        if self.size.columns != size.columns {
+            let terminal = self.terminal.as_mut().ok_or_else(retired)?;
+            self.spare_bytes =
+                retention::with_primary(terminal, |grid| retention::spare_bytes(grid));
+        }
+        self.size = size;
+        self.settle();
         Ok(())
     }
 
-    pub fn retained(&self) -> AppResult<Report> {
-        measure(
-            self,
-            taide_native_retained::Limits {
-                bytes: self.limits.retained_bytes,
-                visits: self.limits.retained_visits,
-            },
-        )
-        .map_err(|_| invalid("terminal retained payload cannot be admitted"))
+    fn resized_history(&mut self, size: Size) -> usize {
+        let headroom = self.headroom();
+        let estimated = self.fitting_history(size, headroom);
+        if estimated == self.history {
+            return estimated;
+        }
+        self.measure_other();
+        self.fitting_history(size, headroom)
     }
 
-    fn enforce_retained(&mut self) -> AppResult<()> {
+    fn reserve(&mut self, size: Size) {
+        let added = size.columns().saturating_sub(self.size.columns());
+        let doubled = Size {
+            columns: size.columns.saturating_mul(2),
+            ..size
+        };
+        if added == 0 || self.fitting_history(doubled, self.headroom()) == self.history {
+            return;
+        }
+        let spare = self.spare_bytes;
         if let Some(terminal) = self.terminal.as_mut() {
-            terminal.native_prune_commands();
+            retention::with_primary(terminal, |grid| {
+                if grid.total_lines() * added * size_of::<Cell>() > spare {
+                    retention::reserve(grid, size.columns());
+                }
+            });
         }
-        if self.selection_stamp().is_err() {
-            self.retire();
-            return Err(invalid(
-                "terminal selection position overflow retired the core",
-            ));
+    }
+
+    fn compact(&mut self) {
+        self.spare_bytes = 0;
+        if let Some(terminal) = self.terminal.as_mut() {
+            retention::with_primary(terminal, retention::compact);
         }
-        if let Err(error) = self.retained() {
-            self.retire();
-            return Err(error);
+    }
+
+    fn measure_other(&mut self) -> bool {
+        let Some(terminal) = self.terminal.as_mut() else {
+            return false;
+        };
+        let history = retention::with_primary(terminal, |grid| {
+            grid.truncate();
+            grid.history_size()
+        });
+        let Ok(report) = self.retained() else {
+            return false;
+        };
+        self.other_bytes = report
+            .bytes
+            .saturating_sub(retention::cell_bytes(&self.size, history))
+            .saturating_sub(self.spare_bytes);
+        true
+    }
+
+    /// Measures the memory the core owns.
+    pub fn retained(&self) -> AppResult<Report> {
+        retention::measured(self)
+            .map_err(|_| invalid("terminal retained payload cannot be measured"))
+    }
+
+    fn headroom(&self) -> usize {
+        self.limits.retained_bytes / HEADROOM_DIVISOR
+    }
+
+    fn fitting_history(&self, size: Size, headroom: usize) -> usize {
+        let bytes = self
+            .limits
+            .retained_bytes
+            .saturating_sub(self.other_bytes)
+            .saturating_sub(headroom)
+            .min(self.limits.grid_bytes);
+        retention::history_rows(&size, bytes).min(self.history)
+    }
+
+    fn keep(&mut self, lines: usize) -> bool {
+        let Some(terminal) = self.terminal.as_mut() else {
+            return false;
+        };
+        if lines == self.kept_history {
+            return false;
         }
-        Ok(())
+        self.kept_history = lines;
+        let is_trimmed = retention::with_primary(terminal, |grid| grid.history_size()) > lines;
+        terminal.native_set_scrolling_history(lines);
+        if is_trimmed {
+            retention::with_primary(terminal, Grid::truncate);
+        }
+        is_trimmed
+    }
+
+    fn account(&mut self, fed: usize) {
+        let growth = {
+            let mut pending = self
+                .pending
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            pending.growth.feed(fed);
+            pending.growth.bytes()
+        };
+        if growth > self.allowance {
+            self.settle();
+        }
+    }
+
+    fn settle(&mut self) {
+        let headroom = self.headroom();
+        let mut is_released = false;
+        self.keep(self.kept_history.min(self.history));
+        loop {
+            if !self.measure_other() {
+                return;
+            }
+            let spare = self.spare_bytes;
+            let target = self.fitting_history(self.size, headroom + spare);
+            let is_over = self.kept_history > self.fitting_history(self.size, headroom / 2 + spare);
+            if spare != 0 && target < self.history && (is_over || spare > headroom / 2) {
+                self.compact();
+                continue;
+            }
+            if is_over && !is_released {
+                is_released = true;
+                if let Some(terminal) = self.terminal.as_mut() {
+                    retention::release_screens(terminal, headroom);
+                }
+                continue;
+            }
+            if (is_over || target > self.kept_history) && self.keep(target) {
+                continue;
+            }
+            break;
+        }
+        self.allowance = self
+            .limits
+            .retained_bytes
+            .saturating_sub(self.other_bytes)
+            .saturating_sub(self.spare_bytes)
+            .saturating_sub(retention::grid_bytes(&self.size, self.kept_history))
+            .max(headroom / 2);
+        self.pending
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .growth
+            .settle();
     }
 
     pub fn retire(&mut self) {
         self.terminal = None;
         self.parser = Processor::new();
-        self.pending
+        *self
+            .pending
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .retire();
+            .unwrap_or_else(|error| error.into_inner()) = Pending::new(self.limits);
     }
 
     pub fn content(&self) -> AppResult<RenderableContent<'_>> {
@@ -610,12 +751,8 @@ impl TerminalCore {
         point: Point,
         granularity: SelectionGranularity,
     ) -> AppResult<SelectionRange> {
-        selection_bounds::bounds(
-            self.grid()?,
-            point,
-            granularity,
-            self.limits.retained_visits,
-        )
+        let grid = self.grid()?;
+        selection_bounds::bounds(grid, point, granularity, selection_visits(grid))
     }
 
     pub fn selection_stamp(&self) -> AppResult<SelectionStamp> {
@@ -671,7 +808,9 @@ impl TerminalCore {
                 "terminal selection byte limit exceeds the core budget",
             ));
         }
-        selection_text::text(self.grid()?, range, capacity, self.limits.retained_visits).map(Some)
+        let grid = self.grid()?;
+        let visits = selection_visits(grid).saturating_add(capacity);
+        selection_text::text(grid, range, capacity, visits).map(Some)
     }
 
     pub fn mode(&self) -> AppResult<TermMode> {
@@ -710,3 +849,7 @@ impl TerminalCore {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "retention-tests.rs"]
+mod retention_tests;

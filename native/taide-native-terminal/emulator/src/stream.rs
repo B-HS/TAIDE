@@ -2,6 +2,7 @@ use alacritty_terminal::vte::Params;
 use taide_model::terminal_scan::TEXT_OVERLAP_BYTES;
 
 pub const MAX_PENDING_TEXT_BYTES: usize = 65_536;
+const KEPT_TEXT_BYTES: usize = MAX_PENDING_TEXT_BYTES / 2;
 const DEFAULT_ROW: u32 = 1;
 const SCREEN_SWITCH_MODES: &[u16] = &[47, 1047, 1049];
 
@@ -10,7 +11,6 @@ pub(super) struct NormalizedStream {
     text: String,
     tail: String,
     row: Option<u32>,
-    is_overflowed: bool,
 }
 
 impl NormalizedStream {
@@ -77,10 +77,7 @@ impl NormalizedStream {
         }
     }
 
-    pub(super) fn take(&mut self) -> Option<(String, String)> {
-        if self.is_overflowed {
-            return None;
-        }
+    pub(super) fn take(&mut self) -> (String, String) {
         let text = std::mem::take(&mut self.text);
         let overlap = std::mem::take(&mut self.tail);
         let mut joined = overlap.clone();
@@ -90,19 +87,22 @@ impl NormalizedStream {
             start += 1;
         }
         self.tail = joined[start..].to_string();
-        Some((text, overlap))
+        (text, overlap)
     }
 
     fn push(&mut self, character: char) {
-        if self.is_overflowed {
-            return;
-        }
         if self.text.len() + character.len_utf8() > MAX_PENDING_TEXT_BYTES {
-            self.text.clear();
-            self.is_overflowed = true;
-            return;
+            self.drop_oldest();
         }
         self.text.push(character);
+    }
+
+    fn drop_oldest(&mut self) {
+        let start = self
+            .text
+            .ceil_char_boundary(self.text.len().saturating_sub(KEPT_TEXT_BYTES));
+        self.text.drain(..start);
+        self.tail.clear();
     }
 
     fn space(&mut self) {

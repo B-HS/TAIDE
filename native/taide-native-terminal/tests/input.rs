@@ -395,16 +395,9 @@ fn actual_core의_live_mode_입력은_paste_focus_utf8와_retire를_보존한다
         core.encode_input(NativeInput::Focus(false), CAPACITY),
         Ok(InputAction::Ignore)
     );
-    let mut retired = TerminalCore::new(
-        size,
-        HISTORY,
-        Limits {
-            effect_count: 1,
-            ..Limits::default()
-        },
-    )
-    .unwrap();
-    assert!(retired.advance(b"\x07\x07").is_err());
+    let mut retired = TerminalCore::new(size, HISTORY, Limits::default()).unwrap();
+    retired.retire();
+    assert!(retired.advance(b"later").is_err());
     assert_eq!(
         retired.encode_input(NativeInput::CommittedText(COMMITTED), CAPACITY),
         Err(InputError::Retired)

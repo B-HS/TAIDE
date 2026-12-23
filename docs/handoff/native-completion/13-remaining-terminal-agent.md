@@ -718,8 +718,9 @@ self.apply_terminal_option_as_alt(ui.ctx(), native_window.as_deref());
 14. 사양과 다른 소유·설계가 실제로 들어간 경우(56의 CLI 백엔드 위치, 68의 수신함 위치)는 사양 문서보다 실제 코드를 따르고 차이를 QA에 남깁니다.
 15. git lane 병합이 이 영역 검사 파일도 바꿨습니다: `application-terminal-agent-tests.rs`의 `PaintSink` 리터럴(51 검사, 873행 부근)에서 `title_branches` 필드가 이미 `git_cache`로 바뀌었습니다(병합 완료). 줄 번호는 심볼로 다시 찾습니다.
 16. 같은 vendored 변경을 두 영역이 따로 설계하지 않습니다. 보조 창 창 핸들은 shell-5가 `eframe::immediate_viewport_window()`로 만들고(10번 문서 3.2 (d) 2.1), 19 2단계는 그것을 호출만 합니다. 보조 창 raw input hook(마우스 보고)도 shell-5 범위입니다.
-17. 실행 중 scrollback의 `rejected_history`는 값 기준이라, 좁은 창에서 거절된 값은 창을 넓혀도 설정값이 바뀌기 전까지 다시 적용되지 않습니다(terminal-core QA 테스트 부채). 이 영역 남은 행은 아니지만 터미널 코어를 고칠 때 함께 보는 위험입니다.
+17. 실행 중 scrollback의 `rejected_history`는 값 기준이라, 좁은 창에서 거절된 값은 창을 넓혀도 설정값이 바뀌기 전까지 다시 적용되지 않습니다(terminal-core QA 테스트 부채). 이 영역 남은 행은 아니지만 터미널 코어를 고칠 때 함께 보는 위험입니다. 갱신(2026-12-23): `rejected_history`를 없앴습니다. 큰 값도 받아들이고 메모리 상한 안에서 남길 줄 수를 정하며, 창 크기가 바뀔 때마다 다시 계산합니다(폭을 줄인 행에 남은 할당은 `spare_bytes`로 따로 셈). 출력·벨·깨진 바이트가 한도를 넘어도 셸을 끝내지 않습니다(QA `2026-12-23-native-lane-fix-desktop-34-core.md`).
 18. 검사 helper에 `///` 설명을 쓰지 않습니다(공개 API가 아님). 기존 settings 검사 helper에 남은 `///`(`application-settings-sections-tests.rs` 43-44·53·307-308)는 범위 밖 기존 주석이라 지우지 않습니다.
+19. 갱신(2026-12-23): 터미널 크기 변경은 `emulator/src/reflow.rs`가 `Term::resize` 앞뒤에서 xterm 규칙에 맞춥니다. vendor의 grid를 고치지 말고 여기서 고치며, 기준 화면은 `docs/utils/2026-12-23-xterm-resize-oracle.mjs`로 다시 만듭니다(QA `2026-12-23-native-lane-fix-desktop-34-display.md`).
 
 ---
 

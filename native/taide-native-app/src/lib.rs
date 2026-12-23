@@ -127,6 +127,12 @@ mod editor_unicode_highlight;
 mod editor_view_state;
 #[path = "editor-view-state-sync.rs"]
 mod editor_view_state_sync;
+#[cfg(target_os = "macos")]
+#[path = "emoji-glyphs.rs"]
+mod emoji_glyphs;
+#[cfg(target_os = "macos")]
+#[path = "emoji-system.rs"]
+mod emoji_system;
 #[path = "event-relay.rs"]
 pub mod event_relay;
 pub mod events;
