@@ -78,5 +78,16 @@
 | 72-light-settings | 0.0894 | 0.0891 | 0.079 |
 
 - 57개 화면 가운데 `43-palette-commands` 를 뺀 모든 화면에서 처음보다 줄었습니다. `43-palette-commands` 는 원본 캡처가 다른 화면(단축키 편집기)이라 비교에 쓸 수 없습니다.
-- 비율이 큰 `72-light-settings`, `16-graph-menu`, `65-split-right` 는 원본이 창을 나눴거나 다른 탭을 연 상태입니다. 나란히 놓고 보면 모양은 같습니다.
+- 비율이 큰 `72-light-settings`, `65-split-right` 는 원본이 창을 나눴거나 다른 탭을 연 상태라 크게 나옵니다. 비율만으로는 아래 3절의 차이를 알 수 없었고, 확대해 비교하면서 찾았습니다.
 - `20-settings-13`(성능 진단)은 원본 개발 모드에만 있는 화면이라 찍지 않습니다.
+
+## 3. 확대해 비교하면서 찾은 차이
+
+| 차이 | 원본 | native | 처리 |
+| --- | --- | --- | --- |
+| 선택하지 않은 탭의 제목 색 | 흐림(캡처 `#7a7e94`, 테마 값 `#7f849c`) | `#cdd6f4`(선택된 탭과 같음) | lane 30(`bcc99963`)에서 생긴 회귀. `fix-desktop-39` |
+| 우클릭한 행의 바탕(메뉴가 열린 동안) | 탐색기 `#454758`, Git `#595b6e` | 둘 다 `#313244` | `fix-desktop-39` |
+| 제목이 짧은 탭의 닫기 위치 | 탭 왼쪽에서 67px | 75px | `fix-desktop-39` |
+| 탐색기·탭·그래프 우클릭 메뉴의 항목 아이콘 | 있음 | 없음 | 사용자 결정(`docs/acknowledge/2026-12-15-native-menu-icons-removed.md`). 그대로 둠 |
+
+눈으로 확대해 본 화면은 `16-graph-menu`, `14-git-row-menu`, `56-explorer-menu`, `57-tab-menu`, `40-keybindings`, `42-theme-editor`, `72-light-settings`, `55-terminal` 입니다. 나머지 화면은 비율만 봤으므로 출시 직전 재확인에서 봅니다.
