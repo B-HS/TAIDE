@@ -262,7 +262,10 @@ fn finish(frames: &mut Vec<Frame>) {
         Kind::Code(language) => Some(Block::Code {
             style: Default::default(),
             language,
-            text: frame.text,
+            text: frame
+                .text
+                .strip_suffix('\n')
+                .map_or_else(|| frame.text.clone(), str::to_owned),
         }),
         Kind::Table(columns) => Some(Block::Table {
             columns,

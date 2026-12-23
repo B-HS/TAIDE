@@ -1016,6 +1016,8 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 | `editor.action.increaseHoverVerbosityLevel` / `decrease..` | 없음 | 공급자가 verbosity를 지원할 때만 효과, TAIDE hover는 LSP라 무효과 | 결정 2 A: 비활성 유지, 비고 |
 | `taide.gitStageSelection` / `taide.toggleBlame` / `taide.openFileHistory` | 없음 | git 기능 | 병합으로 `Run::Git(GitRun::{StageSelection, ToggleBlame, OpenFileHistory})`(`UI/command-registry.rs` 476~480). 실행 확인만 |
 
+갱신(2026-12-23): lane fix-desktop-33 widgets 묶음이 `gotoLine`으로 연 팔레트에 줄 범위 안내와 입력 중 미리 보기를 더했습니다. 새 문서에서도 됩니다. `QA/2026-12-23-native-lane-fix-desktop-33-widgets.md`.
+
 - 활성 조건 주의: `goToLocation`·`toggleAlwaysShowToolbar`·`showOrFocusStandaloneColorPicker`·`toggleTabFocusMode`·`unicodeHighlight.*`는 원본 Action2(항상 활성)라 `EDITOR_ACTIONS_WITHOUT_SUPPORT_GATE`(`UI/command-registry.rs` 25~47)에 있습니다. 실행 경로가 없으면 `runnable`이 `None`이라 팔레트에서 비활성으로 보입니다. 실행을 연결하면 자동으로 활성이 됩니다. 결정 2 A의 무동작 항목(`goToLocation`)은 실행을 연결하지 않아 비활성으로 남깁니다.
 - (d) 구현 순서:
     1. 실패 검사 먼저: UI `command_registry` 검사에 "`Unavailable`인 `monaco.*` id 목록 = 이 표에서 '결정'·'의존'으로 남기는 id 집합"을 단언하는 전수 검사(현재 실행되지 않는 25개 목록으로 시작, 현재 값 22개(2026-11-04), 구현할 때마다 줄임). 이름 예: `실행되지_않는_monaco_액션은_결정과_의존으로_남긴_목록뿐이다`.

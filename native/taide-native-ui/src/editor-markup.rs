@@ -25,6 +25,10 @@ const HEADING_SCALE: [f32; 6] = [2.0, 1.5, 1.17, 1.0, 0.83, 0.67];
 const HEADING_LINE_HEIGHT: f32 = 1.1;
 const INPUT_COLUMN_GLYPH: &str = "0";
 const PLACEHOLDER_OPACITY: f32 = 0.5;
+const RULE_WIDTH: f32 = 1.0;
+const RULE_PULL: f32 = 4.0;
+const RULE_BLEED: f32 = 8.0;
+const RULE_OPACITY: f32 = 0.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Colors {
@@ -438,7 +442,7 @@ fn block_width(
                 });
                 job = code_job(ui, job, *style);
                 job.wrap.max_width = f32::INFINITY;
-                ui.fonts_mut(|fonts| fonts.layout_job(job).size().x) + f32::from(CODE_PADDING) * 2.0
+                ui.fonts_mut(|fonts| fonts.layout_job(job).size().x)
             }
             Block::Table { header, rows, .. } => {
                 let mut widths = vec![0.0f32; header.len()];
@@ -470,7 +474,14 @@ fn blocks(
     colors: Colors,
     provider: &mut (impl Provider + ?Sized),
 ) {
+    let mut rules = Vec::new();
     for (index, block) in contents.iter().enumerate() {
+        if matches!(block, Block::Rule) {
+            let (_, rule) = ui.allocate_space(egui::vec2(0.0, RULE_WIDTH));
+            ui.add_space(-RULE_PULL);
+            rules.push(rule);
+            continue;
+        }
         ui.push_id(index, |ui| match block {
             Block::Inline(contents) | Block::Paragraph(contents) => inlines(
                 ui,
@@ -569,30 +580,28 @@ fn blocks(
                 text,
                 style,
             } => {
-                egui::Frame::new()
-                    .fill(colors.code_background)
-                    .inner_margin(CODE_PADDING)
-                    .show(ui, |ui| {
-                        if let Some(job) = provider.code(ui, language, text) {
-                            ui.add(egui::Label::new(code_job(ui, job, *style)).selectable(true));
-                        } else {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(text)
-                                        .font(FontId::new(
-                                            appearance.font.size,
-                                            if style.bold {
-                                                crate::font_families::editor_bold(ui)
-                                            } else {
-                                                appearance.font.family.clone()
-                                            },
-                                        ))
-                                        .color(colors.foreground),
-                                )
-                                .selectable(true),
-                            );
-                        }
-                    });
+                if let Some(job) = provider.code(ui, language, text) {
+                    ui.add(
+                        crate::line_text::Label::new(code_job(ui, job, *style)).selectable(true),
+                    );
+                } else {
+                    ui.add(
+                        crate::line_text::Label::new(
+                            RichText::new(text)
+                                .font(FontId::new(
+                                    appearance.font.size,
+                                    if style.bold {
+                                        crate::font_families::editor_bold(ui)
+                                    } else {
+                                        appearance.font.family.clone()
+                                    },
+                                ))
+                                .line_height(Some(appearance.line_height))
+                                .color(colors.foreground),
+                        )
+                        .selectable(true),
+                    );
+                }
             }
             Block::Table {
                 columns,
@@ -633,10 +642,16 @@ fn blocks(
                     }
                 });
             }
-            Block::Rule => {
-                ui.separator();
-            }
+            Block::Rule => {}
         });
+    }
+    let width = ui.min_rect().x_range().expand(RULE_BLEED);
+    for rule in rules {
+        ui.painter().rect_filled(
+            egui::Rect::from_x_y_ranges(width, rule.y_range()),
+            0.0,
+            colors.border.gamma_multiply(RULE_OPACITY),
+        );
     }
 }
 
@@ -674,9 +689,9 @@ fn span_text(
 }
 
 fn show_span(ui: &mut Ui, span: &Span, text: RichText, provider: &mut (impl Provider + ?Sized)) {
-    let label = egui::Label::new(text).selectable(true);
+    let label = crate::line_text::Label::new(text).selectable(true);
     let Some(link) = &span.link else {
-        ui.add(label);
+        ui.add(label.sense(egui::Sense::hover()));
         return;
     };
     let response = ui.add(label.sense(egui::Sense::click()));
@@ -871,3 +886,7 @@ fn inlines(
         }
     });
 }
+
+#[cfg(test)]
+#[path = "editor-markup-tests.rs"]
+mod tests;

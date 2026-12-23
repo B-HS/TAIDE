@@ -296,7 +296,7 @@ fn decode_position(value: &Value) -> Option<Position> {
 fn decode_range(value: &Value) -> Option<Range> {
     let start = decode_position(value.get("start")?)?;
     let end = decode_position(value.get("end")?)?;
-    Some(Range::new(start, end.max(start)))
+    Some(Range::new(start.min(end), start.max(end)))
 }
 
 fn decode_related(value: &Value) -> Option<DiagnosticRelatedInformation> {
@@ -492,15 +492,23 @@ mod tests {
         let decoded = diagnostics(json!({"uri":DOCUMENT_URI,"version":null,"diagnostics":[
             {"range":{"start":{"line":0,"character":5},"end":{"line":0,"character":0}},"message":"reversed",
                 "severity":null,"code":null,"codeDescription":null,"source":null,"tags":null,"relatedInformation":null,"data":null},
+            {"range":{"start":{"line":3,"character":2},"end":{"line":1,"character":7}},"message":"reversed lines"},
             {"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":u64::MAX}},"message":"line end",
                 "relatedInformation":[{"location":{"uri":"not a uri"},"message":"broken"}]},
             {"message":"without range"}
         ]}));
         assert_eq!(decoded.version, None);
-        let [reversed, line_end] = decoded.diagnostics.as_slice() else {
+        let [reversed, reversed_lines, line_end] = decoded.diagnostics.as_slice() else {
             panic!("only the item without a range is dropped");
         };
-        assert_eq!(reversed.range.end, reversed.range.start);
+        assert_eq!(
+            reversed.range,
+            Range::new(Position::new(0, 0), Position::new(0, 5))
+        );
+        assert_eq!(
+            reversed_lines.range,
+            Range::new(Position::new(1, 7), Position::new(3, 2))
+        );
         assert_eq!(
             (&reversed.severity, &reversed.code, &reversed.source),
             (&None, &None, &None)

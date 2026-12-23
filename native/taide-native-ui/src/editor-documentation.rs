@@ -4,19 +4,29 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{Color32, Event, FontId, Id, Key, Modifiers, Pos2, Rect, Ui, Vec2, pos2, vec2};
-use taide_native_editor::document::{DocumentId, EditorError};
+use taide_native_editor::decoration::{
+    Decoration, DecorationKind, DecorationLayer, InlineStyle, Stickiness,
+};
+use taide_native_editor::diagnostics::{Marker, MarkerSet};
+use taide_native_editor::document::{DocumentId, DocumentSnapshot, EditorError};
 use taide_native_editor::documentation::{
     Command, Kind, RichDocument, SignatureCommand, SignatureTriggers, Signatures,
 };
+use taide_native_editor::editing::line_content_range;
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::{SelectionSet, ViewId};
 
 use crate::editor_geometry::EditorGeometry;
-use crate::editor_surface::{EditorAppearance, WidgetFrame};
+use crate::editor_surface::{EditorAppearance, EditorDisplayOptions, WidgetFrame};
 use crate::sash;
 
 use crate::editor_markup as markup;
 pub use crate::editor_markup::Colors;
+
+#[path = "editor-documentation-rows.rs"]
+mod rows;
+
+pub(crate) use rows::ProblemAction;
 
 const HOVER_REQUEST_DELAY: f64 = 0.150;
 const HOVER_VISIBLE_DELAY: f64 = 0.300;
@@ -30,12 +40,14 @@ const SIGNATURE_WIDTH: f32 = 440.0;
 const MINIMUM_MAX_HEIGHT: f32 = 250.0;
 const HEIGHT_DIVISOR: f32 = 4.0;
 const BORDER_WIDTH: f32 = 1.0;
-const PADDING: i8 = 5;
-const CORNER_RADIUS: u8 = 6;
-const BUTTON_SIZE: f32 = 22.0;
+const CHECKING_DELAY: f64 = 0.200;
 const MINIMUM_HOVER_WIDTH: f32 = 150.0;
 const MINIMUM_HOVER_HEIGHT_PADDING: f32 = 8.0;
 const LAST_HOVER_SIZE: &str = "documentation-hover-last-size";
+const HOVER_ID: &str = "documentation-hover";
+const AREA_SALT: &str = "area";
+const KEPT_KEYS: &str = "documentation-hover-kept-keys";
+const CLOSER_TOLERANCE: f32 = 4.0;
 const SCROLL_PAGE_FRACTION: f32 = 0.9;
 const HOVER_FILTER: egui::EventFilter = egui::EventFilter {
     tab: true,
@@ -78,7 +90,27 @@ pub struct Geometry {
     pub signature: Option<Rect>,
 }
 
+/// What the quick fix slot under a problem shows (monaco `markerHoverParticipant.js`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuickFixes {
+    Checking,
+    Unavailable,
+    Available,
+}
+
 pub trait Provider {
+    /// The shortcut of an editor action, which its button in the hover names after the label.
+    fn shortcut(&self, _action: &str) -> Option<String> {
+        None
+    }
+    /// Looks for the quick fixes of `marker` and returns what is known of them; asked every frame the
+    /// hover shows the problem.
+    fn quick_fixes(&mut self, _store: &EditorStore, _view: ViewId, _marker: &Marker) -> QuickFixes {
+        QuickFixes::Unavailable
+    }
+    /// Opens the quick fixes [`Self::quick_fixes`] found as a menu below `anchor`; the hover they
+    /// were found for is closed only after this.
+    fn show_quick_fixes(&mut self, _store: &EditorStore, _view: ViewId, _anchor: Rect) {}
     fn available(&self, store: &EditorStore, view: ViewId, kind: Kind) -> bool;
     fn version(&self, store: &EditorStore, view: ViewId) -> String;
     fn triggers(&self, store: &EditorStore, view: ViewId) -> SignatureTriggers;
@@ -109,6 +141,90 @@ pub trait Provider {
     }
 }
 
+/// The provider of an editor without documentation, whose hover shows only problems.
+pub(crate) struct NoDocumentation;
+
+impl NoDocumentation {
+    /// The provider for as long as any request; it has no size, so leaking it leaks nothing.
+    pub(crate) fn provider() -> &'static mut dyn Provider {
+        Box::leak(Box::new(Self))
+    }
+}
+
+impl Provider for NoDocumentation {
+    fn available(&self, _: &EditorStore, _: ViewId, _: Kind) -> bool {
+        false
+    }
+    fn version(&self, _: &EditorStore, _: ViewId) -> String {
+        String::new()
+    }
+    fn triggers(&self, _: &EditorStore, _: ViewId) -> SignatureTriggers {
+        SignatureTriggers::default()
+    }
+    fn word(&self, _: &EditorStore, _: ViewId, _: usize) -> Option<Range<usize>> {
+        None
+    }
+    fn request(
+        &mut self,
+        _: &EditorStore,
+        _: ViewId,
+        _: Kind,
+        _: usize,
+        _: bool,
+    ) -> Result<bool, EditorError> {
+        Ok(false)
+    }
+    fn current(&self, _: &EditorStore, _: ViewId, _: Kind) -> Option<Widget> {
+        None
+    }
+    fn close(&mut self, _: ViewId, _: Kind) {}
+    fn cycle(&mut self, _: &EditorStore, _: ViewId, _: bool) -> bool {
+        false
+    }
+    fn open_link(&mut self, _: &Ui, _: &str) -> bool {
+        false
+    }
+}
+
+/// The problems of the shown document and whether their hover may open the problem widget.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Problems<'a> {
+    pub markers: Option<&'a MarkerSet>,
+    pub can_view: bool,
+    pub empty_width: f32,
+}
+
+impl Problems<'_> {
+    fn at(self, byte: usize) -> Vec<Marker> {
+        self.markers
+            .into_iter()
+            .flat_map(MarkerSet::markers)
+            .filter(|marker| marker.bytes.start <= byte && byte <= marker.bytes.end)
+            .cloned()
+            .collect()
+    }
+
+    fn past_text(self, geometry: &EditorGeometry, position: Pos2) -> Option<usize> {
+        if !geometry.content_rect.contains(position) {
+            return None;
+        }
+        self.markers?.markers().iter().find_map(|marker| {
+            let byte = marker.bytes.start;
+            let caret = geometry
+                .caret_rect(byte)
+                .filter(|_| marker.bytes.is_empty())?;
+            Rect::from_min_size(caret.min, vec2(self.empty_width, caret.height()))
+                .contains(position)
+                .then_some(byte)
+        })
+    }
+
+    fn is_empty(self) -> bool {
+        self.markers
+            .is_none_or(|markers| markers.markers().is_empty())
+    }
+}
+
 #[derive(Clone)]
 struct Scene {
     document: DocumentId,
@@ -127,7 +243,55 @@ struct Hover {
     requested: bool,
     keyboard: bool,
     immediate: bool,
-    hide_at: Option<f64>,
+    origin: Option<Pos2>,
+}
+
+/// The mouse as monaco `contentHoverController.js` follows it: only a move starts or replaces a
+/// hover (`_mouseMoveEvent`), and a move while one is open waits before it acts
+/// (`_reactToEditorMouseMoveRunner`).
+#[derive(Clone, Default)]
+struct Mouse {
+    position: Option<Pos2>,
+    moved: Option<(usize, Pos2)>,
+    react_at: Option<f64>,
+    closest: Option<f32>,
+    settled: Option<Pos2>,
+    keys: Vec<usize>,
+    is_inside: bool,
+    has_moved: bool,
+    is_down: bool,
+    has_pressed_hover: bool,
+    has_clicked_hover: bool,
+}
+
+impl Mouse {
+    fn cancel(&mut self) {
+        self.moved = None;
+        self.react_at = None;
+    }
+
+    fn follow(&mut self, index: usize, event: &Event) {
+        match event {
+            Event::PointerMoved(position) if self.position != Some(*position) => {
+                self.position = Some(*position);
+                self.has_moved = true;
+                if !self.is_down {
+                    self.moved = Some((index, *position));
+                }
+            }
+            Event::PointerButton { pressed, .. } => self.is_down = *pressed,
+            Event::PointerGone => {
+                self.position = None;
+                self.has_moved = true;
+                self.cancel();
+            }
+            Event::WindowFocused(false) => {
+                self.is_down = false;
+                self.cancel();
+            }
+            _ => {}
+        }
+    }
 }
 
 #[derive(Default, Clone)]
@@ -135,16 +299,60 @@ struct HoverResize {
     size: Option<Vec2>,
     start: Option<Vec2>,
     is_loading: bool,
+    problems: Vec<Marker>,
     documents: Vec<Arc<RichDocument>>,
 }
 
+/// Marks the key event at `index` of this frame as one that leaves an open hover alone, as monaco
+/// `contentHoverController.js` `_isPotentialKeyboardShortcut` does for the first key of a chord and
+/// for the hover action itself.
+pub fn keep_hover(context: &egui::Context, index: usize) {
+    let id = Id::new(KEPT_KEYS).with(context.viewport_id());
+    let frame = context.cumulative_frame_nr();
+    context.data_mut(|data| {
+        let kept = data.get_temp_mut_or_default::<(u64, Vec<usize>)>(id);
+        if kept.0 != frame {
+            *kept = (frame, Vec::new());
+        }
+        kept.1.push(index);
+    });
+}
+
+/// Whether the hover of the editor `body` was painted this pass. A definition preview waits for it,
+/// since monaco shows both in one widget.
+pub(crate) fn is_shown(context: &egui::Context, body: Id) -> bool {
+    let area = body.with(HOVER_ID).with(AREA_SALT);
+    let layer = egui::LayerId::new(egui::Order::Tooltip, area);
+    context.memory(|memory| memory.areas().is_visible(&layer))
+}
+
+fn is_modifier(key: Key) -> bool {
+    matches!(
+        key,
+        Key::ShiftLeft
+            | Key::ShiftRight
+            | Key::ControlLeft
+            | Key::ControlRight
+            | Key::AltLeft
+            | Key::AltRight
+            | Key::SuperLeft
+            | Key::SuperRight
+    )
+}
+
+fn is_kept(context: &egui::Context, index: usize) -> bool {
+    let id = Id::new(KEPT_KEYS).with(context.viewport_id());
+    let frame = context.cumulative_frame_nr();
+    context
+        .data(|data| data.get_temp::<(u64, Vec<usize>)>(id))
+        .is_some_and(|(kept, keys)| kept == frame && keys.contains(&index))
+}
+
 impl HoverResize {
-    fn show(&mut self, widget: &Widget, is_loading: bool) {
-        let documents: Vec<_> = match &widget.content {
-            Some(Content::Hover(parts)) => parts.iter().flat_map(|part| &part.documents).collect(),
-            _ => Vec::new(),
-        };
+    fn show(&mut self, parts: &[Part], problems: &[Marker], is_loading: bool) {
+        let documents: Vec<_> = parts.iter().flat_map(|part| &part.documents).collect();
         let is_same = self.is_loading == is_loading
+            && self.problems == problems
             && self.documents.len() == documents.len()
             && self
                 .documents
@@ -154,6 +362,7 @@ impl HoverResize {
         if !is_same {
             self.size = None;
             self.is_loading = is_loading;
+            self.problems = problems.to_vec();
             self.documents = documents.into_iter().cloned().collect();
         }
     }
@@ -162,12 +371,17 @@ impl HoverResize {
 #[derive(Default, Clone)]
 pub(crate) struct State {
     scene: Option<Scene>,
+    mouse: Mouse,
     hover: Option<Hover>,
     hover_resize: HoverResize,
     hover_rect: Option<Rect>,
     hover_focus: Option<Id>,
     focus_requested: bool,
     hover_scroll: Vec2,
+    described: Option<Range<usize>>,
+    checking_since: Option<f64>,
+    status_labels: Option<rows::StatusLabels>,
+    is_problem_at_caret: bool,
     signature_due: Option<f64>,
     signature: Option<Widget>,
     signature_rect: Option<Rect>,
@@ -182,16 +396,45 @@ pub(crate) struct Input {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct PopupColors {
+pub(crate) struct PopupOptions<'a> {
     pub markup: Colors,
+    /// The bar with the buttons of a problem (monaco `editorHoverWidget.statusBarBackground`).
+    pub status_background: Color32,
+    /// A button under the pointer (monaco `toolbar.hoverBackground`).
+    pub button_hover: Color32,
     pub sash: Option<Color32>,
+    pub problems: Problems<'a>,
 }
 
-/// The popups' focus ids and the link targets clicked in them, opened after the paint stage
-/// finished.
+/// The popups' colors out of an editor's `options`. An editor whose hover shows only problems may
+/// come without documentation colors.
+pub(crate) fn popup_colors(options: &EditorDisplayOptions) -> Option<PopupOptions<'static>> {
+    let markup = options.documentation_colors.or_else(|| {
+        options.diagnostic_colors.map(|colors| Colors {
+            background: colors.background,
+            foreground: colors.foreground,
+            border: colors.border,
+            highlight: colors.foreground,
+            link: colors.foreground,
+            code_background: colors.background,
+            shadow: Color32::TRANSPARENT,
+        })
+    })?;
+    let chrome = options.problem_colors;
+    Some(PopupOptions {
+        markup,
+        status_background: chrome.map_or(markup.background, |colors| colors.background),
+        button_hover: chrome.map_or(Color32::TRANSPARENT, |colors| colors.hover),
+        sash: options.sash_hover,
+        problems: Problems::default(),
+    })
+}
+
+/// The popups' focus ids and what was clicked in them, done after the paint stage finished.
 pub(crate) struct Output {
     pub focus_ids: Vec<Id>,
     pub links: Vec<String>,
+    pub action: Option<ProblemAction>,
 }
 
 /// A markup provider that records the links clicked in its content instead of opening them, so
@@ -238,6 +481,13 @@ impl State {
             signature: self.signature_rect,
         }
     }
+
+    /// The text the shown hover describes, highlighted while it is open (monaco
+    /// `contentHoverRendered.js` `_createEditorDecorations`).
+    pub(crate) fn highlight(&self) -> Option<Range<usize>> {
+        self.hover_rect.and(self.described.clone())
+    }
+
     fn close_hover(
         &mut self,
         ui: &Ui,
@@ -257,10 +507,22 @@ impl State {
 
     fn reset_hover(&mut self, provider: &mut dyn Provider, view: ViewId) {
         provider.close(view, Kind::Hover);
+        self.forget_hover();
+    }
+
+    fn forget_hover(&mut self) {
+        self.mouse.react_at = None;
+        self.mouse.closest = None;
+        self.mouse.settled = None;
+        self.mouse.has_pressed_hover = false;
+        self.mouse.has_clicked_hover = false;
         self.hover = None;
         self.hover_resize = HoverResize::default();
         self.hover_rect = None;
         self.hover_scroll = Vec2::ZERO;
+        self.described = None;
+        self.checking_since = None;
+        self.status_labels = None;
         self.focus_requested = false;
         self.hover_focus = None;
     }
@@ -271,6 +533,96 @@ impl State {
         self.signature_due = None;
         self.signature_rect = None;
         self.signature_scroll = Vec2::ZERO;
+    }
+
+    /// Settles the hover for the pointer at `position`, as monaco `contentHoverWidgetWrapper.js`
+    /// `_startShowingOrUpdateHover` does: the hover of the same word stays, one the pointer is
+    /// coming closer to stays until the pointer rests on another word, and any other is replaced.
+    fn point_at(
+        &mut self,
+        ui: &Ui,
+        WidgetFrame {
+            store,
+            view,
+            editor: body,
+            geometry,
+        }: WidgetFrame<'_>,
+        provider: &mut dyn Provider,
+        problems: Problems<'_>,
+        position: Pos2,
+    ) {
+        let time = ui.input(|input| input.time);
+        let is_covered = ui
+            .ctx()
+            .layer_id_at(position)
+            .is_some_and(|layer| layer != ui.layer_id());
+        let byte = geometry
+            .content_byte_at(position)
+            .or_else(|| problems.past_text(geometry, position))
+            .filter(|_| !is_covered);
+        if let (Some(byte), Some(hover)) = (byte, &self.hover)
+            && (hover.keyboard || hover.byte == byte || hover.range.contains(&byte))
+        {
+            return;
+        }
+        if self.is_getting_closer(position) {
+            if byte.is_none() {
+                return;
+            }
+            if self.mouse.settled.replace(position) != Some(position) {
+                self.mouse.react_at = Some(time + HOVER_HIDE_DELAY);
+                ui.ctx()
+                    .request_repaint_after(Duration::from_secs_f64(HOVER_HIDE_DELAY));
+                return;
+            }
+        }
+        let shown = self
+            .hover_rect
+            .and(self.hover.as_ref())
+            .map_or_else(Vec::new, |hover| problems.at(hover.byte));
+        self.close_hover(ui, body, provider, view);
+        if let Some(byte) = byte {
+            self.hover = Some(Hover {
+                byte,
+                range: provider.word(store, view, byte).unwrap_or(byte..byte),
+                started: time,
+                requested: false,
+                keyboard: false,
+                immediate: problems
+                    .at(byte)
+                    .iter()
+                    .any(|problem| shown.contains(problem)),
+                origin: Some(position),
+            });
+        }
+    }
+
+    fn is_getting_closer(&mut self, position: Pos2) -> bool {
+        let Some(rect) = self.hover_rect else {
+            return false;
+        };
+        let distance = rect.distance_to_pos(position);
+        let origin = self.hover.as_ref().and_then(|hover| hover.origin);
+        let Some(closest) = self
+            .mouse
+            .closest
+            .or_else(|| origin.map(|origin| rect.distance_to_pos(origin)))
+        else {
+            self.mouse.closest = Some(distance);
+            return false;
+        };
+        if distance > closest + CLOSER_TOLERANCE {
+            return false;
+        }
+        self.mouse.closest = Some(closest.min(distance));
+        true
+    }
+
+    fn is_hover_content(&self, ui: &Ui, position: Pos2) -> bool {
+        self.hover_rect.is_some_and(|rect| rect.contains(position))
+            && !self
+                .hover_focus
+                .is_some_and(|id| sash::edges_contain(ui.ctx(), id, position))
     }
 
     fn hover_contains(&self, ui: &Ui, position: Pos2) -> bool {
@@ -312,7 +664,8 @@ impl State {
                     }
                     return Ok(true);
                 }
-                if !provider.request(store, view, Kind::Hover, byte, true)? {
+                let is_requested = provider.request(store, view, Kind::Hover, byte, true)?;
+                if !is_requested && !self.is_problem_at_caret {
                     return Ok(false);
                 }
                 let time = ui.input(|input| input.time);
@@ -323,7 +676,7 @@ impl State {
                     requested: true,
                     keyboard: true,
                     immediate: true,
-                    hide_at: None,
+                    origin: None,
                 });
                 Ok(true)
             }
@@ -376,6 +729,7 @@ impl State {
             scene.revision != document.revision || scene.selection != current.selection
         }) {
             result.release_from_start |= self.close_hover(ui, body, provider, view);
+            self.mouse.cancel();
             if self.signature.is_some() {
                 self.signature_due = Some(ui.input(|input| input.time) + SIGNATURE_DELAY);
             }
@@ -391,7 +745,14 @@ impl State {
         let body_route = ui.ctx().keyboard_input_route(body);
         let body_start = Some(body) == ui.ctx().keyboard_focus_before_events();
         let mut released = result.release_from_start;
+        if !events
+            .iter()
+            .any(|event| matches!(event, Event::PointerButton { .. }))
+        {
+            self.mouse.is_down = ui.input(|input| input.pointer.any_down());
+        }
         for (index, event) in events.iter().enumerate() {
+            self.mouse.follow(index, event);
             let hover_owned = !released
                 && self.hover_rect.is_some()
                 && hover_route
@@ -413,17 +774,25 @@ impl State {
                 pos, pressed: true, ..
             } = event
             {
+                self.mouse.has_pressed_hover = self.is_hover_content(ui, *pos);
                 if self.hover_contains(ui, *pos) {
                     continue;
                 }
                 self.close_hover(ui, body, provider, view);
+                self.mouse.cancel();
                 if self.signature_rect.is_some_and(|rect| rect.contains(*pos)) {
                     continue;
                 }
                 self.close_signature(provider, view);
             }
+            if matches!(event, Event::PointerButton { pressed: false, .. })
+                && std::mem::take(&mut self.mouse.has_pressed_hover)
+            {
+                self.mouse.has_clicked_hover = true;
+            }
             if matches!(event, Event::MouseWheel { .. }) && !self.contains_pointer(ui) {
                 self.close_hover(ui, body, provider, view);
+                self.mouse.cancel();
             }
             if hover_owned
                 && let Event::Key {
@@ -471,13 +840,16 @@ impl State {
             if body_owned
                 && matches!(
                     event,
-                    Event::Text(_)
-                        | Event::Paste(_)
-                        | Event::Ime(_)
-                        | Event::Key { pressed: true, .. }
+                    Event::Text(_) | Event::Copy | Event::Cut | Event::Paste(_) | Event::Ime(_)
                 )
             {
                 self.close_hover(ui, body, provider, view);
+                self.mouse.cancel();
+            }
+            if body_owned
+                && matches!(event, Event::Key { key, pressed: true, .. } if !is_modifier(*key))
+            {
+                self.mouse.keys.push(index);
             }
             if !body_owned && ui.ctx().keyboard_focus_request_at(index).is_some() && !hover_owned {
                 self.close_hover(ui, body, provider, view);
@@ -546,16 +918,35 @@ impl State {
             geometry,
         }: WidgetFrame<'_>,
         appearance: &EditorAppearance,
-        PopupColors {
+        PopupOptions {
             markup: colors,
+            status_background,
+            button_hover,
             sash: sash_color,
-        }: PopupColors,
+            problems,
+        }: PopupOptions<'_>,
         provider: &mut dyn Provider,
         definition_active: bool,
     ) -> Result<Output, EditorError> {
+        let frame = || WidgetFrame {
+            store,
+            view,
+            editor: body,
+            geometry,
+        };
+        let highlighted = self.highlight();
         let current = store.views().get(view).ok_or(EditorError::NotFound)?;
         let document = store.documents().snapshot(current.document)?;
         let time = ui.input(|input| input.time);
+        let problems = if document.metadata.read_only {
+            Problems::default()
+        } else {
+            Problems {
+                empty_width: ui.fonts_mut(|fonts| fonts.glyph_width(&appearance.font, 'n')),
+                ..problems
+            }
+        };
+        let is_available = provider.available(store, view, Kind::Hover) || !problems.is_empty();
         if self.scene.as_ref().is_some_and(|scene| {
             scene.geometry.scroll != geometry.scroll || scene.geometry.rect != geometry.rect
         }) {
@@ -585,59 +976,65 @@ impl State {
         } else {
             modifiers.ctrl
         };
+        if let Some(closing) = std::mem::take(&mut self.mouse.keys)
+            .into_iter()
+            .rfind(|index| !is_kept(ui.ctx(), *index))
+        {
+            self.close_hover(ui, body, provider, view);
+            self.mouse.moved = self.mouse.moved.filter(|(index, _)| *index > closing);
+        }
+        let moved = self.mouse.moved.take().map(|(_, position)| position);
         if definition_active
-            || definition_key && self.hover.as_ref().is_none_or(|hover| !hover.keyboard)
-            || !provider.available(store, view, Kind::Hover)
+            || definition_key
+                && moved.is_some()
+                && self.hover.as_ref().is_none_or(|hover| !hover.keyboard)
+            || !is_available
         {
             self.close_hover(ui, body, provider, view);
         }
-        let popup_hovered = self.contains_pointer(ui)
-            || self.hover_focus.is_some_and(|id| {
-                ui.memory(|memory| memory.has_focus(id)) || sash::is_edge_dragged(ui.ctx(), id)
-            });
-        let pointer_byte = ui
-            .input(|input| input.pointer.hover_pos())
-            .and_then(|position| geometry.content_byte_at(position));
-        if !definition_active
+        let is_edge_dragged = self
+            .hover_focus
+            .is_some_and(|id| sash::is_edge_dragged(ui.ctx(), id));
+        let is_inside = self.mouse.position.is_some_and(|position| {
+            geometry.rect.contains(position) || self.hover_contains(ui, position)
+        });
+        if std::mem::take(&mut self.mouse.has_moved)
+            && !self.mouse.is_down
+            && std::mem::replace(&mut self.mouse.is_inside, is_inside)
+            && !is_inside
+        {
+            self.close_hover(ui, body, provider, view);
+        }
+        let can_start = !definition_active
             && !definition_key
-            && provider.available(store, view, Kind::Hover)
+            && is_available
             && current.composition.is_none()
             && ui.is_enabled()
-            && !popup_hovered
-        {
-            if let Some(byte) = pointer_byte {
-                let in_current = self
-                    .hover
-                    .as_ref()
-                    .is_some_and(|hover| hover.keyboard || hover.range.contains(&byte));
-                if !in_current {
-                    self.close_hover(ui, body, provider, view);
-                    self.hover = Some(Hover {
-                        byte,
-                        range: provider.word(store, view, byte).unwrap_or(byte..byte),
-                        started: time,
-                        requested: false,
-                        keyboard: false,
-                        immediate: false,
-                        hide_at: None,
-                    });
-                } else if let Some(hover) = &mut self.hover {
-                    hover.hide_at = None;
-                }
-            } else if let Some(hover) = &mut self.hover
-                && !hover.keyboard
-            {
-                let deadline = *hover.hide_at.get_or_insert(time + HOVER_HIDE_DELAY);
-                if time >= deadline {
-                    self.close_hover(ui, body, provider, view);
-                } else {
-                    ui.ctx()
-                        .request_repaint_after(Duration::from_secs_f64(deadline - time));
-                }
+            && !crate::ui_menu::is_open(ui.ctx());
+        if let Some(position) = moved.filter(|_| can_start && is_inside) {
+            let is_held = is_edge_dragged
+                || self.hover_contains(ui, position)
+                || self
+                    .hover_focus
+                    .is_some_and(|id| ui.memory(|memory| memory.has_focus(id)));
+            if is_held {
+                self.mouse.react_at = None;
+            } else if self.hover_rect.is_some() {
+                self.mouse.react_at.get_or_insert(time + HOVER_HIDE_DELAY);
+            } else {
+                self.point_at(ui, frame(), provider, problems, position);
             }
         }
-        if popup_hovered && let Some(hover) = &mut self.hover {
-            hover.hide_at = None;
+        if let Some(due) = self.mouse.react_at {
+            if time < due {
+                ui.ctx()
+                    .request_repaint_after(Duration::from_secs_f64(due - time));
+            } else {
+                self.mouse.react_at = None;
+                if let Some(position) = self.mouse.position.filter(|_| can_start) {
+                    self.point_at(ui, frame(), provider, problems, position);
+                }
+            }
         }
         if let Some(hover) = &mut self.hover
             && !hover.requested
@@ -653,6 +1050,7 @@ impl State {
         }
         let mut focus_ids = Vec::new();
         let mut links = Vec::new();
+        let mut action = None;
         if let Some(hover) = &self.hover {
             let visible = hover.started
                 + if hover.immediate {
@@ -660,85 +1058,125 @@ impl State {
                 } else {
                     HOVER_VISIBLE_DELAY
                 };
+            let byte = hover.byte;
+            let started = hover.started;
             if time < visible {
                 ui.ctx()
                     .request_repaint_after(Duration::from_secs_f64(visible - time));
-            } else if let Some(widget) = provider.current(store, view, Kind::Hover) {
-                let has_contents =
-                    matches!(&widget.content, Some(Content::Hover(parts)) if !parts.is_empty());
-                let loading = widget.pending && time >= hover.started + HOVER_LOADING_DELAY;
-                if has_contents || loading {
-                    let id = body.with("documentation-hover");
+            } else {
+                let widget = provider.current(store, view, Kind::Hover);
+                let is_pending = widget.as_ref().is_some_and(|widget| widget.pending);
+                let parts = match widget.and_then(|widget| widget.content) {
+                    Some(Content::Hover(parts)) => parts,
+                    _ => Vec::new(),
+                };
+                let shown_problems = problems.at(byte);
+                let loading = is_pending && time >= started + HOVER_LOADING_DELAY;
+                if !parts.is_empty() || !shown_problems.is_empty() || loading {
+                    let id = body.with(HOVER_ID);
+                    let status = self.status(ui, frame(), provider, problems, &shown_problems);
                     self.hover_focus = Some(id);
-                    self.hover_resize.show(&widget, loading);
+                    self.hover_resize.show(&parts, &shown_problems, loading);
                     let width = (geometry.rect.width() * HOVER_EDITOR_WIDTH_RATIO)
                         .max(HOVER_MINIMUM_MAX_WIDTH);
-                    let (rect, offset) = popup(
+                    let shown = popup(
                         ui,
-                        store,
-                        view,
-                        geometry,
+                        frame(),
                         Popup {
-                            byte: hover.byte,
+                            byte,
+                            left: hover_start(geometry, &document, byte, &parts, &shown_problems),
                             id,
                             width,
                             appearance,
                             colors,
-                            widget: &widget,
+                            content: PopupContent::Hover(rows::Hover {
+                                id,
+                                problems: &shown_problems,
+                                parts: &parts,
+                                is_loading: loading,
+                                status: status.as_ref(),
+                                status_background,
+                                button_hover,
+                            }),
                             scroll: self.hover_scroll,
-                            loading,
                             resize: Some(&mut self.hover_resize),
                             sash_color,
                         },
                         provider,
                         &mut links,
                     );
-                    self.hover_rect = rect;
-                    self.hover_scroll = offset;
-                    if rect.is_some() {
-                        if std::mem::take(&mut self.focus_requested) {
+                    self.hover_rect = shown.rect;
+                    self.described = described(&document, byte, &parts, &shown_problems);
+                    self.hover_scroll = shown.scroll;
+                    action = shown.action;
+                    if shown.rect.is_some() {
+                        let is_clicked = std::mem::take(&mut self.mouse.has_clicked_hover);
+                        if std::mem::take(&mut self.focus_requested)
+                            || is_clicked && links.is_empty()
+                        {
                             ui.memory_mut(|memory| {
                                 memory.request_focus_with_filter(id, HOVER_FILTER)
                             });
                         }
                         focus_ids.push(id);
                     }
-                } else if widget.pending {
-                    ui.ctx().request_repaint_after(Duration::from_secs_f64(
-                        (hover.started + HOVER_LOADING_DELAY - time).max(0.0),
-                    ));
                 } else {
                     self.hover_rect = None;
                 }
+                if is_pending && !loading {
+                    ui.ctx().request_repaint_after(Duration::from_secs_f64(
+                        (started + HOVER_LOADING_DELAY - time).max(0.0),
+                    ));
+                }
             }
         }
-        if let Some(signature) = &self.signature {
-            let byte = current.selection.selections[current.selection.primary].head;
-            let (rect, offset) = popup(
+        if let Some(action) = &action {
+            focus_ids.clear();
+            self.forget_hover();
+            if matches!(action, ProblemAction::View(_)) {
+                provider.close(view, Kind::Hover);
+            }
+            ui.memory_mut(|memory| memory.request_focus_with_filter(body, HOVER_FILTER));
+            ui.ctx().request_repaint();
+        }
+        let caret = current.selection.selections[current.selection.primary].head;
+        if let Some(signature) = &self.signature
+            && let Some(Content::Signature {
+                model,
+                parameter,
+                documentation,
+            }) = &signature.content
+        {
+            let id = body.with("documentation-signature");
+            let shown = popup(
                 ui,
-                store,
-                view,
-                geometry,
+                frame(),
                 Popup {
-                    byte,
-                    id: body.with("documentation-signature"),
+                    byte: caret,
+                    left: None,
+                    id,
                     width: SIGNATURE_WIDTH,
                     appearance,
                     colors,
-                    widget: signature,
+                    content: PopupContent::Signature(rows::Signature {
+                        id,
+                        model,
+                        parameter: parameter.as_ref(),
+                        documentation: documentation.as_ref(),
+                    }),
                     scroll: self.signature_scroll,
-                    loading: false,
                     resize: None,
                     sash_color: None,
                 },
                 provider,
                 &mut links,
             );
-            self.signature_rect = rect;
-            self.signature_scroll = offset;
+            self.signature_rect = shown.rect;
+            self.signature_scroll = shown.scroll;
         } else {
             self.signature_rect = None;
         }
+        self.is_problem_at_caret = !problems.at(caret).is_empty();
         self.scene = Some(Scene {
             document: document.id,
             revision: document.revision,
@@ -747,12 +1185,117 @@ impl State {
             providers: provider.version(store, view),
             geometry: geometry.clone(),
         });
+        if self.highlight() != highlighted {
+            ui.ctx().request_repaint();
+        }
         #[cfg(any(test, feature = "inspection"))]
         if self.hover_rect.is_some() || self.signature_rect.is_some() {
             crate::error_boundary::paint_point_at(ui.ctx(), PAINT_POINT);
         }
-        Ok(Output { focus_ids, links })
+        Ok(Output {
+            focus_ids,
+            links,
+            action,
+        })
     }
+
+    fn status(
+        &mut self,
+        ui: &Ui,
+        WidgetFrame { store, view, .. }: WidgetFrame<'_>,
+        provider: &mut dyn Provider,
+        problems: Problems<'_>,
+        shown: &[Marker],
+    ) -> Option<rows::Status> {
+        let marker = shown
+            .iter()
+            .min_by_key(|marker| marker.message.severity)?
+            .clone();
+        let quick_fixes = provider.quick_fixes(store, view, &marker);
+        let mut is_checking_shown = false;
+        if quick_fixes == QuickFixes::Checking {
+            let time = ui.input(|input| input.time);
+            let elapsed = time - *self.checking_since.get_or_insert(time);
+            is_checking_shown = elapsed >= CHECKING_DELAY;
+            if !is_checking_shown {
+                ui.ctx()
+                    .request_repaint_after(Duration::from_secs_f64(CHECKING_DELAY - elapsed));
+            }
+        } else {
+            self.checking_since = None;
+        }
+        let labels = self
+            .status_labels
+            .get_or_insert_with(|| rows::StatusLabels::new(provider))
+            .clone();
+        Some(rows::Status {
+            marker,
+            labels,
+            can_view: problems.can_view,
+            quick_fixes,
+            is_checking_shown,
+        })
+    }
+}
+
+pub(crate) fn highlight_layer(
+    revision: u64,
+    bytes: Range<usize>,
+    is_dark: bool,
+) -> DecorationLayer {
+    const DARK: [u8; 4] = [38, 79, 120, 64];
+    const LIGHT: [u8; 4] = [173, 214, 255, 38];
+    DecorationLayer::new(
+        revision,
+        0,
+        vec![Decoration {
+            bytes,
+            kind: DecorationKind::Inline(InlineStyle {
+                background: Some(if is_dark { DARK } else { LIGHT }),
+                ..Default::default()
+            }),
+            stickiness: Stickiness::default(),
+        }],
+    )
+}
+
+fn described(
+    document: &DocumentSnapshot,
+    byte: usize,
+    parts: &[Part],
+    problems: &[Marker],
+) -> Option<Range<usize>> {
+    let line = line_content_range(document, document.rope.byte_to_line(byte));
+    parts
+        .iter()
+        .map(|part| part.range.clone())
+        .chain(
+            problems
+                .iter()
+                .map(|marker| marker.bytes.start.max(line.start)..marker.bytes.end.min(line.end)),
+        )
+        .reduce(|all, range| all.start.min(range.start)..all.end.max(range.end))
+        .filter(|range| !range.is_empty())
+}
+
+fn hover_start(
+    geometry: &EditorGeometry,
+    document: &DocumentSnapshot,
+    byte: usize,
+    parts: &[Part],
+    problems: &[Marker],
+) -> Option<f32> {
+    let row = geometry.row_bytes(byte)?;
+    let line = line_content_range(document, document.rope.byte_to_line(byte));
+    let start = parts
+        .iter()
+        .map(|part| &part.range)
+        .filter(|range| line.start <= range.start && range.end <= line.end)
+        .chain(problems.iter().map(|marker| &marker.bytes))
+        .map(|range| range.start.max(row.start))
+        .filter(|start| *start <= byte)
+        .min()?;
+    Some(geometry.caret_rect(start)?.left())
 }
 
 fn signature_shortcut(
@@ -791,44 +1334,62 @@ fn signature_shortcut(
     }
 }
 
+enum PopupContent<'a> {
+    Hover(rows::Hover<'a>),
+    Signature(rows::Signature<'a>),
+}
+
 struct Popup<'a> {
     byte: usize,
+    left: Option<f32>,
     id: Id,
     width: f32,
     appearance: &'a EditorAppearance,
     colors: Colors,
-    widget: &'a Widget,
+    content: PopupContent<'a>,
     scroll: Vec2,
-    loading: bool,
     resize: Option<&'a mut HoverResize>,
     sash_color: Option<Color32>,
 }
 
+struct ShownPopup {
+    rect: Option<Rect>,
+    scroll: Vec2,
+    action: Option<ProblemAction>,
+}
+
 fn popup(
     ui: &Ui,
-    store: &EditorStore,
-    view: ViewId,
-    geometry: &EditorGeometry,
+    WidgetFrame {
+        store,
+        view,
+        geometry,
+        ..
+    }: WidgetFrame<'_>,
     Popup {
         byte,
+        left,
         id,
         width,
         appearance,
         colors,
-        widget,
+        content,
         scroll,
-        loading,
         resize,
         sash_color,
     }: Popup<'_>,
     provider: &mut dyn Provider,
     links: &mut Vec<String>,
-) -> (Option<Rect>, Vec2) {
+) -> ShownPopup {
     let Some(anchor) = geometry.caret_rect(byte) else {
-        return (None, scroll);
+        return ShownPopup {
+            rect: None,
+            scroll,
+            action: None,
+        };
     };
     let bounds = ui.ctx().content_rect();
-    let frame_padding = (f32::from(PADDING) + BORDER_WIDTH) * 2.0;
+    let frame_padding = BORDER_WIDTH * 2.0;
     let last_resized = resize
         .is_some()
         .then(|| {
@@ -854,16 +1415,21 @@ fn popup(
     } else {
         anchor.bottom()
     };
+    let left = left.map_or(anchor.left(), |left| {
+        left.max(anchor.left() - size.x + appearance.font.size)
+    });
     let position = pos2(
-        anchor
-            .left()
-            .min(bounds.right() - size.x)
-            .max(bounds.left()),
+        left.min(bounds.right() - size.x).max(bounds.left()),
         y.min(bounds.bottom() - size.y).max(bounds.top()),
     );
     let mut offset = scroll;
+    let mut action = None;
     let mut maximum = bounds.size();
-    let output = egui::Area::new(id)
+    let output = egui::Area::new(id.with(AREA_SALT))
+        .fade_in(
+            matches!(content, PopupContent::Hover(_))
+                && !crate::css_motion::is_reduced_motion(ui.ctx()),
+        )
         .fixed_pos(position)
         .order(egui::Order::Tooltip)
         .movable(false)
@@ -875,13 +1441,9 @@ fn popup(
             ui.set_max_width(content_width);
             ui.style_mut().override_font_id = Some(FontId::proportional(appearance.font.size));
             ui.visuals_mut().override_text_color = Some(colors.foreground);
-            ui.spacing_mut().item_spacing = vec2(0.0, PADDING as f32);
             egui::Frame::new()
                 .fill(colors.background)
                 .stroke(egui::Stroke::new(BORDER_WIDTH, colors.border))
-                .corner_radius(CORNER_RADIUS)
-                .inner_margin(PADDING)
-                .shadow(ui.visuals().popup_shadow)
                 .show(ui, |ui| {
                     if manual.is_some() {
                         ui.set_width(content_width);
@@ -900,126 +1462,25 @@ fn popup(
                         .auto_shrink([manual.is_none(), true])
                         .scroll_offset(scroll)
                         .show(ui, |ui| {
-                            match &widget.content {
-                                Some(Content::Hover(parts)) => {
-                                    for (index, part) in parts.iter().enumerate() {
-                                        if index > 0 {
-                                            ui.separator();
-                                        }
-                                        for document in &part.documents {
-                                            unwrapped_width =
-                                                unwrapped_width.max(markup::unwrapped_width(
-                                                    ui, document, appearance, provider,
-                                                ));
-                                            markup::show(
-                                                ui,
-                                                document,
-                                                appearance,
-                                                colors,
-                                                &mut DeferredLinks {
-                                                    provider: &mut *provider,
-                                                    links: &mut *links,
-                                                },
-                                            );
-                                        }
+                            let look = rows::Look {
+                                appearance,
+                                colors,
+                                has_width: manual.is_some(),
+                            };
+                            match content {
+                                PopupContent::Hover(hover) => {
+                                    let shown = rows::show_hover(ui, hover, look, provider, links);
+                                    unwrapped_width = shown.unwrapped_width;
+                                    action = shown.action;
+                                }
+                                PopupContent::Signature(signature) => {
+                                    let pressed =
+                                        rows::show_signature(ui, signature, look, provider, links);
+                                    if let Some(forward) = pressed {
+                                        provider.cycle(store, view, forward);
+                                        ui.ctx().request_repaint();
                                     }
                                 }
-                                Some(Content::Signature {
-                                    model,
-                                    parameter,
-                                    documentation,
-                                }) => {
-                                    let mut job = egui::text::LayoutJob::default();
-                                    let label = &model.active().label;
-                                    let parameter_range = model.parameter_range();
-                                    let normal = egui::TextFormat {
-                                        font_id: appearance.font.clone(),
-                                        color: colors.foreground,
-                                        line_height: Some(appearance.line_height),
-                                        ..Default::default()
-                                    };
-                                    if let Some(range) = parameter_range {
-                                        job.append(&label[..range.start], 0.0, normal.clone());
-                                        let bold = FontId::new(
-                                            appearance.font.size,
-                                            egui::FontFamily::Name(
-                                                crate::font_families::EDITOR_BOLD_FAMILY.into(),
-                                            ),
-                                        );
-                                        job.append(
-                                            &label[range.clone()],
-                                            0.0,
-                                            egui::TextFormat {
-                                                font_id: bold,
-                                                color: colors.highlight,
-                                                ..normal.clone()
-                                            },
-                                        );
-                                        job.append(&label[range.end..], 0.0, normal);
-                                    } else {
-                                        job.append(label, 0.0, normal);
-                                    }
-                                    ui.horizontal_top(|ui| {
-                                        if model.value().signatures.len() > 1 {
-                                            ui.vertical(|ui| {
-                                                if signature_button(
-                                                    ui,
-                                                    id.with("previous"),
-                                                    false,
-                                                    colors,
-                                                ) {
-                                                    provider.cycle(store, view, false);
-                                                    ui.ctx().request_repaint();
-                                                }
-                                                ui.label(format!("{}", model.index() + 1));
-                                                if signature_button(
-                                                    ui,
-                                                    id.with("next"),
-                                                    true,
-                                                    colors,
-                                                ) {
-                                                    provider.cycle(store, view, true);
-                                                    ui.ctx().request_repaint();
-                                                }
-                                            });
-                                            ui.separator();
-                                        }
-                                        ui.vertical(|ui| {
-                                            ui.add(egui::Label::new(job).selectable(true));
-                                            if parameter.is_some() || documentation.is_some() {
-                                                ui.separator();
-                                            }
-                                            if let Some(parameter) = parameter {
-                                                markup::show(
-                                                    ui,
-                                                    parameter,
-                                                    appearance,
-                                                    colors,
-                                                    &mut DeferredLinks {
-                                                        provider: &mut *provider,
-                                                        links: &mut *links,
-                                                    },
-                                                );
-                                            }
-                                            if let Some(documentation) = documentation {
-                                                markup::show(
-                                                    ui,
-                                                    documentation,
-                                                    appearance,
-                                                    colors,
-                                                    &mut DeferredLinks {
-                                                        provider: &mut *provider,
-                                                        links: &mut *links,
-                                                    },
-                                                );
-                                            }
-                                        });
-                                    });
-                                }
-                                None => {}
-                            }
-                            if loading {
-                                ui.label("Loading...");
                             }
                         });
                     offset = output.state.offset;
@@ -1044,7 +1505,7 @@ fn popup(
                 let rect = ui.min_rect();
                 ui.ctx().layer_painter(ui.layer_id()).rect_stroke(
                     rect,
-                    CORNER_RADIUS,
+                    0.0,
                     egui::Stroke::new(BORDER_WIDTH, colors.border),
                     egui::StrokeKind::Inside,
                 );
@@ -1059,29 +1520,11 @@ fn popup(
         });
     ui.ctx()
         .data_mut(|data| data.insert_temp(id.with("size"), output.response.rect.size()));
-    (Some(output.response.rect), offset)
-}
-
-fn signature_button(ui: &mut Ui, id: Id, down: bool, colors: Colors) -> bool {
-    const CHEVRON_RATIO: f32 = 0.2;
-    let (_, rect) = ui.allocate_space(vec2(BUTTON_SIZE, BUTTON_SIZE));
-    let response = ui
-        .interact(rect, id, egui::Sense::CLICK)
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    ui.ctx()
-        .register_pointer_preserves_keyboard_focus(response.id);
-    let center = rect.center();
-    let half = BUTTON_SIZE * CHEVRON_RATIO;
-    let sign = if down { 1.0 } else { -1.0 };
-    ui.painter().add(egui::Shape::line(
-        vec![
-            pos2(center.x - half, center.y - sign * half),
-            pos2(center.x, center.y + sign * half),
-            pos2(center.x + half, center.y - sign * half),
-        ],
-        egui::Stroke::new(BORDER_WIDTH, colors.foreground),
-    ));
-    response.clicked()
+    ShownPopup {
+        rect: Some(output.response.rect),
+        scroll: offset,
+        action,
+    }
 }
 
 fn resize_hover(

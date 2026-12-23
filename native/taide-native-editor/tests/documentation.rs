@@ -236,3 +236,47 @@ fn trigger는_provider_옵션을_합치고_마지막_입력과_활성_retrigger�
     assert!(!triggers.matches("", true));
     assert!(!SignatureTriggers::default().matches("(", true));
 }
+
+#[test]
+fn 복사한_설명의_글은_원본_inner_text처럼_문단은_빈_줄로_코드와_목록은_줄로_나눈다() {
+    use taide_native_editor::documentation::{
+        Block, Inline, ListItem, RichDocument, Span, plain_text,
+    };
+    let inline = |text: &str| {
+        vec![Inline::Text(Span {
+            text: text.into(),
+            ..Default::default()
+        })]
+    };
+    let item = |text: &str| ListItem {
+        checked: None,
+        ordinal: None,
+        marker_style: None,
+        blocks: vec![Block::Inline(inline(text))],
+    };
+    let first = RichDocument {
+        blocks: vec![
+            Block::Code {
+                language: "typescript".into(),
+                text: "const a = 1".into(),
+                style: Default::default(),
+            },
+            Block::Rule,
+            Block::Paragraph([inline("one "), inline("line")].concat()),
+            Block::Paragraph(inline("two")),
+            Block::List {
+                start: None,
+                items: vec![item("first"), item("second")],
+                style: Default::default(),
+            },
+        ],
+    };
+    let second = RichDocument {
+        blocks: vec![Block::Inline(inline("next"))],
+    };
+    assert_eq!(
+        plain_text([&first, &second]),
+        "const a = 1\n\none line\n\ntwo\n\nfirst\nsecond\nnext"
+    );
+    assert_eq!(plain_text([&RichDocument::default()]), "");
+}

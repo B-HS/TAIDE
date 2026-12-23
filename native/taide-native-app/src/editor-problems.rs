@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use taide_model::ids::{PaneId, ProjectId, TabId};
 use taide_model::layout::{ProjectLayout, Tab, TabKind};
-use taide_native_editor::diagnostics::MarkerSet;
+use taide_native_editor::diagnostics::{Marker, MarkerSet};
 use taide_native_editor::document::{DocumentId, DocumentKey, EditorError};
 use taide_native_editor::problem_navigation::{Command, Coordinate, Navigation};
 use taide_native_editor::store::EditorStore;
@@ -445,6 +445,43 @@ impl taide_native_ui::editor_problems::Provider for Provider<'_> {
         self.commands.push(crate::host::HostCommand::Editor(
             crate::domains::editor::Command::OpenMarker(request),
         ));
+        Ok(true)
+    }
+
+    fn show_at(
+        &mut self,
+        store: &mut EditorStore,
+        view: ViewId,
+        marker: &Marker,
+    ) -> Result<bool, EditorError> {
+        let current = store.views().get(view).ok_or(EditorError::NotFound)?;
+        let tab = current.key.tab.clone();
+        let document = store.documents().snapshot(current.document)?;
+        let Some(resource) = crate::diagnostics::resource(&document.key) else {
+            return Ok(false);
+        };
+        self.state.pending.remove(&view);
+        let session = self.state.sessions.entry(view).or_default();
+        if session.all_files {
+            *session = Session::default();
+        }
+        session.navigation.update(
+            self.diagnostics
+                .problems(store)
+                .into_iter()
+                .filter(|entry| entry.document == document.id)
+                .collect(),
+        );
+        session.navigation.reset();
+        let Some(coordinate) = session
+            .navigation
+            .navigate(&resource, marker.bytes.start, true)
+        else {
+            session.shown = None;
+            return Ok(false);
+        };
+        show(store, view, session, coordinate, self.diagnostics)?;
+        self.state.jumps.note(&tab);
         Ok(true)
     }
 }

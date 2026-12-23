@@ -17,8 +17,11 @@ const INITIALIZE_TRANSIENT_FAILURES: usize = 2;
 const INITIALIZE_EXHAUSTED_FAILURES: usize = 3;
 const INITIALIZE_FAILURE_CODE: i64 = -32002;
 const RENAME_ERROR_CODE: i64 = -32603;
+const COMPLETION_TRIGGER_KINDS: [u64; 3] = [1, 2, 3];
+const TRIGGER_CHARACTER_KIND: u64 = 2;
 const PUBLISH_DIAGNOSTICS: &str = "textDocument/publishDiagnostics";
 const DIAGNOSTIC_BURST_FILES: usize = 2_000;
+const CONTENT_MODIFIED_CODE: i32 = -32801;
 const SHOW_REFERENCES_COMMAND: &str = "rust-analyzer.showReferences";
 const GOTO_LOCATION_COMMAND: &str = "rust-analyzer.gotoLocation";
 const RUN_COMMANDS: [&str; 2] = ["rust-analyzer.runSingle", "rust-analyzer.debugSingle"];
@@ -48,6 +51,7 @@ struct MockServer {
     held_formatting: BTreeMap<u64, Value>,
     should_run_save_actions: bool,
     code_actions: Option<&'static str>,
+    has_answered_marker_fixes: bool,
     held_code_actions: BTreeMap<u64, Value>,
     should_publish_raw_diagnostics: bool,
     should_publish_inactive_diagnostics: bool,
@@ -59,6 +63,8 @@ struct MockServer {
     highlights: Option<&'static str>,
     inlay_hints: Option<&'static str>,
     held_inlay_hints: BTreeMap<u64, Value>,
+    has_answered_inlay_hints: bool,
+    accepts_inlay_refresh: bool,
     code_lenses: Option<&'static str>,
     held_code_lenses: BTreeMap<u64, Value>,
     code_lens_counts: BTreeMap<String, usize>,
@@ -257,6 +263,27 @@ fn strings(value: &Value) -> Vec<String> {
         .flatten()
         .filter_map(Value::as_str)
         .map(str::to_owned)
+        .collect()
+}
+
+fn package_edits(uri: &str, mode: &str, edit: &Value) -> io::Result<Vec<Value>> {
+    let mut folders = uri
+        .match_indices('/')
+        .rev()
+        .map(|(index, _)| &uri[..index])
+        .skip(1);
+    let mut names = vec!["peek.rs"];
+    if mode == "outside" {
+        names.push("outside.rs");
+    }
+    names
+        .into_iter()
+        .map(|name| {
+            let folder = folders
+                .next()
+                .ok_or_else(|| invalid("package fixture requires nested folders"))?;
+            Ok(json!({"textDocument":{"uri":format!("{folder}/{name}"),"version":null},"edits":[edit]}))
+        })
         .collect()
 }
 
@@ -740,6 +767,7 @@ impl MockServer {
             && (self.should_send_client_requests
                 || self.has_dynamic_registration
                 || self.highlights == Some("dynamic")
+                || self.inlay_hints == Some("refresh")
                 || self.code_lenses.is_some()
                 || self.semantic_tokens.is_some())
         {
@@ -770,6 +798,9 @@ impl MockServer {
                     &current["version"],
                     "synthetic lens refresh acknowledged",
                 )?;
+            }
+            if message["id"] == "inlay-refresh" && message.get("result") != Some(&Value::Null) {
+                return Err(invalid("inlay hint refresh must be acknowledged"));
             }
             if message["id"] == "semantic-refresh" && message.get("result") != Some(&Value::Null) {
                 return Err(invalid("semantic token refresh must be acknowledged"));
@@ -967,6 +998,8 @@ impl MockServer {
                 {
                     return Err(invalid("native inlay hints require client capability"));
                 }
+                self.accepts_inlay_refresh =
+                    params["capabilities"]["workspace"]["inlayHint"]["refreshSupport"] == true;
                 capabilities["inlayHintProvider"] = json!(mode != "unsupported");
             }
             if let Some(mode) = self.code_lenses {
@@ -1074,7 +1107,10 @@ impl MockServer {
                         "native completion requires typed snippet capabilities",
                     ));
                 }
-                if mode != "unsupported" {
+                if mode == "contexts" {
+                    capabilities["completionProvider"] =
+                        json!({"triggerCharacters":[" ","."],"resolveProvider":false});
+                } else if mode != "unsupported" {
                     capabilities["completionProvider"] =
                         json!({"triggerCharacters":[".",":"],"resolveProvider":false});
                 }
@@ -1616,12 +1652,15 @@ impl MockServer {
                 let mode = self
                     .completion
                     .ok_or_else(|| invalid("completion mode required"))?;
-                if params.get("context").is_some()
+                let trigger_kind = params["context"]["triggerKind"].as_u64();
+                let trigger_character = params["context"]["triggerCharacter"].as_str();
+                if !trigger_kind.is_some_and(|kind| COMPLETION_TRIGGER_KINDS.contains(&kind))
+                    || (trigger_kind == Some(TRIGGER_CHARACTER_KIND)) != trigger_character.is_some()
                     || !params["position"]["line"].is_u64()
                     || !params["position"]["character"].is_u64()
                 {
                     return Err(invalid(
-                        "completion requires UTF-16 position without extra context",
+                        "completion requires a UTF-16 position and its trigger context",
                     ));
                 }
                 if mode == "wait" {
@@ -1651,6 +1690,26 @@ impl MockServer {
                     {"label":"modifier","kind":999,"insertText":"modifier","documentation":"plain","sortText":"second"}
                 ]);
                 let result = match mode {
+                    "contexts" if trigger_character == Some(" ") => json!([]),
+                    "contexts" => {
+                        let text = current["text"]
+                            .as_str()
+                            .ok_or_else(|| invalid("completion requires text"))?;
+                        let before = &text[..position_byte(text, &params["position"])?];
+                        let word = before
+                            .rsplit(|character: char| !character.is_alphanumeric())
+                            .next()
+                            .unwrap_or_default();
+                        json!({"isIncomplete":true,"items":[{
+                            "label":format!(
+                                "kind {} {}",
+                                trigger_kind.unwrap_or_default(),
+                                trigger_character.unwrap_or("none")
+                            ),
+                            "filterText":format!("{word}context"),
+                            "insertText":"context"
+                        }]})
+                    }
                     "null" => Value::Null,
                     "empty" => json!([]),
                     "bad" => json!({"isIncomplete":true,"items":false}),
@@ -1832,6 +1891,20 @@ impl MockServer {
                             .ok_or_else(|| invalid("sticky end character"))?;
                         json!({"uri":uri,"range":{"start":{"line":line,"character":character},"end":{"line":line,"character":end}}})
                     }
+                    (
+                        Some("detached"),
+                        "textDocument/definition"
+                        | "textDocument/declaration"
+                        | "textDocument/typeDefinition"
+                        | "textDocument/implementation",
+                    ) => {
+                        json!([{
+                            "targetUri":uri,
+                            "targetRange":{"start":{"line":0,"character":26},"end":{"line":0,"character":73}},
+                            "targetSelectionRange":{"start":{"line":0,"character":13},"end":{"line":0,"character":23}},
+                            "originSelectionRange":{"start":{"line":1,"character":0},"end":{"line":1,"character":10}}
+                        }])
+                    }
                     (_, "textDocument/definition") => json!({"uri":uri,"range":selection}),
                     (_, "textDocument/declaration") => json!([{"uri":uri,"range":declaration}]),
                     (_, "textDocument/typeDefinition") => {
@@ -1931,6 +2004,31 @@ impl MockServer {
                         output,
                         &json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":"synthetic inlay error"}}),
                     )?;
+                    return Ok(None);
+                }
+                if mode == "outdated" && !self.has_answered_inlay_hints {
+                    self.has_answered_inlay_hints = true;
+                    write_payload(
+                        output,
+                        &json!({"jsonrpc":"2.0","id":id,"error":{"code":CONTENT_MODIFIED_CODE,"message":"content modified"}}),
+                    )?;
+                    return Ok(None);
+                }
+                if matches!(mode, "loading" | "refresh") && !self.has_answered_inlay_hints {
+                    self.has_answered_inlay_hints = true;
+                    write_response(output, id, json!([]))?;
+                    write_document_diagnostic(
+                        output,
+                        uri,
+                        &current["version"],
+                        "synthetic inlay loading",
+                    )?;
+                    if mode == "refresh" && self.accepts_inlay_refresh {
+                        write_payload(
+                            output,
+                            &json!({"jsonrpc":"2.0","id":"inlay-refresh","method":"workspace/inlayHint/refresh"}),
+                        )?;
+                    }
                     return Ok(None);
                 }
                 let version = current["version"]
@@ -2093,7 +2191,7 @@ impl MockServer {
                     write_payload(output, &request)?;
                 }
                 if self.code_actions.is_some() {
-                    let diagnostics = if self.code_actions == Some("nearby") {
+                    let diagnostics = if matches!(self.code_actions, Some("nearby" | "late")) {
                         json!([
                             {"range":{"start":{"line":1,"character":1},"end":{"line":1,"character":2}},"severity":2,"message":"nearby action"},
                             {"range":{"start":{"line":1,"character":4},"end":{"line":1,"character":10}},"severity":2,"message":"farther action"}
@@ -2365,6 +2463,14 @@ impl MockServer {
                             changes.push(json!({"kind":"rename","oldUri":uri,"newUri":format!("{directory}/{name}.rs")}));
                         }
                         json!({"documentChanges":changes})
+                    } else if matches!(mode, "package" | "outside") {
+                        let mut changes = vec![source];
+                        changes.extend(package_edits(
+                            uri,
+                            mode,
+                            &json!({"range":range,"newText":name}),
+                        )?);
+                        json!({"documentChanges":changes})
                     } else {
                         json!({"documentChanges":[source]})
                     }
@@ -2504,10 +2610,26 @@ impl MockServer {
                         ]},"command":{"title":"verify","command":"synthetic.action","arguments":[uri,"resource:"]}}]),
                         )?;
                     }
-                    Some("nearby") => {
+                    Some(mode @ ("package" | "outside")) => {
+                        let edit = json!({"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"scoped:"});
+                        let mut changes = vec![
+                            json!({"textDocument":{"uri":uri,"version":current["version"]},"edits":[edit]}),
+                        ];
+                        changes.extend(package_edits(uri, mode, &edit)?);
+                        write_response(
+                            output,
+                            id,
+                            json!([{"title":"Package fix","kind":"quickfix","edit":{"documentChanges":changes}}]),
+                        )?;
+                    }
+                    Some(mode @ ("nearby" | "late")) => {
                         let position = &params["range"]["end"];
                         let column = position["character"].as_u64();
-                        if position["line"] != 1 || !matches!(column, Some(2 | 10)) {
+                        if position["line"] != 1
+                            || !matches!(column, Some(2 | 10))
+                            || mode == "late"
+                                && !std::mem::replace(&mut self.has_answered_marker_fixes, true)
+                        {
                             write_response(output, id, json!([]))?;
                         } else {
                             if params["context"]["only"] != json!(["quickfix"])
@@ -2709,6 +2831,8 @@ fn main() -> io::Result<ExitCode> {
             | "--native-rename-edit-error"
             | "--native-rename-workspace"
             | "--native-rename-file"
+            | "--native-rename-package"
+            | "--native-rename-outside"
             | "--native-rename-default"
             | "--native-rename-wait"
             | "--native-rename-wait-edits"
@@ -2724,6 +2848,8 @@ fn main() -> io::Result<ExitCode> {
                 "--native-rename-edit-error" => "edit-error",
                 "--native-rename-workspace" => "workspace",
                 "--native-rename-file" => "file",
+                "--native-rename-package" => "package",
+                "--native-rename-outside" => "outside",
                 "--native-rename-default" => "default",
                 "--native-rename-wait" => "wait",
                 "--native-rename-wait-edits" => "wait-edits",
@@ -2739,7 +2865,10 @@ fn main() -> io::Result<ExitCode> {
         Some("--native-code-actions-unsupported") => server.code_actions = Some("unsupported"),
         Some("--native-code-actions-resolve-error") => server.code_actions = Some("resolve-error"),
         Some("--native-code-actions-resource") => server.code_actions = Some("resource"),
+        Some("--native-code-actions-package") => server.code_actions = Some("package"),
+        Some("--native-code-actions-outside") => server.code_actions = Some("outside"),
         Some("--native-code-actions-nearby") => server.code_actions = Some("nearby"),
+        Some("--native-code-actions-late") => server.code_actions = Some("late"),
         Some("--native-code-actions-disabled") => server.code_actions = Some("disabled"),
         Some("--native-code-actions-references-other") => {
             server.code_actions = Some("references-other")
@@ -2756,6 +2885,7 @@ fn main() -> io::Result<ExitCode> {
         Some(
             mode @ ("--native-completion"
             | "--native-completion-array"
+            | "--native-completion-contexts"
             | "--native-completion-empty"
             | "--native-completion-null"
             | "--native-completion-error"
@@ -2766,6 +2896,7 @@ fn main() -> io::Result<ExitCode> {
             server.should_track_saves = true;
             server.completion = Some(match mode {
                 "--native-completion-array" => "array",
+                "--native-completion-contexts" => "contexts",
                 "--native-completion-empty" => "empty",
                 "--native-completion-null" => "null",
                 "--native-completion-error" => "error",
@@ -2812,6 +2943,9 @@ fn main() -> io::Result<ExitCode> {
             | "--native-inlay-hints-error"
             | "--native-inlay-hints-bad"
             | "--native-inlay-hints-wait"
+            | "--native-inlay-hints-loading"
+            | "--native-inlay-hints-refresh"
+            | "--native-inlay-hints-outdated"
             | "--native-inlay-hints-unsupported"),
         ) => {
             server.should_track_saves = true;
@@ -2822,6 +2956,9 @@ fn main() -> io::Result<ExitCode> {
                 "--native-inlay-hints-error" => "error",
                 "--native-inlay-hints-bad" => "bad",
                 "--native-inlay-hints-wait" => "wait",
+                "--native-inlay-hints-loading" => "loading",
+                "--native-inlay-hints-refresh" => "refresh",
+                "--native-inlay-hints-outdated" => "outdated",
                 "--native-inlay-hints-unsupported" => "unsupported",
                 _ => "normal",
             });
@@ -2976,6 +3113,7 @@ fn main() -> io::Result<ExitCode> {
             | "--native-locations-cross-file-emmet"
             | "--native-locations-cross-file-json"
             | "--native-locations-sticky"
+            | "--native-locations-detached"
             | "--native-locations-empty"
             | "--native-locations-null"
             | "--native-locations-error"
@@ -2990,6 +3128,7 @@ fn main() -> io::Result<ExitCode> {
                 "--native-locations-cross-file-emmet" => "cross-file-emmet",
                 "--native-locations-cross-file-json" => "cross-file-json",
                 "--native-locations-sticky" => "sticky",
+                "--native-locations-detached" => "detached",
                 "--native-locations-empty" => "empty",
                 "--native-locations-null" => "null",
                 "--native-locations-error" => "error",

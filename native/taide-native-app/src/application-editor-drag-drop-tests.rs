@@ -12,6 +12,7 @@ const CHARACTER_INSET: f32 = 1.0;
 const GEOMETRY_FRAMES: usize = 16;
 const DOUBLE_CLICK_FRAMES: usize = 30;
 const FIND_POINTER_INSET: f32 = 60.0;
+const FIND_CENTER: f32 = 20.0;
 const MARKER_WIDTH: f32 = 2.0;
 const MARKER_COLORS: [egui::Color32; 2] = [
     egui::Color32::BLACK,
@@ -20,7 +21,7 @@ const MARKER_COLORS: [egui::Color32; 2] = [
 const MESSAGE: &str = "No definition found for 'delta'";
 const LINE_NUMBER_INSET: f32 = 4.0;
 
-fn frame(
+pub(super) fn frame(
     application: &mut NativeApplication,
     context: &egui::Context,
     events: Vec<egui::Event>,
@@ -40,7 +41,7 @@ fn frame(
     output
 }
 
-fn point(
+pub(super) fn point(
     application: &mut NativeApplication,
     context: &egui::Context,
     view: ViewId,
@@ -231,7 +232,7 @@ fn has_drop_marker(output: &egui::FullOutput) -> bool {
 }
 
 #[test]
-fn 실제_app의_찾기_위젯_위로_끌면_표식을_옮기지_않고_편집기_위_예약_영역이라_놓아도_본문을_바꾸지_않는다()
+fn 실제_app의_찾기_위젯_위로_끌면_표식을_옮기지_않고_편집기를_덮은_창이라_놓아도_본문을_바꾸지_않는다()
  {
     let mut fixture = fixture_with_language(TEXT, "txt");
     let context = fixture.context.clone();
@@ -267,13 +268,10 @@ fn 실제_app의_찾기_위젯_위로_끌면_표식을_옮기지_않고_편집�
         .surface
         .links
         .geometry(view)
-        .unwrap()
-        .rect;
-    assert!(open.top() > closed.top());
-    let over_find = egui::pos2(
-        open.right() - FIND_POINTER_INSET,
-        (closed.top() + open.top()) / 2.0,
-    );
+        .unwrap();
+    assert_eq!(open.rect, closed);
+    let minimap = open.minimap_rect.map_or(0.0, |rect| rect.width());
+    let over_find = open.rect.right_top() + egui::vec2(-minimap - FIND_POINTER_INSET, FIND_CENTER);
     let outside = point(application, &context, view, TEXT.find(DELTA).unwrap());
     let dragging = drag(application, &context, view, outside, egui::Modifiers::NONE);
     assert!(has_drop_marker(&dragging));

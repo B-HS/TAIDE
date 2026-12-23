@@ -71,6 +71,15 @@ pub trait Provider {
         view: ViewId,
         command: Command,
     ) -> Result<bool, EditorError>;
+    /// Opens the widget at `marker`, as monaco `MarkerController.showAtMarker` does.
+    fn show_at(
+        &mut self,
+        _store: &mut EditorStore,
+        _view: ViewId,
+        _marker: &taide_native_editor::diagnostics::Marker,
+    ) -> Result<bool, EditorError> {
+        Ok(false)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

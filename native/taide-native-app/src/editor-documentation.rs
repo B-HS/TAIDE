@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use crate::editor_symbols::ProviderIdentity;
 pub(crate) use taide_native_editor::documentation::Kind;
+use taide_native_ui::editor_documentation::QuickFixes;
 
 #[path = "editor-documentation-css.rs"]
 mod css;
@@ -629,6 +630,8 @@ pub(crate) struct Provider<'a, 'state> {
     pub appearance: &'a taide_native_ui::editor_surface::EditorAppearance,
     pub language: String,
     pub builtin: Option<(&'a taide_runtime::TaskSupervisor, eframe::egui::Context)>,
+    pub code_actions: Option<crate::editor_code_actions_controller::Consumer<'state>>,
+    pub overrides: Option<&'a str>,
 }
 
 #[derive(Clone)]
@@ -755,6 +758,40 @@ impl FileRequest {
 }
 
 impl taide_native_ui::editor_documentation::Provider for Provider<'_, '_> {
+    fn shortcut(&self, action: &str) -> Option<String> {
+        taide_native_ui::keymap::catalog::editor_action_shortcut(
+            action,
+            self.overrides,
+            cfg!(target_os = "macos"),
+        )
+    }
+
+    fn quick_fixes(
+        &mut self,
+        store: &EditorStore,
+        view: ViewId,
+        marker: &taide_native_editor::diagnostics::Marker,
+    ) -> QuickFixes {
+        let Some(((project, lsp), consumer)) = self
+            .project
+            .as_ref()
+            .zip(self.lsp)
+            .zip(self.code_actions.as_ref())
+        else {
+            return QuickFixes::Unavailable;
+        };
+        consumer
+            .0
+            .borrow_mut()
+            .hover_fixes(store, project, [view, self.owner], marker, lsp)
+    }
+
+    fn show_quick_fixes(&mut self, _: &EditorStore, _: ViewId, anchor: eframe::egui::Rect) {
+        if let Some(consumer) = &self.code_actions {
+            consumer.0.borrow_mut().open_hover_fixes(anchor);
+        }
+    }
+
     fn available(&self, store: &EditorStore, view: ViewId, kind: Kind) -> bool {
         self.project.as_ref().is_some_and(|project| {
             store
@@ -944,6 +981,11 @@ impl taide_native_ui::editor_documentation::Provider for Provider<'_, '_> {
 
     fn close(&mut self, view: ViewId, kind: Kind) {
         self.state.borrow_mut().close(view, kind);
+        if kind == Kind::Hover
+            && let Some(consumer) = &self.code_actions
+        {
+            consumer.0.borrow_mut().close_hover(view);
+        }
     }
 
     fn cycle(&mut self, store: &EditorStore, view: ViewId, forward: bool) -> bool {

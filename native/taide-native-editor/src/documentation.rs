@@ -203,6 +203,109 @@ pub fn list_ordinal(start: i64, index: usize) -> i64 {
     start.saturating_add(i64::try_from(index).unwrap_or(i64::MAX))
 }
 
+const PARAGRAPH_BREAKS: usize = 2;
+const LINE_BREAKS: usize = 1;
+
+/// The text of `documents` as the DOM `innerText` of their rendered elements gives it: a blank line
+/// around a paragraph, a line break around every other block and tabs between table cells.
+pub fn plain_text<'a>(documents: impl IntoIterator<Item = &'a RichDocument>) -> String {
+    let mut text = PlainText::default();
+    for document in documents {
+        text.separate(LINE_BREAKS);
+        text.blocks(&document.blocks);
+    }
+    text.value
+}
+
+#[derive(Default)]
+struct PlainText {
+    value: String,
+    breaks: usize,
+}
+
+impl PlainText {
+    fn separate(&mut self, breaks: usize) {
+        self.breaks = self.breaks.max(breaks);
+    }
+
+    fn push(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        if !self.value.is_empty() {
+            self.value.extend(std::iter::repeat_n('\n', self.breaks));
+        }
+        self.breaks = 0;
+        self.value.push_str(text);
+    }
+
+    fn inlines(&mut self, inlines: &[Inline]) {
+        for inline in inlines {
+            match inline {
+                Inline::Text(span) => self.push(&span.text),
+                Inline::Break => self.push("\n"),
+                Inline::Image { .. } | Inline::Input { .. } => {}
+            }
+        }
+    }
+
+    fn separated(&mut self, breaks: usize, add: impl FnOnce(&mut Self)) {
+        self.separate(breaks);
+        add(self);
+        self.separate(breaks);
+    }
+
+    fn row(&mut self, cells: &[Vec<Inline>]) {
+        self.separated(LINE_BREAKS, |text| {
+            for (index, cell) in cells.iter().enumerate() {
+                if index > 0 {
+                    text.push("\t");
+                }
+                text.inlines(cell);
+            }
+        });
+    }
+
+    fn blocks(&mut self, blocks: &[Block]) {
+        for block in blocks {
+            match block {
+                Block::Inline(inlines) => self.inlines(inlines),
+                Block::Paragraph(inlines) => {
+                    self.separated(PARAGRAPH_BREAKS, |text| text.inlines(inlines));
+                }
+                Block::Heading { contents, .. } => {
+                    self.separated(LINE_BREAKS, |text| text.inlines(contents));
+                }
+                Block::Quote(blocks) => self.separated(LINE_BREAKS, |text| text.blocks(blocks)),
+                Block::List { items, .. } => {
+                    for item in items {
+                        self.separated(LINE_BREAKS, |text| text.blocks(&item.blocks));
+                    }
+                }
+                Block::Code { text: code, .. } => {
+                    self.separated(LINE_BREAKS, |text| text.push(code));
+                }
+                Block::Table { header, rows, .. } => {
+                    for cells in std::iter::once(header).chain(rows) {
+                        self.row(cells);
+                    }
+                }
+                Block::Rule => self.separate(LINE_BREAKS),
+                Block::Details {
+                    summary,
+                    body,
+                    open,
+                } => {
+                    self.separated(LINE_BREAKS, |text| text.inlines(summary));
+                    if *open {
+                        self.separated(LINE_BREAKS, |text| text.blocks(body));
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Alignment {
     Default,

@@ -143,10 +143,7 @@ pub(super) async fn request(
                 },
                 targets: targets
                     .into_iter()
-                    .filter(|target| {
-                        target.is_valid()
-                            && crate::editor_locations::file_path(&target.uri).is_some()
-                    })
+                    .filter(|target| crate::editor_locations::file_path(&target.uri).is_some())
                     .collect(),
             })
         },
@@ -175,9 +172,9 @@ pub(super) async fn request(
             .flatten()
             .chain(css)
             .chain(builtin.map(|mut group| {
-                group.targets.retain(|target| {
-                    target.is_valid() && crate::editor_locations::file_path(&target.uri).is_some()
-                });
+                group
+                    .targets
+                    .retain(|target| crate::editor_locations::file_path(&target.uri).is_some());
                 group
             }))
             .collect(),

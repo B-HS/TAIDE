@@ -2516,6 +2516,10 @@ fn 진단_밑줄은_실제_탭_unicode_글자와_편집_anchor_clip을_따른다
     );
 }
 
+const HINT_DOT_CENTERS: [f32; 3] = [1.0, 5.0, 9.0];
+const HINT_DOT_RADIUS: f32 = 1.0;
+const HINT_DOT_BOTTOM: f32 = 2.0;
+
 #[test]
 fn 진단_힌트는_점으로_표시하고_빈_오류는_한글자_폭이며_읽기전용은_밑줄을_숨긴다() {
     use taide_native_editor::diagnostics::Severity;
@@ -2523,7 +2527,21 @@ fn 진단_힌트는_점으로_표시하고_빈_오류는_한글자_폭이며_읽
     let hint = diagnostic_options(&store, view, 0..2, Severity::Hint);
     let shown = show(&context, &editor, &mut store, view, &hint, Frame::at(0.0));
     assert!(diagnostic_paths(&shown, DIAGNOSTIC_HINT).is_empty());
-    assert_eq!(shown.shapes.iter().filter(|shape| matches!(&shape.shape, Shape::Circle(circle) if circle.fill == DIAGNOSTIC_HINT)).count(), 3);
+    let dots = shown
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Circle(circle) if circle.fill == DIAGNOSTIC_HINT => Some(*circle),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let line = shown.geometry.range_rects(0..2)[0];
+    assert_eq!(dots.len(), HINT_DOT_CENTERS.len());
+    for (dot, x) in dots.iter().zip(HINT_DOT_CENTERS) {
+        close(dot.radius, HINT_DOT_RADIUS);
+        close(dot.center.x, line.left() + x);
+        close(dot.center.y, line.bottom() - HINT_DOT_BOTTOM);
+    }
     let empty = diagnostic_options(&store, view, 4..4, Severity::Error);
     let shown = show(&context, &editor, &mut store, view, &empty, Frame::at(0.1));
     let paths = diagnostic_paths(&shown, DIAGNOSTIC_ERROR);
@@ -2637,6 +2655,8 @@ fn text_shapes(shown: &Shown) -> Vec<String> {
         .collect()
 }
 
+const HOVERED_DIAGNOSTIC: &str = "synthetic diagnosticsynthetic server(42)";
+
 #[test]
 fn 진단_hover는_메시지와_source_code를_표시하고_본문_선택을_바꾸지_않는다() {
     use taide_native_editor::diagnostics::Severity;
@@ -2663,7 +2683,7 @@ fn 진단_hover는_메시지와_source_code를_표시하고_본문_선택을_바
             assert!(text.contains("synthetic diagnostic"), "{text}");
             assert!(text.contains("synthetic server(42)"), "{text}");
             popup_point = shown.shapes.iter().find_map(|shape| match &shape.shape {
-                Shape::Text(text) if text.galley.job.text == "synthetic diagnostic" => {
+                Shape::Text(text) if text.galley.job.text == HOVERED_DIAGNOSTIC => {
                     Some(text.pos + text.galley.rect.center().to_vec2())
                 }
                 _ => None,
@@ -2697,6 +2717,67 @@ fn 진단_hover는_메시지와_source_code를_표시하고_본문_선택을_바
 }
 
 #[test]
+fn 진단_hover는_키와_누름과_스크롤로_닫힌_뒤_포인터가_움직여야_다시_뜬다() {
+    use taide_native_editor::diagnostics::Severity;
+    const DIAGNOSTIC: &str = "synthetic diagnostic";
+    const RESTED: [f64; 4] = [1.2, 1.7, 2.4, 3.0];
+    const MOVED: [f64; 3] = [3.8, 4.4, 5.0];
+    let button = |pressed| Event::PointerButton {
+        pos: pos2(300.0, 300.0),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let key = |key| Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    let wheel = Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(0.0, -20.0),
+        phase: TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    };
+    for (name, events, closes) in [
+        ("arrow", vec![key(egui::Key::ArrowRight)], true),
+        ("function", vec![key(egui::Key::F9)], true),
+        ("press", vec![button(true), button(false)], true),
+        ("wheel", vec![wheel], true),
+        ("shift", vec![key(egui::Key::ShiftLeft)], false),
+    ] {
+        let (context, editor, mut store, view) = fixture("message target", false);
+        let presentation = diagnostic_options(&store, view, 0..7, Severity::Error);
+        let mut frame = |time: f64, events: Vec<Event>| {
+            let mut frame = Frame::at(time);
+            frame.events = events;
+            show(&context, &editor, &mut store, view, &presentation, frame)
+        };
+        let is_shown = |shown: &Shown| {
+            text_shapes(shown)
+                .iter()
+                .any(|text| text.contains(DIAGNOSTIC))
+        };
+        let pointer = frame(0.0, Vec::new()).geometry.range_rects(0..7)[0].center();
+        frame(0.1, vec![Event::PointerMoved(pointer)]);
+        frame(0.7, Vec::new());
+        assert!(is_shown(&frame(1.0, Vec::new())), "{name}");
+        frame(1.1, events);
+        for time in RESTED {
+            assert_eq!(is_shown(&frame(time, Vec::new())), !closes, "{name} {time}");
+        }
+        frame(3.2, vec![Event::PointerMoved(pointer + vec2(1.0, 0.0))]);
+        let mut shown = false;
+        for time in MOVED {
+            shown = is_shown(&frame(time, Vec::new()));
+        }
+        assert!(shown, "{name}");
+    }
+}
+
+#[test]
 fn 진단_hover_글자는_원본_monaco_hover처럼_선택되지만_커서는_화살표다() {
     use taide_native_editor::diagnostics::Severity;
     let (context, editor, mut store, view) = fixture("message target", false);
@@ -2718,7 +2799,7 @@ fn 진단_hover_글자는_원본_monaco_hover처럼_선택되지만_커서는_�
         }
         let shown = show(&context, &editor, &mut store, view, &presentation, frame);
         popup_point = shown.shapes.iter().find_map(|shape| match &shape.shape {
-            Shape::Text(text) if text.galley.job.text == "synthetic diagnostic" => {
+            Shape::Text(text) if text.galley.job.text == HOVERED_DIAGNOSTIC => {
                 Some(text.pos + text.galley.rect.center().to_vec2())
             }
             _ => None,

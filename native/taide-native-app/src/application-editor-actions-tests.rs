@@ -531,3 +531,181 @@ fn 실제_app_키바인딩_편집기는_실행_경로_없는_명령행을_보이
         paint(application, &context, Vec::new());
     }
 }
+
+const PREVIEWED_LINES: usize = 200;
+const PREVIEWED_LINE: usize = 150;
+const HALF_LINE: f32 = 0.5;
+const CENTER_TOLERANCE: f32 = 1.0;
+
+fn go_to_line(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    view: ViewId,
+) -> Option<String> {
+    focus_body(application, context, view);
+    paint(application, context, key(egui::Key::G, CONTROL));
+    paint(application, context, Vec::new());
+    paint(application, context, Vec::new());
+    application
+        .commands_state
+        .palette
+        .inspection()
+        .empty_message
+        .clone()
+}
+
+fn ruler_marks(output: &egui::FullOutput) -> usize {
+    let color = egui::Color32::from_rgba_unmultiplied(0, 122, 204, 153);
+    output
+        .shapes
+        .iter()
+        .filter(|clipped| matches!(&clipped.shape, egui::Shape::Rect(rect) if rect.fill == color))
+        .count()
+}
+
+fn assert_is_centered(
+    application: &NativeApplication,
+    context: &egui::Context,
+    view: ViewId,
+    line: usize,
+) {
+    let body = crate::editor_context_menu::body(context, view).unwrap();
+    let height = context.read_response(body).unwrap().rect.height();
+    let line_height = application.editor.appearance.line_height;
+    let expected = (line as f32 - HALF_LINE) * line_height - height / 2.0;
+    let scroll = application.store.views().get(view).unwrap().scroll.y;
+    assert!(
+        (scroll - expected).abs() <= CENTER_TOLERANCE,
+        "line {line}: scroll={scroll}, expected={expected}"
+    );
+}
+
+#[test]
+fn 실제_app_go_to_line은_원본처럼_숫자를_치는_동안_그_줄을_가운데에_보이고_취소하면_되돌린다() {
+    let content = (1..=PREVIEWED_LINES)
+        .map(|line| format!("line {line}\n"))
+        .collect::<String>();
+    let mut fixture = fixture_with_language(&content, "txt");
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &fixture.tab);
+    select(application, view, 0, 0);
+    let hint = go_to_line(application, &context, view);
+    let lines = PREVIEWED_LINES + 1;
+    assert_eq!(
+        hint,
+        Some(format!("Type a line number to go to (from 1 to {lines})."))
+    );
+    let before = application.store.views().get(view).unwrap().clone();
+    for line in [PREVIEWED_LINE, PREVIEWED_LINE - 1] {
+        paint(
+            application,
+            &context,
+            key(egui::Key::A, egui::Modifiers::COMMAND),
+        );
+        paint(
+            application,
+            &context,
+            vec![egui::Event::Text(format!(":{line}"))],
+        );
+        paint(application, &context, Vec::new());
+        let output = paint(application, &context, Vec::new());
+        assert_is_centered(application, &context, view, line);
+        assert_eq!(ruler_marks(&output), 1);
+        let current = application.store.views().get(view).unwrap();
+        assert_eq!(current.selection, before.selection);
+    }
+    paint(
+        application,
+        &context,
+        key(egui::Key::Escape, egui::Modifiers::NONE),
+    );
+    paint(application, &context, Vec::new());
+    paint(application, &context, Vec::new());
+    let output = paint(application, &context, Vec::new());
+    assert_eq!(ruler_marks(&output), 0);
+    let current = application.store.views().get(view).unwrap();
+    assert_eq!(current.scroll, before.scroll);
+    assert_eq!(current.selection, before.selection);
+
+    go_to_line(application, &context, view);
+    paint(
+        application,
+        &context,
+        vec![egui::Event::Text(PREVIEWED_LINE.to_string())],
+    );
+    paint(application, &context, Vec::new());
+    paint(
+        application,
+        &context,
+        key(egui::Key::Enter, egui::Modifiers::NONE),
+    );
+    paint(application, &context, Vec::new());
+    paint(application, &context, Vec::new());
+    assert_is_centered(application, &context, view, PREVIEWED_LINE);
+    let current = application.store.views().get(view).unwrap();
+    let head = current.selection.selections[0].head;
+    let start = content.find(&format!("line {PREVIEWED_LINE}\n")).unwrap();
+    assert_eq!(head, start);
+}
+
+#[test]
+fn 실제_app_go_to_line은_원본처럼_저장하지_않은_새_문서에서도_그_줄로_간다() {
+    const UNTITLED_TEXT: &str = "one\ntwo\nthree";
+    let mut fixture = fixture_with_language(TEXT, "txt");
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let project = fixture.project.clone();
+    let source = fixture.tab.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &source);
+    let existing = untitled_tabs(application, &project);
+    focus_body(application, &context, view);
+    paint(application, &context, key(egui::Key::N, COMMAND));
+    let opened = |application: &NativeApplication| {
+        let tab = untitled_tabs(application, &project)
+            .into_iter()
+            .find(|tab| !existing.contains(tab))?;
+        let document = application.untitled.get(&tab)?.id;
+        application
+            .store
+            .views()
+            .for_document(document)
+            .next()
+            .map(|view| view.id)
+    };
+    let started = Instant::now();
+    while opened(application).is_none() {
+        assert!(started.elapsed() < SETTLE_DEADLINE);
+        eframe::App::logic(application, &context, &mut eframe::Frame::_new_kittest());
+        paint(application, &context, Vec::new());
+        crate::idle_step::idle(&context);
+    }
+    let untitled = opened(application).unwrap();
+    focus_body(application, &context, untitled);
+    paint(
+        application,
+        &context,
+        vec![egui::Event::Text(UNTITLED_TEXT.into())],
+    );
+    assert_eq!(text(application, untitled), UNTITLED_TEXT);
+    let hint = go_to_line(application, &context, untitled);
+    assert_eq!(
+        hint.as_deref(),
+        Some("Type a line number to go to (from 1 to 3).")
+    );
+    paint(application, &context, vec![egui::Event::Text("2".into())]);
+    paint(application, &context, Vec::new());
+    paint(
+        application,
+        &context,
+        key(egui::Key::Enter, egui::Modifiers::NONE),
+    );
+    paint(application, &context, Vec::new());
+    let current = application.store.views().get(untitled).unwrap();
+    assert_eq!(
+        current.selection.selections[0].head,
+        UNTITLED_TEXT.find("two").unwrap()
+    );
+}

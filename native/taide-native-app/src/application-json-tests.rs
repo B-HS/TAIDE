@@ -43,6 +43,31 @@ fn paint(application: &mut NativeApplication, context: &egui::Context) -> egui::
     output
 }
 
+fn squiggles(application: &mut NativeApplication, context: &egui::Context) -> Vec<egui::Rect> {
+    let color = application.editor_state.editor_diagnostic_colors.error;
+    let output = paint(application, context);
+    let mut shapes = output
+        .shapes
+        .iter()
+        .map(|shape| (shape.clip_rect, &shape.shape))
+        .collect::<Vec<_>>();
+    let mut found = Vec::new();
+    while let Some((clip, shape)) = shapes.pop() {
+        match shape {
+            egui::Shape::Vec(children) => {
+                shapes.extend(children.iter().map(|child| (clip, child)));
+            }
+            egui::Shape::Path(path)
+                if path.stroke.color == egui::epaint::ColorMode::Solid(color) =>
+            {
+                found.push(clip);
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
 #[track_caller]
 fn wait(
     application: &mut NativeApplication,
@@ -1386,16 +1411,14 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
         .find(|marker| marker.message.code.as_deref() == Some("521"))
         .unwrap();
     let body = crate::editor_context_menu::body(&context, untitled_view).unwrap();
-    assert!(
+    assert!(!comment.bytes.is_empty());
+    assert!(squiggles(application, &context).iter().any(|squiggle| {
         context
-            .read_response(body.with((
-                "diagnostic-hover",
-                comment.bytes.start,
-                comment.bytes.end,
-                0usize
-            )))
-            .is_some()
-    );
+            .read_response(body)
+            .unwrap()
+            .rect
+            .contains_rect(*squiggle)
+    }));
     let taide_native_editor::document::DocumentKey::Untitled(tab) = &invalid.key else {
         panic!("expected actual untitled model")
     };
@@ -1878,22 +1901,29 @@ fn assert_json_peek(read_only: bool) {
                     .iter()
                     .any(|marker| marker.message.code.as_deref() == Some("521"))
             })
-            && crate::editor_context_menu::body(context, preview).is_some_and(|body| {
-                context
-                    .read_response(body.with((
-                        "diagnostic-hover",
-                        0usize,
-                        "/*note*/".len(),
-                        0usize,
-                    )))
-                    .is_some()
-            })
     });
     let body = crate::editor_context_menu::body(context, preview).unwrap();
-    let marker = context
-        .read_response(body.with(("diagnostic-hover", 0usize, "/*note*/".len(), 0usize)))
-        .expect("peek must paint its own JSON diagnostic");
-    let point = marker.rect.center();
+    let area = context.read_response(body).unwrap().rect;
+    let marker = squiggles(application, context)
+        .into_iter()
+        .find(|squiggle| area.contains_rect(*squiggle));
+    assert_eq!(
+        marker.is_some(),
+        !read_only,
+        "an editable peek paints its own JSON diagnostic, a read-only one none"
+    );
+    let note = paint(application, context)
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text().starts_with("/*note*/") => {
+                Some(text.galley.rect.translate(text.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert!(area.contains(note.center()));
+    let point = note.center();
     super::inlay_hints_tests::paint(application, context, vec![egui::Event::PointerMoved(point)]);
     let ready = context.input(|input| input.time)
         + f64::from(context.global_style().interaction.tooltip_delay)
@@ -1936,14 +1966,11 @@ fn assert_json_peek(read_only: bool) {
             _ => {}
         }
     }
-    let marker_id = body.with(("diagnostic-hover", 0usize, "/*note*/".len(), 0usize));
-    assert!(
+    assert_eq!(
         has_message,
-        "actual peek hover must display the current JSON diagnostic: {rendered_text:?}; point={point:?}; marker_before={:?}; marker_now(rect, hovered, contains, layer)={:?}; marker_tooltip_open_last_frame={}; body_tooltip_open_last_frame={}; layer_at_point={:?}; popup_open={}; {}; visible_overlays={:?}",
-        marker.rect,
-        response_diagnosis(context, marker_id),
-        egui::Tooltip::was_tooltip_open_last_frame(context, marker_id),
-        egui::Tooltip::was_tooltip_open_last_frame(context, body),
+        !read_only,
+        "actual editable peek hover must display the current JSON diagnostic: {rendered_text:?}; point={point:?}; marker={marker:?}; body(rect, hovered, contains, layer)={:?}; layer_at_point={:?}; popup_open={}; {}; visible_overlays={:?}",
+        response_diagnosis(context, body),
         context.layer_id_at(point),
         egui::Popup::is_any_open(context),
         pointer_diagnosis(context),

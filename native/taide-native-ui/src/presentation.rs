@@ -516,9 +516,14 @@ pub fn editor_location_colors(theme: &ResolvedTheme) -> AppResult<crate::editor_
         heading_background: color(theme, "editor.widgetBackground")?,
         heading: color(theme, "app.foreground")?,
         detail: color(theme, "panel.sectionHeader")?,
+        foreground: color(theme, "editor.foreground")?,
         tree_background: color(theme, "list.background")?,
         selection_background: color(theme, "list.activeBackground")?,
         selection_foreground: color(theme, "list.foreground")?,
+        hover_background: color(theme, "list.hoverBackground")?,
+        focus: color(theme, "app.focusBorder")?,
+        badge: color(theme, "appSidebar.badge")?,
+        badge_foreground: color(theme, "button.primaryForeground")?,
         highlight: color(theme, "editor.findMatchHighlight")?,
         highlight_border: color(theme, "editor.findMatch")?,
         link: color(theme, "terminal.linkForeground")?,
@@ -582,6 +587,7 @@ pub fn editor_completion_colors(
         foreground: color(theme, "editor.foreground")?,
         border: color(theme, "editor.widgetBorder")?,
         selected_background: color(theme, "list.activeBackground")?,
+        hover_background: color(theme, "list.hoverBackground")?,
         selected_foreground: color(theme, "list.foreground")?,
         selected_icon: color(theme, "list.foreground")?,
         highlight: color(theme, "app.accent")?,
@@ -589,6 +595,7 @@ pub fn editor_completion_colors(
         resize: optional("sash.hoverBorder")?
             .or(optional("focusBorder")?)
             .unwrap_or(color(theme, "app.focusBorder")?),
+        focus: color(theme, "app.focusBorder")?,
         documentation,
         preview,
     })

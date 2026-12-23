@@ -16,6 +16,9 @@ const FONT_SIZE: f32 = 14.0;
 const LINE_HEIGHT: f32 = 20.0;
 const BYTE_LIMIT: usize = 4096;
 const TOKEN: u128 = 17;
+const WIDGET_BACKGROUND: Color32 = Color32::from_rgb(20, 30, 40);
+const WIDGET_BORDER: Color32 = Color32::from_rgb(50, 60, 70);
+const FOCUS: Color32 = Color32::from_rgb(80, 90, 200);
 const FIRST_TIME: f64 = 0.0;
 const FRAME_STEP: f64 = 0.1;
 
@@ -51,6 +54,7 @@ struct Fixture {
     rename: Rename,
     time: f64,
     is_enabled: bool,
+    boxes: Vec<egui::epaint::RectShape>,
 }
 
 impl Fixture {
@@ -101,6 +105,7 @@ impl Fixture {
             rename: Rename::default(),
             time: FIRST_TIME,
             is_enabled: true,
+            boxes: Vec::new(),
         }
     }
 
@@ -165,6 +170,9 @@ impl Fixture {
                             Some((
                                 &mut self.rename,
                                 Colors {
+                                    widget_background: WIDGET_BACKGROUND,
+                                    widget_border: WIDGET_BORDER,
+                                    focus: FOCUS,
                                     background: Color32::DARK_GRAY,
                                     foreground: Color32::WHITE,
                                     border: Color32::GRAY,
@@ -176,6 +184,14 @@ impl Fixture {
                 );
             },
         );
+        self.boxes = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect) => Some(rect.clone()),
+                _ => None,
+            })
+            .collect();
         output.textures_delta.clear();
         let rendered = rendered.unwrap();
         assert!(rendered.errors.is_empty());
@@ -308,4 +324,46 @@ fn ime_조합_중_enter는_적용하지_않고_확정_후에만_적용한다() {
     fixture.frame(vec![Event::Ime(egui::ImeEvent::Commit("이름".into()))]);
     fixture.frame(vec![key(Key::Enter)]);
     assert_eq!(fixture.rename.names, ["이름"]);
+}
+
+const OUTER_WIDTH: f32 = 200.0;
+const BORDER: f32 = 1.0;
+const RIGHT_GAP: f32 = 8.0;
+const INPUT_PADDING: f32 = 3.0;
+const BOX_RADIUS: u8 = 4;
+
+#[test]
+fn 이름_입력은_원본처럼_바깥_상자_안에서_왼쪽_위에_붙고_오른쪽_8px을_비운다() {
+    let mut fixture = Fixture::new();
+    fixture.open("method", 0..6);
+    fixture.frame(Vec::new());
+    let stroked = fixture
+        .boxes
+        .iter()
+        .filter(|shape| {
+            shape.corner_radius == egui::CornerRadius::same(BOX_RADIUS) && shape.stroke.width > 0.0
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(stroked.len(), 2, "{stroked:?}");
+    assert_eq!(stroked[0].fill, WIDGET_BACKGROUND);
+    assert_eq!(stroked[0].stroke.color, WIDGET_BORDER);
+    assert_eq!(stroked[1].fill, Color32::DARK_GRAY);
+    assert_eq!(stroked[1].stroke.color, FOCUS);
+    let [outer, inner] = [
+        stroked[0].visual_bounding_rect(),
+        stroked[1].visual_bounding_rect(),
+    ];
+    let input_height = LINE_HEIGHT + (INPUT_PADDING + BORDER) * 2.0;
+    let near = |actual: f32, expected: f32| {
+        assert!(
+            (actual - expected).abs() <= 0.5,
+            "actual={actual}, expected={expected}, outer={outer:?}, inner={inner:?}"
+        );
+    };
+    near(outer.width(), OUTER_WIDTH);
+    near(outer.height(), input_height + BORDER * 2.0);
+    near(inner.left(), outer.left() + BORDER);
+    near(inner.top(), outer.top() + BORDER);
+    near(inner.height(), input_height);
+    near(outer.right() - BORDER - inner.right(), RIGHT_GAP);
 }

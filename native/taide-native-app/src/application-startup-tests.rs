@@ -1937,6 +1937,7 @@ fn actual_app_constructor는_startup_settings_file_save와_정상_exit_owner를_
                 word: 0..0,
                 viewport: egui::ViewportId::ROOT,
                 automatic: false,
+                trigger: None,
             },
             HashSet::new(),
         )
@@ -2027,6 +2028,7 @@ fn actual_app_constructor는_startup_settings_file_save와_정상_exit_owner를_
                 word: 0..0,
                 viewport: egui::ViewportId::ROOT,
                 automatic: false,
+                trigger: None,
             },
             HashSet::new(),
         )

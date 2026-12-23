@@ -331,6 +331,7 @@ pub(crate) struct Surface {
     pub(crate) unicode_highlight: crate::editor_unicode_highlight::State,
     pub(crate) links: crate::editor_links::State,
     pub(crate) font_zoom: HashMap<egui::ViewportId, i8>,
+    pub(crate) line_preview: Option<crate::line_preview::LinePreview>,
     pub(crate) value_replacements: HashMap<ViewId, ValueReplacement>,
     pub(crate) colors: crate::editor_colors::State,
     pub(crate) editor_area: Option<EditorArea>,
@@ -3721,6 +3722,13 @@ impl NativeApplication {
                         .semantic
                         .refresh(&project, provider, Instant::now());
                 }
+                crate::lsp::Reply::InlayHintsRefresh { project, provider } => {
+                    self.editor_state.editor_inlay_hints.refresh(
+                        &project,
+                        provider,
+                        Instant::now(),
+                    );
+                }
                 crate::lsp::Reply::InlayHints { request, result } => {
                     let providers = self
                         .editor_state
@@ -3746,12 +3754,19 @@ impl NativeApplication {
                                     .is_some()
                             });
                     if active && self.closing.is_none() {
-                        self.editor_state.editor_inlay_hints.accept(
-                            &self.store,
-                            &request,
-                            providers,
-                            result,
-                        );
+                        let is_retried = result.as_ref().is_ok_and(|response| response.is_outdated)
+                            && self
+                                .editor_state
+                                .editor_inlay_hints
+                                .retry(&request, Instant::now());
+                        if !is_retried {
+                            self.editor_state.editor_inlay_hints.accept(
+                                &self.store,
+                                &request,
+                                providers,
+                                result,
+                            );
+                        }
                     } else {
                         self.editor_state.editor_inlay_hints.reject(&request);
                     }
@@ -4260,6 +4275,7 @@ impl NativeApplication {
                 crate::lsp::Reply::Diagnostics {
                     owner,
                     document,
+                    key,
                     diagnostics,
                 } => {
                     if let Some(bindings) = self
@@ -4270,7 +4286,9 @@ impl NativeApplication {
                     {
                         self.editor_state.lsp_diagnostics.reconcile(bindings);
                     }
-                    if let Ok(snapshot) = self.store.documents().snapshot(document) {
+                    if let Ok(snapshot) = self.store.documents().snapshot(document)
+                        && snapshot.key == key
+                    {
                         self.editor_state.lsp_diagnostics.publish(
                             owner,
                             &snapshot,
@@ -6483,6 +6501,40 @@ impl NativeApplication {
             std::mem::take(&mut self.editor_state.fold_commands),
         )
     }
+
+    /// Follows the go to line palette in the editor of `view`: the line it names is shown while it is
+    /// open, and the editor goes back when it closes without going there.
+    pub(crate) fn preview_editor_line(
+        &mut self,
+        view: Option<ViewId>,
+        request: crate::line_preview::LineRequest,
+    ) {
+        use crate::line_preview::{LinePreview, LineRequest};
+        let preview = &mut self.editor_state.surface.line_preview;
+        let result = match request {
+            LineRequest::Show(target) => {
+                if preview.is_none() {
+                    *preview = view.and_then(|view| LinePreview::begin(&self.store, view));
+                }
+                preview
+                    .as_mut()
+                    .map(|preview| preview.update(&mut self.store, target))
+            }
+            LineRequest::Accept => {
+                *preview = None;
+                None
+            }
+            LineRequest::Cancel => preview
+                .take()
+                .map(|preview| preview.cancel(&mut self.store)),
+        };
+        if let Some(Err(error)) = result {
+            log::warn!(
+                "native line preview failed: {:?}",
+                editor_error(error).kind()
+            );
+        }
+    }
 }
 
 fn read_only_notice(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
@@ -6771,6 +6823,7 @@ impl AppSurfaces<'_> {
             self.editor_completion.inline.close(view);
             self.editor_rename.state.close(view);
             self.editor_code_actions.state.dismiss(view);
+            self.editor_code_actions.close_hover(view);
             self.editor_problems.close(view);
             self.editor_locations.close(view);
             for kind in [
@@ -7219,6 +7272,7 @@ impl AppSurfaces<'_> {
                 let navigation_highlight = self.editor_locations.highlight(self.store, view, Instant::now(), self.editor_location_colors.highlight.to_array());
                 if let Some((_, delay)) = &navigation_highlight { ui.ctx().request_repaint_after(*delay); }
                 let mut location_commands = Vec::new();
+                let has_signature = self.editor_documentation.payload(self.store, view, taide_native_editor::documentation::Kind::Signature).is_some();
                 let documentation_state = std::rc::Rc::new(std::cell::RefCell::new(&mut *self.editor_documentation));
                 let highlight_consumer = crate::editor_highlights::Consumer {
                     state: std::rc::Rc::new(std::cell::RefCell::new(&mut *self.editor_highlights)),
@@ -7272,6 +7326,8 @@ impl AppSurfaces<'_> {
                     state: std::rc::Rc::new(std::cell::RefCell::new(&mut *self.editor_inlay_hints)),
                     lsp: self.lsp, context: ui.ctx().clone(), colors: self.editor_inlay_hint_colors,
                 };
+                let code_action_consumer = crate::editor_code_actions_controller::Consumer(std::rc::Rc::new(std::cell::RefCell::new(&mut *self.editor_code_actions)));
+                let preview_overrides = self.services.state.settings.read().keymap_overrides.clone();
                 let mut documentation_host_commands = Vec::new();
                 let mut documentation_provider = crate::editor_documentation::Provider {
                     state: documentation_state.clone(), project: editor_project.cloned(), owner: view,
@@ -7279,6 +7335,7 @@ impl AppSurfaces<'_> {
                     lsp: self.lsp, viewport: ui.ctx().viewport_id(), commands: &mut documentation_host_commands,
                     appearance: &editor.appearance, language: snapshot.metadata.language_id.clone(),
                     builtin: Some((&self.services.tasks, ui.ctx().clone())),
+                    code_actions: Some(code_action_consumer.clone()), overrides: preview_overrides.as_deref(),
                 };
                 let mut documentation_commands = if ui.is_enabled() {
                     self.document_edits.extract_if(.., |(owner, edit)| owner == &tab.id && matches!(edit, DocumentEdit::Documentation(_)))
@@ -7298,7 +7355,6 @@ impl AppSurfaces<'_> {
                 } else { Vec::new() };
                 let mut preview_focus_targets = Vec::new();
                 let mut preview_shown_lines = Vec::new();
-                let preview_overrides = self.services.state.settings.read().keymap_overrides.clone();
                 let mut location_provider = crate::editor_locations::Provider {
                     state: &mut *self.editor_locations, models: self.peek_models, project: editor_project.cloned(), lsp: self.lsp,
                     symbols: Some(self.editor_symbols), folding: Some(self.editor_folding), diagnostics: Some(self.diagnostics),
@@ -7315,7 +7371,7 @@ impl AppSurfaces<'_> {
                     code_lenses: Some(code_lens_consumer.clone()),
                     selection_ranges: Some(selection_range_consumer.clone()),
                     rename: Some(crate::editor_rename_controller::Consumer(std::rc::Rc::new(std::cell::RefCell::new(&mut *self.editor_rename)))),
-                    code_actions: Some(crate::editor_code_actions_controller::Consumer(std::rc::Rc::new(std::cell::RefCell::new(&mut *self.editor_code_actions)))),
+                    code_actions: Some(code_action_consumer),
                     code_action_colors: Some(self.editor_code_action_colors),
                 };
                 let mut code_action_provider = crate::editor_code_actions_controller::Provider { consumer: location_provider.code_actions.as_ref().expect("code action consumer").clone(), lsp: self.lsp, context: ui.ctx().clone(), font: editor.appearance.font.clone(), tab_size: editor.indent_options(&snapshot).tab_size };
@@ -7465,10 +7521,9 @@ impl AppSurfaces<'_> {
                     .map_err(|error| AppError::Internal(error.to_string()))?;
                 find_edited |= before_find != self.store.documents().snapshot(document).map_err(editor_error)?.revision;
                 let Some(find_output) = taide_native_ui::error_boundary::catch_outside(&context, boundary, || {
-                    let painted = taide_native_ui::editor_find_widget::paint(ui, find, self.store, view, &compiler, self.find_appearance, find_editor_focus);
-                    if let Ok(painted) = &painted && painted.reserved_height > 0.0 {
-                        ui.allocate_space(egui::vec2(ui.available_width(), painted.reserved_height));
-                    }
+                    let painted = taide_native_ui::editor_find_widget::paint(ui, find, self.store, view, &compiler, taide_native_ui::editor_find_widget::FindLook {
+                        appearance: self.find_appearance, editor: &editor, options: &editor_presentation.options, keymap_overrides: preview_overrides.as_deref(),
+                    }, find_editor_focus);
                     #[cfg(any(test, feature = "inspection"))]
                     taide_native_ui::error_boundary::paint_point_at(&context, FIND_WIDGET_PAINT_POINT);
                     painted
@@ -7482,11 +7537,11 @@ impl AppSurfaces<'_> {
                 taide_native_ui::editor_find_widget::apply_typing(find, self.find_history, self.store, view, &find_output.typing)
                     .map_err(|error| AppError::Internal(error.to_string()))?;
                 let find_clicks = std::mem::take(&mut find_output.clicks);
+                let find_room = taide_native_ui::editor_find_widget::make_room(find, self.store, view, &find_output).map_err(editor_error)?;
                 focus |= find_output.request_editor_focus;
                 editor_presentation.options.bracket_widget_focus = find_output.focused;
                 editor_presentation.options.overlay_widgets = find_output.rect.into_iter().chain(self.editor_state.message.painted(view).map(|painted| painted.node)).collect();
-                let find_decorations = find.decorations(&self.store.views().get(view).ok_or_else(|| editor_error(taide_native_editor::document::EditorError::NotFound))?.selection,
-                    self.find_appearance.highlight, self.find_appearance.current_match, self.find_appearance.scope);
+                let find_decorations = find.decorations(&self.store.views().get(view).ok_or_else(|| editor_error(taide_native_editor::document::EditorError::NotFound))?.selection, self.find_appearance);
                 let scroll_decorations = find.scroll_decorations(self.editor_overview_colors);
                 let document_highlights = highlight_consumer.display(self.store, view);
                 let has_semantic_highlights = editor_project.zip(self.lsp).is_some_and(|(project, lsp)| {
@@ -7500,7 +7555,9 @@ impl AppSurfaces<'_> {
                     _ => Vec::new(),
                 };
                 let snippet_layer = completion_consumer.state.borrow_mut().snippet_layer(self.store, view, ui.visuals().dark_mode);
-                let find_layers = find_decorations.iter().chain(scroll_decorations.iter()).chain(navigation_highlight.as_ref().map(|(layer, _)| layer)).chain(document_highlights.as_ref().map(|display| &display.layer)).chain(selection_highlights.iter()).chain(git_layers.iter())
+                let line_preview = self.editor_state.line_preview.as_ref()
+                    .and_then(|preview| preview.decoration(self.store, view, self.find_appearance.range.to_srgba_unmultiplied()));
+                let find_layers = find_decorations.iter().chain(scroll_decorations.iter()).chain(line_preview.iter()).chain(navigation_highlight.as_ref().map(|(layer, _)| layer)).chain(document_highlights.as_ref().map(|display| &display.layer)).chain(selection_highlights.iter()).chain(git_layers.iter())
                     .chain(unicode_highlights.as_ref().map(|display| &display.layer))
                     .chain(snippet_layer.iter())
                     .chain(detected_links.as_ref().and_then(|display| display.layer.as_ref())).collect::<Vec<_>>();
@@ -7516,8 +7573,9 @@ impl AppSurfaces<'_> {
                 let failure_log = &mut *self.failure_log;
                 let has_focused_shell = self.target.is_some();
                 let find_visible = find.visible;
+                let has_front_widget = has_signature || taide_native_ui::editor_problems::Provider::current(&mut problem_provider, self.store, view).is_some();
                 let find_read_only = snapshot.metadata.read_only;
-                let document_edits = &mut *self.document_edits;
+                let mut find_shortcuts = Vec::new();
                 let mut paint_fold_control = |ui: &Ui, control: FoldControl| control.paint(ui);
                 location_provider.find_history = Some(self.find_history);
                 location_provider.find_appearance = Some(self.find_appearance);
@@ -7571,8 +7629,9 @@ impl AppSurfaces<'_> {
                                 match routed {
                                     Ok(true) => true,
                                     Ok(false) => {
-                                        if !composing && let Some(command) = taide_native_ui::editor_find_widget::editor_shortcut(event, ui.ctx().os().is_mac(), find_visible) && (!command.requires_write() || !find_read_only) {
-                                            document_edits.push((tab.id.clone(), DocumentEdit::Find(command)));
+                                        if !composing && let Some(command) = taide_native_ui::editor_find_widget::editor_shortcut(event, ui.ctx().os().is_mac(), find_visible) && (!command.requires_write() || !find_read_only)
+                                            && (command != taide_native_ui::editor_find::FindCommand::Close || !has_front_widget && !completion_consumer.defers(view, event)) {
+                                            find_shortcuts.push(command);
                                             ui.ctx().request_repaint();
                                             return true;
                                         }
@@ -7609,6 +7668,7 @@ impl AppSurfaces<'_> {
                             code_actions: Some((&mut code_action_provider, self.editor_code_action_colors)),
                             inlay_hints,
                             code_lenses,
+                            extras: &find_room,
                             ..taide_native_ui::editor_surface::EditorAdditions::new(|_, _, _, _, _| false)
                         },
                         taide_native_ui::editor_surface::EditorBoundary {
@@ -7812,8 +7872,14 @@ impl AppSurfaces<'_> {
                 let find = self.editor_find.entry(view).or_default();
                 taide_native_ui::editor_find_widget::apply(find, self.find_history, self.store, view, &compiler, rules, find_clicks)
                     .map_err(|error| AppError::Internal(error.to_string()))?;
+                for command in find_shortcuts {
+                    if let Err(taide_native_ui::editor_find::FindError::Editor(error)) = find.execute(command, self.store, view, &compiler, rules) {
+                        self.failure_log.warn(format!("native find command failed: {error:?}"));
+                    }
+                }
                 find_edited |= document_revision(self.store) != before_find_clicks;
-                inlay_consumer.observe(self.store, editor_project, view, view, output.rendered_lines.clone());
+                find.observe_selection(self.store, view, &output.geometry).map_err(editor_error)?;
+                inlay_consumer.observe(self.store, editor_project, view, view, output.rendered_lines.clone(), &output.geometry);
                 self.editor_view_state.observe(self.store, view, &tab.kind, &output.geometry);
                 code_lens_consumer.after(self.store, view, &output.code_lenses);
                 selection_range_consumer.after(self.store, view);
@@ -7965,6 +8031,12 @@ mod editor_message_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-file-loading-layout-tests.rs"]
 mod file_loading_layout_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-find-tests.rs"]
+mod find_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-language-feature-tests.rs"]
+mod language_feature_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-minimap-tests.rs"]
 mod minimap_tests;

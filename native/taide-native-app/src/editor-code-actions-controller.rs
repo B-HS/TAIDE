@@ -7,17 +7,24 @@ use taide_lsp::native::Failure;
 use taide_lsp::native::protocol::lsp_types;
 use taide_model::error::{AppError, AppErrorKind, AppResult};
 use taide_model::ids::ProjectId;
+use taide_native_editor::diagnostics::Marker;
 use taide_native_editor::document::EditorError;
 use taide_native_editor::lsp::apply_text_edits;
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::ViewId;
 use taide_native_ui::editor_code_actions::{Command, Session};
+use taide_native_ui::editor_documentation::QuickFixes;
 use tokio::sync::oneshot;
 
 use crate::editor_code_actions::{
     Candidate, Chosen, Finished, Invocation, Navigation, Request, Resolved, State,
 };
+use crate::editor_symbols::ProviderIdentity;
 use crate::lsp::LspBridge;
+
+#[cfg(test)]
+#[path = "editor-code-actions-controller-tests.rs"]
+mod tests;
 
 const AUTOMATIC_DELAY: Duration = Duration::from_millis(250);
 const BULB_WIDTH: f32 = 22.0;
@@ -133,7 +140,7 @@ fn bulb_position(
 
 struct Observed {
     request: Request,
-    providers: HashSet<crate::editor_symbols::ProviderIdentity>,
+    providers: HashSet<ProviderIdentity>,
     diagnostics: HashMap<crate::diagnostics::Owner, u64>,
 }
 
@@ -167,6 +174,28 @@ impl Receive {
 struct Pending {
     request: Request,
     receive: Receive,
+}
+
+struct Hovered {
+    marker: Marker,
+    request: Request,
+    state: State,
+    receive: Option<Receive>,
+}
+
+impl Hovered {
+    fn answers(&self, store: &EditorStore, [source, owner]: [ViewId; 2], marker: &Marker) -> bool {
+        self.request.source == source
+            && self.request.owner == owner
+            && self.marker == *marker
+            && self.request.describes(store)
+    }
+
+    fn has_fixes(&self, store: &EditorStore) -> bool {
+        self.state
+            .listed(store, self.request.source)
+            .is_some_and(|(_, actions, _)| actions.iter().any(|action| action.disabled.is_none()))
+    }
 }
 
 struct Resolving {
@@ -208,6 +237,8 @@ pub(crate) struct Controller {
     error: Option<AppError>,
     observed: Option<Observed>,
     scheduled: Option<(Request, Instant)>,
+    hovered: Option<Hovered>,
+    fixless: Option<(ViewId, Marker)>,
 }
 
 impl Controller {
@@ -220,6 +251,97 @@ impl Controller {
         self.error = None;
         self.observed = None;
         self.scheduled = None;
+        self.hovered = None;
+        self.fixless = None;
+    }
+
+    /// What is known of the quick fixes of `marker` in the hover of `views`, asking for them once
+    /// each time the hover shows the problem, as monaco `markerHoverParticipant.js` does.
+    pub(crate) fn hover_fixes(
+        &mut self,
+        store: &EditorStore,
+        project: &ProjectId,
+        views: [ViewId; 2],
+        marker: &Marker,
+        lsp: &LspBridge,
+    ) -> QuickFixes {
+        if !self
+            .hovered
+            .as_ref()
+            .is_some_and(|hovered| hovered.answers(store, views, marker))
+        {
+            self.hovered = hovered_fixes(store, project, views, marker, lsp);
+        }
+        self.known_fixes(store, views[0], marker)
+    }
+
+    fn known_fixes(&mut self, store: &EditorStore, view: ViewId, marker: &Marker) -> QuickFixes {
+        self.fixless
+            .take_if(|(source, problem)| *source != view || problem != marker);
+        match &self.hovered {
+            Some(hovered) if hovered.receive.is_some() && self.fixless.is_none() => {
+                QuickFixes::Checking
+            }
+            Some(hovered) if hovered.has_fixes(store) => QuickFixes::Available,
+            _ => QuickFixes::Unavailable,
+        }
+    }
+
+    /// Forgets the quick fixes found for the hover of `view`, which closed.
+    pub(crate) fn close_hover(&mut self, view: ViewId) {
+        self.hovered
+            .take_if(|hovered| hovered.request.source == view);
+    }
+
+    /// Opens the quick fixes [`Self::hover_fixes`] found as the code action menu below `anchor`.
+    pub(crate) fn open_hover_fixes(&mut self, anchor: eframe::egui::Rect) {
+        if self.applying.is_some() {
+            return;
+        }
+        let Some(hovered) = self.hovered.take() else {
+            return;
+        };
+        self.clear();
+        self.state = hovered.state;
+        self.state.open_below(anchor);
+    }
+
+    fn poll_hovered(
+        &mut self,
+        store: &EditorStore,
+        providers: impl FnOnce(&Request) -> HashSet<ProviderIdentity>,
+    ) {
+        let Some(hovered) = &mut self.hovered else {
+            return;
+        };
+        if !hovered.request.describes(store) {
+            self.hovered = None;
+            return;
+        }
+        let Some(response) = hovered.receive.as_mut().and_then(Receive::try_recv) else {
+            return;
+        };
+        hovered.receive = None;
+        let request = &hovered.request;
+        let providers = providers(request);
+        let candidates = response
+            .unwrap_or_else(|error| {
+                if !silent(&error) {
+                    log::warn!("native quick fixes of a hovered problem failed: {error:?}");
+                }
+                Vec::new()
+            })
+            .into_iter()
+            .filter(|candidate| providers.contains(&candidate.provider))
+            .collect();
+        if let Err(error) = hovered
+            .state
+            .accept(store, request, providers, Ok(candidates))
+        {
+            log::warn!("native quick fixes of a hovered problem were refused: {error:?}");
+        }
+        self.fixless = (request.describes(store) && !hovered.has_fixes(store))
+            .then(|| (request.source, hovered.marker.clone()));
     }
 
     pub(crate) fn reconcile(
@@ -426,6 +548,9 @@ impl Controller {
         store: &mut EditorStore,
         lsp: &LspBridge,
     ) -> (Option<AppError>, Option<Finished>) {
+        self.poll_hovered(store, |request| {
+            lsp.code_action_providers(&request.project, &request.snapshot, Command::QuickFix)
+        });
         if let Some(mut pending) = self.pending.take()
             && !pending.request.is_cancelled()
         {
@@ -573,6 +698,7 @@ impl Controller {
         Some(Session {
             token: request.token.as_u128(),
             anchor: selection.anchor.min(selection.head),
+            menu_anchor: self.state.menu_anchor(),
             menu_open,
             include_disabled: !request.invocation.automatic
                 && request.invocation.command != Command::QuickFix,
@@ -606,6 +732,47 @@ impl Controller {
                 }
             )
     }
+}
+
+fn hovered_fixes(
+    store: &EditorStore,
+    project: &ProjectId,
+    views: [ViewId; 2],
+    marker: &Marker,
+    lsp: &LspBridge,
+) -> Option<Hovered> {
+    let document = store.views().get(views[0])?.document;
+    let snapshot = store.documents().snapshot(document).ok()?;
+    let providers = lsp.code_action_providers(project, &snapshot, Command::QuickFix);
+    if providers.is_empty() {
+        return None;
+    }
+    let mut state = State::default();
+    let request = state
+        .begin_marker(
+            store,
+            project.clone(),
+            views,
+            providers,
+            marker.bytes.clone(),
+        )
+        .ok()??;
+    let receive = match lsp.typescript_code_actions(&request) {
+        Some(receive) => Some(Receive::Builtin(receive)),
+        None => lsp
+            .code_actions(request.clone())
+            .inspect_err(|error| {
+                log::warn!("native quick fixes of a hovered problem were not requested: {error}");
+            })
+            .ok()
+            .map(Receive::Sessions),
+    };
+    Some(Hovered {
+        marker: marker.clone(),
+        request,
+        state,
+        receive,
+    })
 }
 
 #[derive(Clone)]

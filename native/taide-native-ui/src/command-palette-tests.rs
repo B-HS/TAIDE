@@ -2180,3 +2180,39 @@ fn 작업_실행_목록은_원본_task_runner_dialog처럼_검색어와_일치�
         );
     }
 }
+
+#[test]
+fn 줄_이동_명령으로_연_팔레트는_원본처럼_줄_범위를_안내하고_입력한_줄을_알린다() {
+    const LINE_COUNT: usize = 120;
+    let mut scene = Scene::new();
+    scene.palette.set_line_count(Some(LINE_COUNT));
+    scene.open(PaletteEntry::Line);
+    assert!(scene.palette.is_going_to_line());
+    assert_eq!(scene.palette.line_target(), None);
+    assert_eq!(
+        scene.inspection().empty_message.as_deref(),
+        Some("Type a line number to go to (from 1 to 120).")
+    );
+    scene.type_text("12:4");
+    assert_eq!(
+        scene.palette.line_target(),
+        Some(LineTarget {
+            line: 12.0,
+            column: 4.0
+        })
+    );
+    assert_eq!(scene.labels(), ["12:4"]);
+    scene.palette.set_query("name".into());
+    scene.frame(Vec::new());
+    assert!(!scene.palette.is_going_to_line());
+
+    let mut typed = Scene::new();
+    typed.palette.set_line_count(Some(LINE_COUNT));
+    typed.open(PaletteEntry::Files);
+    typed.type_text(":12");
+    assert!(!typed.palette.is_going_to_line());
+    assert_eq!(
+        typed.inspection().empty_message.as_deref(),
+        Some("Open a file first")
+    );
+}

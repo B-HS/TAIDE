@@ -10,7 +10,8 @@ const FILE_PATH: &str = "/synthetic/inlay-hints.rs";
 const CAPACITY: usize = 4;
 const BYTE_LIMIT: usize = 4096;
 const STABLE_FRAMES: usize = 16;
-const SCROLL_LINES: usize = 100;
+const SCROLL_LINES: usize = 200;
+const LINE_HEIGHT: f32 = 18.0;
 
 fn fixture(
     tier: FileSizeTier,
@@ -69,6 +70,15 @@ fn context(project: &ProjectId, view: ViewId) -> Context {
         source: view,
         viewport: egui::ViewportId::ROOT,
         lines: 0..1,
+        viewport_lines: 1,
+        scroll_top: 0.0,
+    }
+}
+
+fn answer(groups: Vec<(ProviderIdentity, Vec<lsp_types::InlayHint>)>) -> Response {
+    Response {
+        groups,
+        is_outdated: false,
     }
 }
 
@@ -82,9 +92,7 @@ fn response(provider: ProviderIdentity) -> Response {
         {"position":{"line":0,"character":0},"label":""},
         {"position":{"line":0,"character":0},"label":"invalid\nlabel"}
     ])).unwrap();
-    Response {
-        groups: vec![(provider, hints)],
-    }
+    answer(vec![(provider, hints)])
 }
 
 #[test]
@@ -137,9 +145,7 @@ fn label_parts와_utf16_종류_여백_툴팁을_받고_선택과_빈_응답은_�
         &store,
         &request,
         providers.clone(),
-        Ok(Response {
-            groups: vec![(provider, Vec::new())]
-        })
+        Ok(answer(vec![(provider, Vec::new())]))
     ));
     for _ in 0..STABLE_FRAMES {
         assert!(
@@ -255,7 +261,7 @@ fn 편집과_공급자_세대_변경은_이전_응답을_거절하고_종료는_
         &store,
         &restarted,
         HashSet::from([provider]),
-        Ok(Response { groups: Vec::new() })
+        Ok(answer(Vec::new()))
     ));
     state.clear();
     assert!(restarted.is_cancelled());
@@ -328,7 +334,8 @@ fn mirror와_뷰포트는_독립되고_readonly는_표시하지만_큰_tier와_�
 }
 
 #[test]
-fn 스크롤_범위는_위아래_30줄을_포함하고_변경_뒤_25ms에_한번만_요청한다() {
+fn 스크롤_범위는_위아래_한_화면과_30줄을_포함하고_변경_뒤_25ms에_한번만_요청한다() {
+    const MARGIN: usize = MIN_VIEWPORT_LINES + RANGE_MARGIN;
     let (mut store, view, project, provider) = fixture(FileSizeTier::Normal, false);
     let document = store.views().get(view).unwrap().document;
     let snapshot = store.documents().snapshot(document).unwrap();
@@ -350,26 +357,34 @@ fn 스크롤_범위는_위아래_30줄을_포함하고_변경_뒤_25ms에_한번
     let now = Instant::now();
     let mut state = State::default();
     let mut current = context(&project, view);
-    current.lines = RANGE_MARGIN..RANGE_MARGIN + 1;
+    current.lines = MARGIN..MARGIN + 1;
     let first = state
         .observe(&store, current, HashSet::from([provider]), now)
         .unwrap()
         .unwrap();
     assert_eq!(first.range.start.line, 0);
-    assert_eq!(first.range.end.line as usize, RANGE_MARGIN + RANGE_MARGIN);
+    assert_eq!(first.range.end.line as usize, MARGIN + MARGIN);
+    let tall = requested_range(
+        &first.snapshot,
+        MARGIN..MARGIN + 1,
+        MIN_VIEWPORT_LINES + MIN_VIEWPORT_LINES,
+    )
+    .unwrap();
+    assert_eq!(tall.end.line as usize, MARGIN + MARGIN + MIN_VIEWPORT_LINES);
     assert!(state.accept(
         &store,
         &first,
         HashSet::from([provider]),
-        Ok(Response {
-            groups: vec![(provider, serde_json::from_value(serde_json::json!([
+        Ok(answer(
+            vec![(provider, serde_json::from_value(serde_json::json!([
         {"position":{"line":0,"character":0},"label":"outside"},
         {"position":{"line":1,"character":0},"label":"inside"}
     ])).unwrap())]
-        })
+        ))
     ));
     let shifted = || Context {
-        lines: (RANGE_MARGIN + 1)..(RANGE_MARGIN + 2),
+        lines: (MARGIN + 1)..(MARGIN + 2),
+        scroll_top: LINE_HEIGHT,
         ..context(&project, view)
     };
     assert!(
@@ -378,7 +393,7 @@ fn 스크롤_범위는_위아래_30줄을_포함하고_변경_뒤_25ms에_한번
             .unwrap()
             .is_none()
     );
-    assert!(first.is_cancelled());
+    assert!(!first.is_cancelled());
     assert_eq!(
         state.entries[&(egui::ViewportId::ROOT, view)].items.len(),
         2
@@ -392,14 +407,13 @@ fn 스크롤_범위는_위아래_30줄을_포함하고_변경_뒤_25ms에_한번
         )
         .unwrap()
         .unwrap();
+    assert!(first.is_cancelled());
     assert_eq!(second.range.start.line, 1);
     assert!(state.accept(
         &store,
         &second,
         HashSet::from([provider]),
-        Ok(Response {
-            groups: vec![(provider, Vec::new())]
-        })
+        Ok(answer(vec![(provider, Vec::new())]))
     ));
     assert_eq!(
         state.entries[&(egui::ViewportId::ROOT, view)].items.len(),
@@ -422,4 +436,122 @@ fn 스크롤_범위는_위아래_30줄을_포함하고_변경_뒤_25ms에_한번
                 .is_none()
         );
     }
+}
+
+#[test]
+fn 같은_범위의_스크롤은_멈춘_뒤_25ms에_다시_요청하고_그때까지_진행_중인_응답을_받는다() {
+    let (store, view, project, provider) = fixture(FileSizeTier::Normal, false);
+    let providers = HashSet::from([provider]);
+    let mut state = State::default();
+    let start = Instant::now();
+    let observe = |state: &mut State, scroll_top: f32, now: Instant| {
+        state
+            .observe(
+                &store,
+                Context {
+                    scroll_top,
+                    ..context(&project, view)
+                },
+                providers.clone(),
+                now,
+            )
+            .unwrap()
+    };
+    let half = REQUEST_DEBOUNCE / 2;
+    let first = observe(&mut state, 0.0, start).unwrap();
+    assert!(observe(&mut state, LINE_HEIGHT, start).is_none());
+    assert!(observe(&mut state, LINE_HEIGHT + LINE_HEIGHT, start + half).is_none());
+    assert!(
+        observe(
+            &mut state,
+            LINE_HEIGHT + LINE_HEIGHT,
+            start + REQUEST_DEBOUNCE
+        )
+        .is_none(),
+        "each scroll restarts the delay"
+    );
+    assert!(!first.is_cancelled());
+    assert!(state.accept(&store, &first, providers.clone(), Ok(response(provider))));
+    let second = observe(
+        &mut state,
+        LINE_HEIGHT + LINE_HEIGHT,
+        start + half + REQUEST_DEBOUNCE,
+    )
+    .unwrap();
+    assert!(first.is_cancelled());
+    assert_eq!(second.range, first.range);
+    assert_ne!(second.token, first.token);
+    assert_eq!(
+        state.entries[&(egui::ViewportId::ROOT, view)].items.len(),
+        2
+    );
+    assert!(!state.accept(&store, &first, providers.clone(), Ok(answer(Vec::new()))));
+}
+
+#[test]
+fn 서버_새로고침은_그_공급자의_힌트를_25ms_뒤에_한번_다시_요청하고_예약된_요청은_미루지_않는다() {
+    let (store, view, project, provider) = fixture(FileSizeTier::Normal, false);
+    let providers = HashSet::from([provider]);
+    let mut state = State::default();
+    let now = Instant::now();
+    let observe = |state: &mut State, now: Instant| {
+        state
+            .observe(&store, context(&project, view), providers.clone(), now)
+            .unwrap()
+    };
+    let first = observe(&mut state, now).unwrap();
+    assert!(state.accept(&store, &first, providers.clone(), Ok(answer(Vec::new()))));
+    let restarted = ProviderIdentity {
+        generation: provider.generation + 1,
+        ..provider
+    };
+    state.refresh(&project, restarted, now);
+    state.refresh(&ProjectId::new(), provider, now);
+    assert!(observe(&mut state, now + REQUEST_DEBOUNCE).is_none());
+    state.refresh(&project, provider, now);
+    state.refresh(&project, provider, now + REQUEST_DEBOUNCE);
+    let second = observe(&mut state, now + REQUEST_DEBOUNCE).unwrap();
+    assert!(first.is_cancelled());
+    assert_eq!(second.range, first.range);
+    assert!(state.accept(&store, &second, providers.clone(), Ok(response(provider))));
+    assert_eq!(
+        state.entries[&(egui::ViewportId::ROOT, view)].items.len(),
+        2
+    );
+    assert!(observe(&mut state, now + REQUEST_DEBOUNCE + REQUEST_DEBOUNCE).is_none());
+}
+
+#[test]
+fn 내용이_바뀌었다는_응답은_힌트를_남기고_간격을_늘려_정해진_횟수만_다시_요청한다() {
+    let (store, view, project, provider) = fixture(FileSizeTier::Normal, false);
+    let providers = HashSet::from([provider]);
+    let mut state = State::default();
+    let mut now = Instant::now();
+    let observe = |state: &mut State, now: Instant| {
+        state
+            .observe(&store, context(&project, view), providers.clone(), now)
+            .unwrap()
+    };
+    let shown = |state: &State| state.entries[&(egui::ViewportId::ROOT, view)].items.len();
+    let first = observe(&mut state, now).unwrap();
+    assert!(state.accept(&store, &first, providers.clone(), Ok(response(provider))));
+    state.refresh(&project, provider, now);
+    now += REQUEST_DEBOUNCE;
+    let mut request = observe(&mut state, now).unwrap();
+    assert!(
+        !state.retry(&first, now),
+        "a replaced request is not repeated"
+    );
+    for attempt in 0..MAX_RETRIES {
+        assert!(state.retry(&request, now));
+        let delay = REQUEST_DEBOUNCE * RETRY_GROWTH.pow(attempt);
+        assert!(observe(&mut state, now + delay - Duration::from_millis(1)).is_none());
+        now += delay;
+        request = observe(&mut state, now).unwrap();
+        assert_eq!(shown(&state), 2);
+    }
+    assert!(!state.retry(&request, now));
+    assert!(state.accept(&store, &request, providers.clone(), Ok(answer(Vec::new()))));
+    assert_eq!(shown(&state), 0);
+    assert!(state.retry(&request, now), "an answer starts a new count");
 }

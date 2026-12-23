@@ -313,7 +313,7 @@ impl State {
                 }
             } else {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                if !sticky_hover {
+                if !sticky_hover && !crate::editor_documentation::is_shown(ui.ctx(), response.id) {
                     response.clone().on_hover_ui(show);
                 }
             }

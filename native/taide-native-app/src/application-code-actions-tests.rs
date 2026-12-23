@@ -158,6 +158,10 @@ fn wait(
 }
 
 fn fixture(mode: &str) -> Fixture {
+    fixture_in_panes(mode, 1)
+}
+
+fn fixture_in_panes(mode: &str, pane_count: usize) -> Fixture {
     let directory = std::env::temp_dir().join(format!(
         "taide-native-code-actions-app-{}",
         ProjectId::new()
@@ -183,7 +187,7 @@ fn fixture(mode: &str) -> Fixture {
         settings.language = "en-US".into();
     }
     let project = ProjectId::new();
-    let pane = PaneId::new();
+    let panes = (0..pane_count).map(|_| PaneId::new()).collect::<Vec<_>>();
     let tab = TabId::new();
     let slot = ShellSlotId::new();
     state.projects.write().insert(
@@ -199,7 +203,7 @@ fn fixture(mode: &str) -> Fixture {
         },
     );
     let mut layout = taide_layout::service::default_layout();
-    layout.root = taide_model::layout::PaneNode::Leaf {
+    let leaf = |pane: &PaneId, tab: TabId| taide_model::layout::PaneNode::Leaf {
         id: pane.clone(),
         tabs: vec![Tab {
             id: tab.clone(),
@@ -210,9 +214,21 @@ fn fixture(mode: &str) -> Fixture {
             dirty: false,
             view_state: None,
         }],
-        active: Some(tab.clone()),
+        active: Some(tab),
     };
-    layout.focused_pane = pane;
+    layout.root = match panes.as_slice() {
+        [pane] => leaf(pane, tab.clone()),
+        [first, others @ ..] => taide_model::layout::PaneNode::Split {
+            id: PaneId::new(),
+            dir: taide_model::layout::SplitDir::Horizontal,
+            sizes: vec![1.0 / pane_count as f32; pane_count],
+            children: std::iter::once(leaf(first, tab.clone()))
+                .chain(others.iter().map(|pane| leaf(pane, TabId::new())))
+                .collect(),
+        },
+        [] => panic!("a fixture needs a pane"),
+    };
+    layout.focused_pane = panes[0].clone();
     state.layouts.write().insert(project.clone(), layout);
     {
         let mut session = state.session.write();
@@ -1589,4 +1605,318 @@ fn 실제_app의_수동_수정을_다시_요청하면_이전_안내_말풍선을
     );
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+const HOVER_FRAMES: usize = 40;
+const FAR_COLUMN_TEXT: &str = "method";
+const VIEW_PROBLEM: &str = "View Problem (⌥F8)";
+const QUICK_FIX: &str = "Quick Fix... (⌘.)";
+const NO_QUICK_FIXES: &str = "No quick fixes available";
+
+fn painted_texts(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, FRAME_SIZE)),
+            events,
+            ..Default::default()
+        },
+        |ui| eframe::App::ui(application, ui, &mut eframe::Frame::_new_kittest()),
+    );
+    output.textures_delta.clear();
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => Some((
+                text.galley.job.text.clone(),
+                text.galley.rect.translate(text.pos.to_vec2()),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+fn problem_hover_button(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    view: ViewId,
+    label: &str,
+) -> egui::Rect {
+    focus(application, context, view);
+    paint(application, context, Vec::new());
+    let body = crate::editor_context_menu::body(context, view).unwrap();
+    let area = context.read_response(body).unwrap().rect;
+    let word = painted_texts(application, context, Vec::new())
+        .into_iter()
+        .find(|(text, rect)| text.contains(FAR_COLUMN_TEXT) && area.contains(rect.center()))
+        .unwrap()
+        .1;
+    paint(
+        application,
+        context,
+        vec![egui::Event::PointerMoved(egui::pos2(
+            word.right() - 6.0,
+            word.center().y,
+        ))],
+    );
+    let mut shown = Vec::new();
+    for _ in 0..HOVER_FRAMES {
+        shown = painted_texts(application, context, Vec::new());
+        eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
+    }
+    let started = Instant::now();
+    loop {
+        if let Some((_, rect)) = shown.iter().find(|(text, _)| text == label) {
+            assert!(shown.iter().any(|(text, _)| text == "farther action"));
+            return *rect;
+        }
+        assert!(started.elapsed() < DEADLINE, "{label}: {shown:?}");
+        crate::idle_step::idle(context);
+        eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
+        shown = painted_texts(application, context, Vec::new());
+    }
+}
+
+fn click(application: &mut NativeApplication, context: &egui::Context, position: egui::Pos2) {
+    for pressed in [true, false] {
+        paint(
+            application,
+            context,
+            vec![
+                egui::Event::PointerMoved(position),
+                egui::Event::PointerButton {
+                    pos: position,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+}
+
+fn view_of(application: &NativeApplication, fixture_path: &str, tab: &TabId) -> ViewId {
+    let document = application.files[fixture_path].id;
+    application
+        .store
+        .views()
+        .for_document(document)
+        .find(|view| view.key.tab == *tab)
+        .unwrap()
+        .id
+}
+
+#[test]
+fn 실제_app의_문제_호버에서_빠른_수정을_누르면_그_문제의_수정만_단추_아래에_연다() {
+    let mut fixture = fixture("--native-code-actions-nearby");
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let document = application.files[&fixture.path].id;
+    let view = view_of(application, &fixture.path, &fixture.tab);
+    let selection = application
+        .store
+        .views()
+        .get(view)
+        .unwrap()
+        .selection
+        .clone();
+    let button = problem_hover_button(application, context, view, QUICK_FIX);
+    click(application, context, button.center());
+    paint(application, context, Vec::new());
+    let (request, actions, is_open) = application
+        .editor_state
+        .editor_code_actions
+        .state
+        .listed(&application.store, view)
+        .unwrap();
+    assert!(request.is_for_marker && is_open);
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0].title, "far:");
+    let row = painted_texts(application, context, Vec::new())
+        .into_iter()
+        .find(|(text, _)| text == "far:")
+        .unwrap()
+        .1;
+    assert!(row.top() >= button.bottom());
+    assert!((row.left() - button.left()).abs() < button.width());
+    assert_eq!(
+        application.store.views().get(view).unwrap().selection,
+        selection
+    );
+    paint(
+        application,
+        context,
+        key(egui::Key::Escape, egui::Modifiers::NONE),
+    );
+    paint(application, context, Vec::new());
+    assert!(
+        !application
+            .editor_state
+            .editor_code_actions
+            .state
+            .menu_open(view)
+    );
+    paint(application, context, vec![egui::Event::PointerGone]);
+    let button = problem_hover_button(application, context, view, QUICK_FIX);
+    click(application, context, button.center());
+    select_first(application, context, view);
+    wait_prefix(application, context, document, "far:");
+    assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), TEXT);
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn 실제_app의_분할한_두_칸의_같은_문제에_번갈아_호버하면_칸마다_빠른_수정을_연다() {
+    let mut fixture = fixture_in_panes("--native-code-actions-nearby", 2);
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let left = view_of(application, &fixture.path, &fixture.tab);
+    let right = application
+        .store
+        .views()
+        .for_document(application.files[&fixture.path].id)
+        .find(|view| view.id != left)
+        .unwrap()
+        .id;
+    let mut button = egui::Rect::NOTHING;
+    for view in [left, right, left, right] {
+        button = problem_hover_button(application, context, view, QUICK_FIX);
+        let body = crate::editor_context_menu::body(context, view).unwrap();
+        let area = context.read_response(body).unwrap().rect;
+        assert!(area.contains(button.left_center()), "{area:?} {button:?}");
+    }
+    click(application, context, button.center());
+    paint(application, context, Vec::new());
+    let (request, actions, is_open) = application
+        .editor_state
+        .editor_code_actions
+        .state
+        .listed(&application.store, right)
+        .unwrap();
+    assert!(request.is_for_marker && is_open);
+    assert_eq!(actions[0].title, "far:");
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn 실제_app의_문제_호버를_닫고_다시_열면_수정이_없던_문제도_서버에_다시_묻는다() {
+    let mut fixture = fixture("--native-code-actions-late");
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let view = view_of(application, &fixture.path, &fixture.tab);
+    problem_hover_button(application, context, view, NO_QUICK_FIXES);
+    paint(application, context, vec![egui::Event::PointerGone]);
+    let shown = painted_texts(application, context, Vec::new());
+    assert!(
+        !shown.iter().any(|(text, _)| text == NO_QUICK_FIXES),
+        "{shown:?}"
+    );
+    problem_hover_button(application, context, view, QUICK_FIX);
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn 실제_app의_문제_호버에서_문제_보기를_누르면_그_문제의_위젯을_연다() {
+    let mut fixture = fixture("--native-code-actions-nearby");
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let view = view_of(application, &fixture.path, &fixture.tab);
+    let button = problem_hover_button(application, context, view, VIEW_PROBLEM);
+    click(application, context, button.center());
+    paint(application, context, Vec::new());
+    let shown = painted_texts(application, context, Vec::new());
+    assert!(!shown.iter().any(|(text, _)| text == VIEW_PROBLEM));
+    assert!(
+        shown.iter().any(|(text, _)| text.contains("2 of 2")),
+        "{shown:?}"
+    );
+    let head = application
+        .store
+        .views()
+        .get(view)
+        .unwrap()
+        .selection
+        .selections[0]
+        .head;
+    assert_eq!(head, TEXT.find("method").unwrap());
+    let body = crate::editor_context_menu::body(context, view).unwrap();
+    assert!(context.memory(|memory| memory.has_focus(body)));
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn 실제_app의_코드_수정은_같은_프로젝트면_서버_root_밖도_고치고_프로젝트_밖이_있으면_모두_남긴다() {
+    const FIXED: &str = "scoped:";
+    for (mode, is_applied) in [
+        ("--native-code-actions-package", true),
+        ("--native-code-actions-outside", false),
+    ] {
+        let mut fixture =
+            super::inlay_hints_tests::fixture_in_package(mode, |application, project, document| {
+                !application
+                    .editor_state
+                    .lsp
+                    .as_ref()
+                    .unwrap()
+                    .code_action_providers(
+                        project,
+                        &application.store.documents().snapshot(document).unwrap(),
+                        Command::QuickFix,
+                    )
+                    .is_empty()
+            });
+        let outside = fixture.directory.join("outside.rs");
+        std::fs::write(&outside, TEXT).unwrap();
+        let application = fixture.application.as_mut().unwrap();
+        let context = &fixture.context;
+        let document = application.files[&fixture.path].id;
+        let view = view_of(application, &fixture.path, &fixture.tab);
+        focus(application, context, view);
+        paint(
+            application,
+            context,
+            key(
+                egui::Key::Period,
+                egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND,
+            ),
+        );
+        select_first(application, context, view);
+        let expected = if is_applied {
+            wait_prefix(application, context, document, FIXED);
+            assert!(application.toasts.inspection().is_empty());
+            format!("{FIXED}{TEXT}")
+        } else {
+            wait(application, context, mode, |application| {
+                !application.toasts.inspection().is_empty()
+            });
+            TEXT.to_owned()
+        };
+        assert_eq!(
+            application
+                .store
+                .documents()
+                .snapshot(document)
+                .unwrap()
+                .rope
+                .to_string(),
+            expected,
+            "{mode}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&fixture.peek_path).unwrap(),
+            expected,
+            "{mode}"
+        );
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), TEXT, "{mode}");
+        eframe::App::on_exit(application);
+        assert_eq!(application.services.tasks.tracked_count(), 0);
+    }
 }

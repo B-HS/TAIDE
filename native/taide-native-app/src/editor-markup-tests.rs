@@ -58,10 +58,35 @@ fn 제목_인용_순서목록_중첩목록_체크박스와_코드언어를_보�
         Block::Code {
             style: Default::default(),
             language: "rust".into(),
-            text: "fn x() {}\n".into()
+            text: "fn x() {}".into()
         }
     );
     assert_eq!(document.blocks[4], Block::Rule);
+}
+
+#[test]
+fn 코드_블록의_글은_원본_marked처럼_닫는_펜스_앞의_줄바꿈_하나를_뺀다() {
+    let code = |source: &str| {
+        markdown(source)
+            .blocks
+            .into_iter()
+            .filter_map(|block| match block {
+                Block::Code { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        code("\n```typescript\n(alias) formatDate(date: Date): string\nimport formatDate\n```\n"),
+        ["(alias) formatDate(date: Date): string\nimport formatDate"]
+    );
+    assert_eq!(code("```ts\nfirst\n\n```"), ["first\n"]);
+    assert_eq!(code("```ts\n```"), [""]);
+    let document = markdown(
+        "\n```typescript\n(property) String.length: number\n```\nReturns the length of a String object.",
+    );
+    assert_eq!(document.blocks.len(), 2);
+    assert!(matches!(&document.blocks[1], Block::Paragraph(_)));
 }
 
 #[test]

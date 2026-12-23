@@ -1310,6 +1310,7 @@ fn 실제_completion_provider는_색_견본을_표시하고_후보_교체와_닫
                 word: 0..3,
                 viewport: egui::ViewportId::ROOT,
                 automatic: false,
+                trigger: None,
             },
             providers.clone(),
         )

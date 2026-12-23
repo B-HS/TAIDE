@@ -2062,6 +2062,9 @@ impl NativeEditor {
             completion_commands,
             syntax_folds,
         } = request;
+        if documentation.is_none() && presentation.options.diagnostics.is_some() {
+            documentation = Some(crate::editor_documentation::NoDocumentation::provider());
+        }
         let appearance = &self.appearance;
         if !appearance.line_height.is_finite()
             || appearance.line_height <= 0.0
@@ -2815,6 +2818,14 @@ impl NativeEditor {
                             .map(|layer| (layer, overlay))
                     });
                 let mut tracked = tracked;
+                if let Some(bytes) = input_state.documentation.highlight() {
+                    let layer = crate::editor_documentation::highlight_layer(
+                        document.revision,
+                        bytes,
+                        ui.visuals().dark_mode,
+                    );
+                    tracked.insert(0, Cow::Owned(layer));
+                }
                 let inline_edit = completion
                     .as_deref_mut()
                     .and_then(|provider| provider.inline_edit(store, view));
@@ -3126,7 +3137,10 @@ impl NativeEditor {
                     if requested_reveal
                         .as_ref()
                         .is_some_and(|reveal| reveal.center_if_outside)
-                        && (top < state.scroll.y
+                        && (requested_reveal
+                            .as_ref()
+                            .is_some_and(|reveal| reveal.is_centered)
+                            || top < state.scroll.y
                             || layout.row_bottom(reveal_row) > state.scroll.y + rect.height())
                     {
                         state.scroll.y = (layout.row_center(reveal_row)
@@ -4311,7 +4325,6 @@ impl NativeEditor {
                     crate::editor_diagnostics::paint(
                         ui,
                         crate::editor_diagnostics::DiagnosticFrame {
-                            id,
                             rows: &rows,
                             markers: markers.markers(),
                             rect: Rect::from_min_max(
@@ -4739,7 +4752,6 @@ impl NativeEditor {
                     word_wrap: presentation.options.word_wrap,
                     clip,
                     line_height: appearance.line_height,
-                    font: &appearance.font,
                     colors,
                     sash_color: presentation.options.sash_hover,
                 },
@@ -4869,9 +4881,21 @@ impl NativeEditor {
                     );
                     Ok((list, toolbar))
                 });
+            let problem_markers = presentation
+                .options
+                .diagnostics
+                .as_ref()
+                .and_then(|markers| {
+                    markers.tracked(
+                        &document,
+                        read.changes_since(document.id, markers.revision()).ok()?,
+                    )
+                });
             let documentation_output = documentation
                 .as_deref_mut()
-                .zip(presentation.options.documentation_colors)
+                .zip(crate::editor_documentation::popup_colors(
+                    &presentation.options,
+                ))
                 .map(|(provider, colors)| {
                     let definition_active = locations
                         .as_deref()
@@ -4881,9 +4905,13 @@ impl NativeEditor {
                         ui,
                         widget_frame(),
                         appearance,
-                        crate::editor_documentation::PopupColors {
-                            markup: colors,
-                            sash: presentation.options.sash_hover,
+                        crate::editor_documentation::PopupOptions {
+                            problems: crate::editor_documentation::Problems {
+                                markers: problem_markers.as_deref(),
+                                can_view: problems.is_some(),
+                                ..Default::default()
+                            },
+                            ..colors
                         },
                         provider,
                         definition_active,
@@ -5001,6 +5029,19 @@ impl NativeEditor {
             focus_ids.extend(painted.focus_ids);
             for target in painted.links {
                 crate::editor_documentation::Provider::open_link(provider, ui, &target);
+            }
+            match painted.action {
+                Some(crate::editor_documentation::ProblemAction::View(marker)) => {
+                    if let Some(problems) = problems.as_deref_mut() {
+                        problems.show_at(store, view, &marker)?;
+                        input_state.rendered_viewport = None;
+                    }
+                }
+                Some(crate::editor_documentation::ProblemAction::QuickFixes(anchor)) => {
+                    provider.show_quick_fixes(store, view, anchor);
+                    provider.close(view, taide_native_editor::documentation::Kind::Hover);
+                }
+                None => {}
             }
         }
         link_output?;

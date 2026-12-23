@@ -12,8 +12,8 @@ use taide_native_editor::view::{ViewId, ViewKey};
 use taide_native_ui::button_audit::visible_texts;
 use taide_native_ui::editor_code_lenses::{Colors, Item, Presentation};
 use taide_native_ui::editor_surface::{
-    EditorAdditions, EditorAppearance, EditorOutput, EditorPresentation, EditorRequest,
-    NativeEditor,
+    EditorAdditions, EditorAppearance, EditorOutput, EditorPresentation, EditorRequest, ExtraZone,
+    NativeEditor, SurfaceExtras,
 };
 
 const TEXT: &str = "  call(\u{1f600}value)\nnext\nlast";
@@ -39,6 +39,7 @@ struct Fixture {
     time: f64,
     screen: egui::Vec2,
     reveal_position: (f64, f64),
+    extras: SurfaceExtras,
 }
 
 fn painted_text(output: &FullOutput) -> Vec<(String, f32, Color32)> {
@@ -153,6 +154,41 @@ fn lens_글자는_본문_위에_그려져_편집기_배경과_현재_줄_띠와_
         };
         assert!(order(" Run") > order("last"), "{state}");
     }
+}
+
+#[test]
+fn 찾기_창의_빈_구역은_첫_줄의_lens보다_위에_놓이고_뒤쪽_lens의_자리도_함께_내린다() {
+    const FIND_HEIGHT: f32 = 33.0;
+    let mut fixture = Fixture::new();
+    let (before, _) = fixture.frame(Vec::new(), false);
+    fixture.extras.zones = vec![ExtraZone {
+        after_line: None,
+        height: FIND_HEIGHT,
+    }];
+    let (after, _) = fixture.frame(Vec::new(), false);
+    assert_eq!(after.geometry.scroll.y, 0.0);
+    let moved = |rects: &[Rect]| {
+        rects
+            .iter()
+            .map(|rect| rect.translate(egui::vec2(0.0, FIND_HEIGHT)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        after.code_lenses.geometry.zones,
+        moved(&before.code_lenses.geometry.zones)
+    );
+    let commands = |output: &EditorOutput| {
+        output
+            .code_lenses
+            .geometry
+            .commands
+            .iter()
+            .map(|(_, rect)| *rect)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(commands(&after), moved(&commands(&before)));
+    let top = |output: &EditorOutput| output.geometry.caret_rect(0).unwrap().top();
+    assert_eq!(top(&after), top(&before) + FIND_HEIGHT);
 }
 
 #[test]
@@ -348,6 +384,7 @@ impl Fixture {
             time: 0.0,
             screen: SCREEN,
             reveal_position: (REVEAL_LINE, REVEAL_COLUMN),
+            extras: SurfaceExtras::default(),
             editor: NativeEditor {
                 appearance: EditorAppearance {
                     font: FontId::monospace(FONT_SIZE),
@@ -419,6 +456,7 @@ impl Fixture {
                             },
                             EditorAdditions {
                                 code_lenses: Some(self.lenses.clone()),
+                                extras: &self.extras,
                                 ..EditorAdditions::new(|_, _, _, _, _| false)
                             },
                         )

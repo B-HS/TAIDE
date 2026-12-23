@@ -31,7 +31,7 @@ pub(crate) async fn open(
     request: &Request,
 ) -> AppResult<crate::terminal_tabs::OpenedFileLink> {
     let _guard = services.state.begin_mutation().await;
-    if request.is_cancelled() || !request.target.is_valid() {
+    if request.is_cancelled() {
         return Err(AppError::NotFound("native location request expired".into()));
     }
     let path = crate::editor_locations::file_path(&request.target.uri)

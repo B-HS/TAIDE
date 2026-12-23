@@ -69,6 +69,7 @@ fn context(project: &ProjectId, source: ViewId, owner: ViewId) -> Context {
         word: 0..3,
         viewport: eframe::egui::ViewportId::ROOT,
         automatic: false,
+        trigger: None,
     }
 }
 
@@ -225,6 +226,112 @@ fn completion_cache는_불완전provider만_재요청하고_완료그룹과_표�
         state.display(&store, view),
         Some((request.token, "cons", 0))
     );
+}
+
+fn labels(state: &State, store: &EditorStore, view: ViewId) -> Vec<String> {
+    state
+        .candidates(store, view)
+        .unwrap()
+        .into_iter()
+        .map(|candidate| candidate.item.label.clone())
+        .collect()
+}
+
+#[test]
+fn trigger_글자의_요청은_선언한_서버만_부르고_나머지의_맞는_후보는_원본처럼_이어_쓴다() {
+    let (store, _, view) = fixture();
+    let project = ProjectId::new();
+    let silent = provider();
+    let declaring = provider();
+    let providers = HashSet::from([silent, declaring]);
+    let mut state = State::default();
+    let request = state
+        .begin(&store, context(&project, view, view), providers.clone())
+        .unwrap();
+    assert_eq!(request.query_providers, providers);
+    assert_eq!(
+        serde_json::to_value(request.lsp_context()).unwrap(),
+        serde_json::json!({ "triggerKind": 1 })
+    );
+    let groups = vec![
+        group(&request, silent, 0, "console", false),
+        group(&request, declaring, 1, "constant", false),
+    ];
+    state
+        .accept(&store, &request, providers.clone(), Ok(Response { groups }))
+        .unwrap();
+    state.model(&store, view).unwrap().unwrap();
+    let trigger = || TriggerCharacter {
+        character: ".".into(),
+        providers: HashSet::from([declaring]),
+    };
+    let typed = |state: &mut State| {
+        let context = Context {
+            trigger: Some(trigger()),
+            ..context(&project, view, view)
+        };
+        state.begin(&store, context, providers.clone()).unwrap()
+    };
+    let request = typed(&mut state);
+    assert_eq!(request.query_providers, HashSet::from([declaring]));
+    assert_eq!(
+        serde_json::to_value(request.lsp_context()).unwrap(),
+        serde_json::json!({ "triggerKind": 2, "triggerCharacter": "." })
+    );
+    let groups = vec![group(&request, declaring, 1, "constable", false)];
+    state
+        .accept(&store, &request, providers.clone(), Ok(Response { groups }))
+        .unwrap();
+    assert_eq!(labels(&state, &store, view), ["console", "constable"]);
+    state.close(view);
+    let request = typed(&mut state);
+    let groups = Vec::new();
+    state
+        .accept(&store, &request, providers, Ok(Response { groups }))
+        .unwrap();
+    assert!(labels(&state, &store, view).is_empty());
+}
+
+#[test]
+fn trigger_글자의_응답_전에_이어_친_글자는_같은_서버를_직접_호출로_부르고_불완전한_목록만_kind_3으로_다시_부른다()
+ {
+    let (mut store, _, view) = fixture();
+    let project = ProjectId::new();
+    let silent = provider();
+    let declaring = provider();
+    let providers = HashSet::from([silent, declaring]);
+    let projects = HashSet::from([project.clone()]);
+    let mut state = State::default();
+    let trigger = TriggerCharacter {
+        character: ".".into(),
+        providers: HashSet::from([declaring]),
+    };
+    let context = Context {
+        trigger: Some(trigger.clone()),
+        ..context(&project, view, view)
+    };
+    state.begin(&store, context, providers.clone()).unwrap();
+    let mut next = |state: &mut State, text: &str| {
+        taide_native_editor::editing::replace_selections(&mut store, view, text, None).unwrap();
+        state.reconcile(&store, &projects, |_| true, |_, _| providers.clone());
+        let request = state.take_queued().pop().unwrap();
+        let groups = vec![group(&request, declaring, 1, "constant", true)];
+        state
+            .accept(&store, &request, providers.clone(), Ok(Response { groups }))
+            .unwrap();
+        state.model(&store, view).unwrap().unwrap();
+        request
+    };
+    for (text, kind) in [("s", 1), ("t", 3)] {
+        let request = next(&mut state, text);
+        assert_eq!(request.trigger.as_ref(), Some(&trigger), "{text}");
+        assert_eq!(request.query_providers, HashSet::from([declaring]));
+        assert_eq!(
+            serde_json::to_value(request.lsp_context()).unwrap(),
+            serde_json::json!({ "triggerKind": kind }),
+            "{text}"
+        );
+    }
 }
 
 #[test]

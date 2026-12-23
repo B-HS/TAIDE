@@ -1,7 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{Failure, Phase, Session, SessionKey, SessionSnapshot, lsp_types, protocol_documents};
-use crate::editor_code_actions::{Candidate, Chosen, Navigation, Request, Resolved};
+use crate::editor_code_actions::{
+    Candidate, Chosen, MARKER_FIX_KIND, Navigation, Request, Resolved,
+};
 use crate::editor_symbols::ProviderIdentity;
 use taide_native_editor::lsp::{byte_to_position, position_to_byte};
 use taide_native_ui::editor_code_actions::{Command, kind_contains};
@@ -62,16 +64,12 @@ pub(super) fn client_navigation(
     use taide_native_editor::symbol_locations::{Mode, Target};
     let arguments = command.arguments.unwrap_or_default();
     let target = |value: &serde_json::Value| {
-        let target = if value.get("targetUri").is_some() {
+        if value.get("targetUri").is_some() {
             serde_json::from_value::<lsp_types::LocationLink>(value.clone()).map(Target::from_link)
         } else {
             serde_json::from_value::<lsp_types::Location>(value.clone()).map(Target::from_location)
         }
-        .map_err(|_| Failure::MalformedRequest)?;
-        target
-            .is_valid()
-            .then_some(target)
-            .ok_or(Failure::MalformedRequest)
+        .map_err(|_| Failure::MalformedRequest)
     };
     match command.command.as_str() {
         SHOW_REFERENCES | RUST_ANALYZER_SHOW_REFERENCES => {
@@ -124,11 +122,10 @@ pub(super) async fn apply(
     let before = session.client.snapshot();
     validate(session, &before, request).map_err(super::failure)?;
     if let Some(edit) = resolved.edit {
-        crate::lsp_workspace_worker::apply(
+        crate::lsp_workspace_worker::apply_in_projects(
             services,
             edit,
             resolved.documents,
-            Some(resolved.roots),
             replies,
             repaint,
         )
@@ -296,7 +293,11 @@ pub(super) async fn query(
         sessions,
         request,
         request.range,
-        request.invocation.command.kind(),
+        if request.is_for_marker {
+            Some(MARKER_FIX_KIND)
+        } else {
+            request.invocation.command.kind()
+        },
     )
     .await?;
     let valid_fix = |candidate: &Candidate| {
@@ -306,9 +307,10 @@ pub(super) async fn query(
             && action
                 .kind
                 .as_deref()
-                .is_some_and(|kind| kind_contains("quickfix", kind))
+                .is_some_and(|kind| kind_contains(MARKER_FIX_KIND, kind))
     };
     if request.invocation.automatic
+        || request.is_for_marker
         || !matches!(
             request.invocation.command,
             Command::QuickFix | Command::AutoFix
@@ -439,6 +441,5 @@ pub(super) async fn resolve(
         edit,
         command,
         documents: protocol_documents(session),
-        roots: session.roots.clone(),
     })
 }

@@ -24,6 +24,7 @@ pub struct VerticalLayout {
     zone: Option<(usize, f32)>,
     additional: Vec<AdditionalZone>,
     before: Vec<BeforeZone>,
+    before_count: usize,
 }
 
 impl VerticalLayout {
@@ -34,6 +35,7 @@ impl VerticalLayout {
             zone: None,
             additional: Vec::new(),
             before: Vec::new(),
+            before_count: 0,
         }
     }
 
@@ -93,18 +95,25 @@ impl VerticalLayout {
     }
 
     pub fn with_before_zones(mut self, zones: impl IntoIterator<Item = (usize, f32)>) -> Self {
-        self.before = zones
-            .into_iter()
-            .enumerate()
-            .filter_map(|(order, (row, height))| {
-                (row < self.row_count && height.is_finite() && height > 0.0).then_some(BeforeZone {
+        self.before.clear();
+        self.before_count = 0;
+        self.with_more_before_zones(zones)
+    }
+
+    /// Adds zones to the ones [`Self::with_before_zones`] placed: below them on the same row, and
+    /// numbered after them for [`Self::before_zone`].
+    pub fn with_more_before_zones(mut self, zones: impl IntoIterator<Item = (usize, f32)>) -> Self {
+        for (row, height) in zones {
+            if row < self.row_count && height.is_finite() && height > 0.0 {
+                self.before.push(BeforeZone {
                     row,
                     height,
-                    order,
+                    order: self.before_count,
                     offset: 0.0,
-                })
-            })
-            .collect();
+                });
+            }
+            self.before_count += 1;
+        }
         self.before.sort_by_key(|zone| (zone.row, zone.order));
         let mut offset = 0.0;
         for zone in &mut self.before {
@@ -135,6 +144,11 @@ impl VerticalLayout {
                 .map(|candidate| candidate.height)
                 .sum::<f32>();
         top..top + zone.height
+    }
+
+    /// How many zones were given to be placed before rows, the ones without a row included.
+    pub fn before_zone_count(&self) -> usize {
+        self.before_count
     }
 
     pub fn before_zone(&self, order: usize) -> Option<Range<f32>> {

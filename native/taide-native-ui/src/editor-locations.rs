@@ -1,9 +1,10 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{
-    Align2, Color32, Event, FontFamily, FontId, Id, InteractOptions, Key, PointerButton, Rect,
-    Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2,
+    Align2, Color32, Event, FontId, Id, InteractOptions, Key, PointerButton, Rect, Sense, Stroke,
+    StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use taide_native_editor::document::{DocumentId, EditorError};
 use taide_native_editor::store::EditorStore;
@@ -28,9 +29,30 @@ const TREE_MINIMUM_WIDTH: f32 = 100.0;
 const ROW_HEIGHT: f32 = 23.0;
 const HEADER_LINES: f32 = 1.2;
 const BORDER_WIDTH: f32 = 1.0;
-const BUTTON_SIZE: f32 = 22.0;
-const MARGIN: f32 = 8.0;
-const INDENT: f32 = 16.0;
+const TITLE_LEFT: f32 = 20.0;
+const TEXT_SIZE: f32 = 13.0;
+const DESCRIPTION_SIZE: f32 = 11.7;
+const BASELINE_SAMPLE: &str = "x";
+const DESCRIPTION_LEFT: f32 = DESCRIPTION_SIZE / 2.0;
+const META_PADDING: f32 = TEXT_SIZE * 0.3;
+const CLOSE_SIZE: f32 = 16.0;
+const CLOSE_RIGHT: f32 = 2.0;
+const CLOSE_ICON_CENTER: f32 = 11.0;
+const MESSAGE_TOP: f32 = TEXT_SIZE * 3.0;
+const ROW_TEXT_LEFT: f32 = 30.0;
+const NESTED_TEXT_LEFT: f32 = 38.0;
+const TWISTIE_CENTER: f32 = 19.0;
+const TWISTIE_OPEN: char = '\u{eab4}';
+const TWISTIE_CLOSED: char = '\u{eab6}';
+const DARK_DESCRIPTION_OPACITY: f32 = 0.7;
+const LIGHT_DESCRIPTION_OPACITY: f32 = 0.95;
+const SELECTED_DESCRIPTION_OPACITY: f32 = 0.8;
+const BADGE_RIGHT: f32 = 12.0;
+const BADGE_TOP: f32 = 3.7;
+const BADGE_SIZE: f32 = 18.0;
+const BADGE_PADDING: f32 = 5.0;
+const BADGE_RADIUS: u8 = 11;
+const BADGE_TEXT_SIZE: f32 = 11.0;
 const CONTEXT_UNITS: u32 = 8;
 const MINIMUM_LINES: f32 = 5.0;
 const MAXIMUM_LINES: f32 = 35.0;
@@ -68,9 +90,16 @@ pub struct Colors {
     pub heading_background: Color32,
     pub heading: Color32,
     pub detail: Color32,
+    /// The text the title inherits from the editor (monaco `editor.foreground`).
+    pub foreground: Color32,
     pub tree_background: Color32,
     pub selection_background: Color32,
     pub selection_foreground: Color32,
+    /// A row or button under the pointer, and the selected row of a tree without focus.
+    pub hover_background: Color32,
+    pub focus: Color32,
+    pub badge: Color32,
+    pub badge_foreground: Color32,
     pub highlight: Color32,
     pub highlight_border: Color32,
     pub link: Color32,
@@ -774,12 +803,6 @@ impl State {
         }
         let colors = frame.colors;
         ui.painter().rect_filled(frame.rect, 0.0, colors.background);
-        ui.painter().rect_stroke(
-            frame.rect,
-            0.0,
-            Stroke::new(BORDER_WIDTH, colors.border),
-            StrokeKind::Inside,
-        );
         let arrow = frame.line_height * ARROW_RATIO;
         let anchor = frame
             .anchor_x
@@ -795,18 +818,32 @@ impl State {
                 colors.border,
                 Stroke::NONE,
             ));
-        let header = Rect::from_min_max(
-            frame.rect.min + vec2(BORDER_WIDTH, BORDER_WIDTH),
-            pos2(
-                frame.rect.right() - BORDER_WIDTH,
-                frame.rect.top() + frame.line_height * HEADER_LINES,
+        let header = Rect::from_min_size(
+            frame.rect.min + vec2(0.0, BORDER_WIDTH),
+            vec2(
+                frame.rect.width(),
+                (frame.line_height * HEADER_LINES).ceil(),
             ),
         );
         ui.painter()
             .rect_filled(header, 0.0, colors.heading_background);
+        for top in [
+            frame.rect.top(),
+            header.bottom(),
+            frame.rect.bottom() - BORDER_WIDTH,
+        ] {
+            ui.painter().hline(
+                frame.rect.x_range(),
+                top + BORDER_WIDTH / 2.0,
+                Stroke::new(BORDER_WIDTH, colors.border),
+            );
+        }
         let close = Rect::from_center_size(
-            pos2(header.right() - BUTTON_SIZE / 2.0, header.center().y),
-            vec2(BUTTON_SIZE, BUTTON_SIZE),
+            pos2(
+                header.right() - CLOSE_RIGHT - CLOSE_SIZE / 2.0,
+                header.center().y,
+            ),
+            Vec2::splat(CLOSE_SIZE),
         );
         let close_id = frame.id.with("location-close");
         let response = ui
@@ -819,61 +856,55 @@ impl State {
             rect: close.intersect(ui.clip_rect()),
             action: Action::Command(Command::Close),
         }];
-        let icon_family = FontFamily::Name(crate::editor_find_widget::ICON_FAMILY.into());
-        let icon_font = if ui.fonts(|fonts| fonts.definitions().families.contains_key(&icon_family))
-        {
-            FontId::new(ICON_SIZE, icon_family)
-        } else {
-            FontId::proportional(ICON_SIZE)
-        };
+        if response.hovered() {
+            ui.painter()
+                .rect_filled(close, 0.0, colors.hover_background);
+        }
+        let icon_font = FontId::new(ICON_SIZE, crate::font_families::codicons(ui));
         ui.painter().text(
-            close.center(),
+            pos2(close.left() + CLOSE_ICON_CENTER, close.center().y),
             Align2::CENTER_CENTER,
             CLOSE_ICON,
-            icon_font,
-            colors.heading,
+            icon_font.clone(),
+            colors.foreground,
         );
         let target = frame
             .widget
             .selected
             .and_then(|index| frame.widget.model.targets().get(index));
-        let title = target
-            .map(|target| provider.file_label(target))
-            .unwrap_or_default();
         let title_rect = Rect::from_min_max(header.min, pos2(close.left(), header.bottom()))
             .intersect(ui.clip_rect());
-        let description = target
-            .map(|target| provider.file_description(target))
-            .unwrap_or_default();
-        let mut job = egui::text::LayoutJob::default();
-        job.append(
-            &title,
-            0.0,
-            egui::TextFormat {
-                font_id: FontId::proportional(frame.font.size),
-                color: colors.heading,
-                ..Default::default()
-            },
-        );
-        job.append(
-            &format!(
-                "  {description}    {} ({})",
-                frame.widget.title,
-                frame.widget.model.targets().len()
-            ),
-            0.0,
-            egui::TextFormat {
-                font_id: FontId::proportional(frame.font.size),
-                color: colors.detail,
-                ..Default::default()
-            },
-        );
+        let mut job = LayoutJob::default();
+        if let Some(target) = target {
+            append_file(
+                &mut job,
+                ui.painter(),
+                provider,
+                target,
+                colors.heading,
+                colors.detail,
+            );
+        }
+        if !frame.widget.model.targets().is_empty() {
+            let format = text_format(TEXT_SIZE, colors.foreground);
+            job.append("-", META_PADDING, format.clone());
+            job.append(
+                &format!(
+                    "{} ({})",
+                    frame.widget.title,
+                    frame.widget.model.targets().len()
+                ),
+                META_PADDING,
+                format,
+            );
+        }
         let galley = ui.painter().layout_job(job);
+        let title_left = header.left() + TITLE_LEFT;
         if target.is_some() {
             let title_id = frame.id.with("location-title");
             let title_hit = Rect::from_min_max(
-                pos2(header.left() + MARGIN, header.top()),
-                pos2(header.left() + MARGIN + galley.size().x, header.bottom()),
+                pos2(title_left, header.top()),
+                pos2(title_left + galley.size().x, header.bottom()),
             )
             .intersect(title_rect);
             let title_response = ui
@@ -888,16 +919,13 @@ impl State {
             });
         }
         ui.painter().with_clip_rect(title_rect).galley(
-            pos2(
-                header.left() + MARGIN,
-                header.center().y - galley.size().y / 2.0,
-            ),
+            pos2(title_left, header.center().y - galley.size().y / 2.0),
             galley,
             colors.heading,
         );
         let body = Rect::from_min_max(
-            pos2(frame.rect.left() + BORDER_WIDTH, header.bottom()),
-            frame.rect.max - vec2(BORDER_WIDTH, BORDER_WIDTH),
+            pos2(frame.rect.left(), header.bottom() + BORDER_WIDTH),
+            frame.rect.max - vec2(0.0, BORDER_WIDTH),
         );
         if frame.widget.model.targets().is_empty() {
             let tree = frame.id.with("location-tree");
@@ -905,11 +933,11 @@ impl State {
                 ui.memory_mut(|memory| memory.request_focus(frame.id));
             }
             ui.painter().text(
-                body.center(),
-                Align2::CENTER_CENTER,
+                pos2(body.center().x, body.top() + MESSAGE_TOP),
+                Align2::CENTER_TOP,
                 "No results",
-                frame.font.clone(),
-                colors.detail,
+                FontId::proportional(TEXT_SIZE),
+                colors.foreground,
             );
             let current = store.views().get(view).ok_or(EditorError::NotFound)?;
             let document = store.documents().snapshot(current.document)?;
@@ -955,22 +983,11 @@ impl State {
                 egui::CursorIcon::ResizeHorizontal
             });
         }
-        let preview_rect = Rect::from_min_max(
-            body.min,
-            pos2((sash_x - BORDER_WIDTH).min(body.right()), body.bottom()),
-        );
-        let tree_rect = Rect::from_min_max(
-            pos2((sash_x + BORDER_WIDTH).min(body.right()), body.top()),
-            body.max,
-        );
+        let preview_rect =
+            Rect::from_min_max(body.min, pos2(sash_x.min(body.right()), body.bottom()));
+        let tree_rect = Rect::from_min_max(pos2(sash_x.min(body.right()), body.top()), body.max);
         ui.painter()
             .rect_filled(tree_rect, 0.0, colors.tree_background);
-        ui.painter()
-            .with_clip_rect(body.intersect(ui.clip_rect()))
-            .line_segment(
-                [pos2(sash_x, body.top()), pos2(sash_x, body.bottom())],
-                Stroke::new(BORDER_WIDTH, colors.border),
-            );
         let tree = frame.id.with("location-tree");
         ui.interact(tree_rect, tree, Sense::focusable_noninteractive());
         if fresh {
@@ -1009,41 +1026,31 @@ impl State {
                 self.collapsed.remove(&group);
             }
         }
+        let is_grouped = frame.widget.model.groups().len() > 1;
         let mut rows = Vec::new();
         for (group_index, group) in frame.widget.model.groups().iter().enumerate() {
-            if frame.widget.model.groups().len() > 1 {
-                let name =
-                    provider.file_label(&frame.widget.model.targets()[group.references.start]);
-                rows.push((
-                    Some(format!("{name} ({})", group.references.len())),
-                    Action::Group(group_index),
-                    self.tree_focus == Some(Action::Group(group_index)),
-                    0.0,
-                ));
+            if is_grouped {
+                let action = Action::Group(group_index);
+                rows.push(TreeRow {
+                    is_selected: self.tree_focus.as_ref() == Some(&action),
+                    action,
+                });
                 if self.collapsed.contains(&group_index) {
                     continue;
                 }
             }
-            for index in group.references.clone() {
-                rows.push((
-                    None,
-                    Action::Command(Command::Select {
-                        index,
-                        focus_preview: false,
-                    }),
-                    !matches!(self.tree_focus, Some(Action::Group(_)))
-                        && frame.widget.selected == Some(index),
-                    if frame.widget.model.groups().len() > 1 {
-                        INDENT
-                    } else {
-                        0.0
-                    },
-                ));
-            }
+            rows.extend(group.references.clone().map(|index| TreeRow {
+                action: Action::Command(Command::Select {
+                    index,
+                    focus_preview: false,
+                }),
+                is_selected: !matches!(self.tree_focus, Some(Action::Group(_)))
+                    && frame.widget.selected == Some(index),
+            }));
         }
         if fresh || self.selected != frame.widget.selected || self.painted_focus != self.tree_focus
         {
-            if let Some(index) = rows.iter().position(|(_, _, selected, _)| *selected) {
+            if let Some(index) = rows.iter().position(|row| row.is_selected) {
                 let top = index as f32 * ROW_HEIGHT;
                 if top < self.scroll {
                     self.scroll = top;
@@ -1066,16 +1073,15 @@ impl State {
                 (rows.len() as f32 * ROW_HEIGHT - tree_rect.height()).max(0.0),
             );
         }
-        if rows.is_empty() {
-            ui.painter().text(
-                tree_rect.center(),
-                Align2::CENTER_CENTER,
-                "No results",
-                frame.font.clone(),
-                colors.detail,
-            );
-        }
-        for (index, (text, action, selected, indent)) in rows.into_iter().enumerate() {
+        let is_focused = ui.memory(|memory| memory.has_focus(tree));
+        for (
+            index,
+            TreeRow {
+                action,
+                is_selected,
+            },
+        ) in rows.into_iter().enumerate()
+        {
             let row = Rect::from_min_size(
                 pos2(
                     tree_rect.left(),
@@ -1083,94 +1089,106 @@ impl State {
                 ),
                 vec2(tree_rect.width(), ROW_HEIGHT),
             );
-            if !row.intersects(tree_rect.intersect(ui.clip_rect())) {
+            let shown = row.intersect(tree_rect).intersect(ui.clip_rect());
+            if !shown.is_positive() {
                 continue;
             }
-            let (text, highlight) = if let Some(text) = text {
-                (text, None)
-            } else if let Action::Command(Command::Select { index, .. }) = &action {
-                let target = &frame.widget.model.targets()[*index];
-                let preview = provider
-                    .preview_document(store, target)
-                    .and_then(|document| {
-                        let snapshot = store.documents().snapshot(document).ok()?;
-                        taide_native_editor::symbol_locations::preview(
-                            &snapshot,
-                            target.selection,
-                            CONTEXT_UNITS,
-                            |byte| provider.word_start(store, document, byte),
-                        )
-                        .ok()
-                    });
-                preview.map_or_else(
-                    || {
-                        (
-                            format!(
-                                "{}:{}",
-                                u64::from(target.selection.start.line) + 1,
-                                u64::from(target.selection.start.character) + 1
-                            ),
-                            None,
-                        )
-                    },
-                    |preview| (preview.text, Some(preview.highlight)),
-                )
-            } else {
-                (String::new(), None)
-            };
             let id = frame.id.with(("location-row", index));
             let response = ui
                 .interact(row.intersect(tree_rect), id, Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             ui.ctx().register_pointer_preserves_keyboard_focus(id);
-            hits.push(Hit {
-                id,
-                rect: row.intersect(tree_rect).intersect(ui.clip_rect()),
-                action,
-            });
-            let painter = ui
-                .painter()
-                .with_clip_rect(row.intersect(tree_rect).intersect(ui.clip_rect()));
-            if selected {
-                painter.rect_filled(row, 0.0, colors.selection_background);
-            }
-            let format = egui::TextFormat {
-                font_id: frame.font.clone(),
-                color: if selected {
-                    colors.selection_foreground
-                } else {
-                    colors.heading
-                },
-                ..Default::default()
+            let painter = ui.painter().with_clip_rect(shown);
+            let background = match (is_selected, is_focused) {
+                (true, true) => Some(colors.selection_background),
+                (true, false) => Some(colors.hover_background),
+                _ => response.hovered().then_some(colors.hover_background),
             };
-            let mut job = egui::text::LayoutJob::default();
-            if let Some(highlight) = highlight.filter(|range| {
-                range.start <= range.end
-                    && text.is_char_boundary(range.start)
-                    && text.is_char_boundary(range.end)
-            }) {
-                job.append(&text[..highlight.start], 0.0, format.clone());
-                job.append(
-                    &text[highlight.clone()],
-                    0.0,
-                    egui::TextFormat {
-                        background: colors.highlight,
-                        ..format.clone()
-                    },
-                );
-                job.append(&text[highlight.end..], 0.0, format);
-            } else {
-                job.append(&text, 0.0, format);
+            if let Some(background) = background {
+                painter.rect_filled(row, 0.0, background);
             }
+            if is_selected && is_focused {
+                painter.rect_stroke(
+                    row,
+                    0.0,
+                    Stroke::new(BORDER_WIDTH, colors.focus),
+                    StrokeKind::Inside,
+                );
+            }
+            let foreground = if background.is_some() {
+                colors.selection_foreground
+            } else {
+                colors.detail
+            };
+            let mut right = row.right();
+            let (job, left) = match &action {
+                Action::Group(group) => {
+                    let references = &frame.widget.model.groups()[*group].references;
+                    painter.text(
+                        pos2(row.left() + TWISTIE_CENTER, row.center().y),
+                        Align2::CENTER_CENTER,
+                        if self.collapsed.contains(group) {
+                            TWISTIE_CLOSED
+                        } else {
+                            TWISTIE_OPEN
+                        },
+                        icon_font.clone(),
+                        foreground,
+                    );
+                    right = paint_badge(&painter, row, references.len(), colors);
+                    let name = if is_selected && is_focused {
+                        colors.selection_foreground
+                    } else {
+                        colors.heading
+                    };
+                    let opacity = if is_selected {
+                        SELECTED_DESCRIPTION_OPACITY
+                    } else if ui.visuals().dark_mode {
+                        DARK_DESCRIPTION_OPACITY
+                    } else {
+                        LIGHT_DESCRIPTION_OPACITY
+                    };
+                    let mut job = LayoutJob::default();
+                    append_file(
+                        &mut job,
+                        &painter,
+                        provider,
+                        &frame.widget.model.targets()[references.start],
+                        name,
+                        name.gamma_multiply(opacity),
+                    );
+                    (job, ROW_TEXT_LEFT)
+                }
+                Action::Command(command) => {
+                    let target = match command {
+                        Command::Select { index, .. } => &frame.widget.model.targets()[*index],
+                        _ => continue,
+                    };
+                    let left = if is_grouped {
+                        NESTED_TEXT_LEFT
+                    } else {
+                        ROW_TEXT_LEFT
+                    };
+                    let job = reference_job(store, provider, target, foreground, colors);
+                    (job, left)
+                }
+            };
+            let left = row.left() + left;
+            let job = LayoutJob {
+                wrap: TextWrapping::truncate_at_width((right - left).max(0.0)),
+                ..job
+            };
             let galley = painter.layout_job(job);
             painter.galley(
-                pos2(
-                    row.left() + MARGIN + indent,
-                    row.center().y - galley.size().y / 2.0,
-                ),
+                pos2(left, row.center().y - galley.size().y / 2.0),
                 galley,
-                colors.heading,
+                foreground,
             );
+            hits.push(Hit {
+                id,
+                rect: shown,
+                action,
+            });
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(
                     egui::WidgetType::SelectableLabel,
@@ -1251,6 +1269,159 @@ impl State {
     }
 }
 
+struct TreeRow {
+    action: Action,
+    is_selected: bool,
+}
+
+fn text_format(size: f32, color: Color32) -> TextFormat {
+    TextFormat {
+        font_id: FontId::proportional(size),
+        color,
+        ..Default::default()
+    }
+}
+
+fn description_line_height(painter: &egui::Painter) -> Option<f32> {
+    let font_box = |size: f32| {
+        let galley = painter.layout_no_wrap(
+            BASELINE_SAMPLE.into(),
+            FontId::proportional(size),
+            Color32::PLACEHOLDER,
+        );
+        let glyph = galley.rows.first()?.glyphs.first()?;
+        Some((glyph.font_ascent, glyph.font_height))
+    };
+    let (ascent, height) = font_box(TEXT_SIZE)?;
+    let (description_ascent, _) = font_box(DESCRIPTION_SIZE)?;
+    Some(height - ascent + description_ascent)
+}
+
+fn append_file(
+    job: &mut LayoutJob,
+    painter: &egui::Painter,
+    provider: &dyn Provider,
+    target: &Target,
+    name: Color32,
+    description: Color32,
+) {
+    job.append(
+        &provider.file_label(target),
+        0.0,
+        text_format(TEXT_SIZE, name),
+    );
+    let folder = provider.file_description(target);
+    if !folder.is_empty() {
+        job.append(
+            &folder,
+            DESCRIPTION_LEFT,
+            TextFormat {
+                line_height: description_line_height(painter),
+                ..text_format(DESCRIPTION_SIZE, description)
+            },
+        );
+    }
+}
+
+fn paint_badge(painter: &egui::Painter, row: Rect, count: usize, colors: Colors) -> f32 {
+    let text = painter.layout_no_wrap(
+        count.to_string(),
+        FontId::proportional(BADGE_TEXT_SIZE),
+        colors.badge_foreground,
+    );
+    let width = (text.size().x + BADGE_PADDING * 2.0).max(BADGE_SIZE);
+    let badge = Rect::from_min_size(
+        pos2(row.right() - BADGE_RIGHT - width, row.top() + BADGE_TOP),
+        vec2(width, BADGE_SIZE),
+    );
+    painter.rect_filled(badge, BADGE_RADIUS, colors.badge);
+    painter.galley(
+        badge.center() - text.size() / 2.0,
+        text,
+        colors.badge_foreground,
+    );
+    badge.left()
+}
+
+fn reference_job(
+    store: &EditorStore,
+    provider: &dyn Provider,
+    target: &Target,
+    foreground: Color32,
+    colors: Colors,
+) -> LayoutJob {
+    let format = text_format(TEXT_SIZE, foreground);
+    let preview = provider
+        .preview_document(store, target)
+        .and_then(|document| {
+            let snapshot = store.documents().snapshot(document).ok()?;
+            taide_native_editor::symbol_locations::preview(
+                &snapshot,
+                target.selection,
+                CONTEXT_UNITS,
+                |byte| provider.word_start(store, document, byte),
+            )
+            .ok()
+        })
+        .map(|preview| collapse_white_space(&preview.text, preview.highlight))
+        .filter(|(text, _)| !text.is_empty());
+    let mut job = LayoutJob::default();
+    let Some((text, highlight)) = preview else {
+        let text = format!(
+            "{}:{}:{}",
+            provider.file_label(target),
+            u64::from(target.selection.start.line) + 1,
+            u64::from(target.selection.start.character) + 1
+        );
+        job.append(&text, 0.0, format);
+        return job;
+    };
+    job.append(&text[..highlight.start], 0.0, format.clone());
+    job.append(
+        &text[highlight.clone()],
+        0.0,
+        TextFormat {
+            color: colors.heading,
+            background: colors.highlight,
+            ..format.clone()
+        },
+    );
+    job.append(&text[highlight.end..], 0.0, format);
+    job
+}
+
+fn collapse_white_space(
+    text: &str,
+    highlight: std::ops::Range<usize>,
+) -> (String, std::ops::Range<usize>) {
+    let mut collapsed = String::with_capacity(text.len());
+    let mut start = 0;
+    let mut end = 0;
+    for (index, character) in text.char_indices() {
+        if index <= highlight.start {
+            start = collapsed.len();
+        }
+        if index <= highlight.end {
+            end = collapsed.len();
+        }
+        if !matches!(character, ' ' | '\t' | '\n' | '\r') {
+            collapsed.push(character);
+        } else if !collapsed.is_empty() && !collapsed.ends_with(' ') {
+            collapsed.push(' ');
+        }
+    }
+    if highlight.start >= text.len() {
+        start = collapsed.len();
+    }
+    if highlight.end >= text.len() {
+        end = collapsed.len();
+    }
+    collapsed.truncate(collapsed.trim_end_matches(' ').len());
+    let start = start.min(collapsed.len());
+    let end = end.clamp(start, collapsed.len());
+    (collapsed, start..end)
+}
+
 #[derive(Clone, Copy)]
 struct Split {
     id: Id,
@@ -1273,7 +1444,6 @@ pub(crate) struct Frame<'a> {
     pub(crate) word_wrap: bool,
     pub(crate) clip: Rect,
     pub(crate) line_height: f32,
-    pub(crate) font: &'a FontId,
     pub(crate) colors: Colors,
     pub(crate) sash_color: Option<Color32>,
 }

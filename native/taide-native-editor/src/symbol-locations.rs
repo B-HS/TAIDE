@@ -106,10 +106,11 @@ pub struct Target {
 
 impl Target {
     pub fn from_location(location: Location) -> Self {
+        let range = ordered(location.range);
         Self {
             uri: location.uri,
-            range: location.range,
-            selection: location.range,
+            range,
+            selection: range,
             origin: None,
         }
     }
@@ -117,19 +118,16 @@ impl Target {
     pub fn from_link(link: LocationLink) -> Self {
         Self {
             uri: link.target_uri,
-            range: link.target_range,
-            selection: link.target_selection_range,
-            origin: link.origin_selection_range,
+            range: ordered(link.target_range),
+            selection: ordered(link.target_selection_range),
+            origin: link.origin_selection_range.map(ordered),
         }
     }
+}
 
-    pub fn is_valid(&self) -> bool {
-        self.range.start <= self.range.end
-            && self.range.start <= self.selection.start
-            && self.selection.start <= self.selection.end
-            && self.selection.end <= self.range.end
-            && self.origin.is_none_or(|origin| origin.start <= origin.end)
-    }
+/// The range with its ends swapped when it runs backwards, as the monaco `Range` constructor does.
+fn ordered(range: Range) -> Range {
+    Range::new(range.start.min(range.end), range.start.max(range.end))
 }
 
 pub fn normalize(response: Option<GotoDefinitionResponse>) -> Vec<Target> {
@@ -160,11 +158,7 @@ pub struct Locations {
 
 impl Locations {
     pub fn new(targets: Vec<Target>) -> Self {
-        let mut targets = targets
-            .into_iter()
-            .filter(Target::is_valid)
-            .enumerate()
-            .collect::<Vec<_>>();
+        let mut targets = targets.into_iter().enumerate().collect::<Vec<_>>();
         targets.sort_by(|(_, left), (_, right)| {
             left.uri
                 .as_str()
@@ -206,15 +200,8 @@ impl Locations {
         let Some(target) = self.targets.get_mut(index) else {
             return false;
         };
-        let changed = Target {
-            range,
-            selection,
-            ..target.clone()
-        };
-        if !changed.is_valid() {
-            return false;
-        }
-        *target = changed;
+        target.range = ordered(range);
+        target.selection = ordered(selection);
         true
     }
 
@@ -270,8 +257,14 @@ impl Locations {
         })
     }
 
+    /// The source range to underline for these locations: the origin the provider's first one names,
+    /// or `fallback`, joined with every other origin (monaco `goToDefinitionAtPosition.js`).
     pub fn origin_range(&self, fallback: Range) -> Range {
-        self.targets.iter().fold(fallback, |range, target| {
+        let first = self
+            .first()
+            .and_then(|index| self.targets[index].origin)
+            .unwrap_or(fallback);
+        self.targets.iter().fold(first, |range, target| {
             let Some(origin) = target.origin else {
                 return range;
             };

@@ -41,10 +41,14 @@ const MINIMUM_SUGGEST_ROWS: f32 = 4.3;
 const SMALL_RESIZE_DISTANCE: f32 = 6.0;
 const DETAILS_RESIZE_DISTANCE: f32 = 50.0;
 const HORIZONTAL_SCREEN_MARGIN: f32 = 14.0;
-const SWATCH_CONTENT_EM: f32 = 0.7;
+const SWATCH_SIZE_EM: f32 = 0.7;
+const SWATCH_LEFT_EM: f32 = 0.3;
+const SWATCH_ROOM_LEFT: f32 = 2.0;
 const SWATCH_BORDER_EM: f32 = 0.1;
 const GEOMETRY_EPSILON: f32 = 0.01;
 const FORMATTING_DETAILS_TIMES: [f64; 4] = [0.3, 0.4, 0.5, 0.6];
+const ROW_HOVER: Color32 = Color32::from_rgb(40, 50, 60);
+const DETAILS_FOCUS: Color32 = Color32::from_rgb(90, 80, 200);
 const EDIT_FONT_SIZE: f32 = 23.0;
 const EDIT_LINE_HEIGHT: f32 = 32.0;
 const EDIT_SCROLL: f32 = 12.0;
@@ -449,6 +453,16 @@ impl Provider for Completions {
     }
 }
 
+fn collect_rectangles(shape: &egui::Shape, rectangles: &mut Vec<egui::epaint::RectShape>) {
+    match shape {
+        egui::Shape::Rect(rectangle) => rectangles.push(rectangle.clone()),
+        egui::Shape::Vec(shapes) => shapes
+            .iter()
+            .for_each(|shape| collect_rectangles(shape, rectangles)),
+        _ => {}
+    }
+}
+
 struct Fixture {
     context: Context,
     store: EditorStore,
@@ -592,11 +606,13 @@ impl Fixture {
             foreground: Color32::WHITE,
             border: Color32::GRAY,
             selected_background: Color32::BLUE,
+            hover_background: ROW_HOVER,
             selected_foreground: Color32::WHITE,
             selected_icon: Color32::LIGHT_BLUE,
             highlight: Color32::YELLOW,
             selected_highlight: Color32::YELLOW,
             resize: Color32::LIGHT_BLUE,
+            focus: DETAILS_FOCUS,
             documentation: markup,
             preview: self.preview_colors,
         });
@@ -610,14 +626,10 @@ impl Fixture {
         });
         self.shapes = output.shapes.clone();
         self.cursor = output.platform_output.cursor_icon;
-        self.rectangles = output
-            .shapes
-            .iter()
-            .filter_map(|shape| match &shape.shape {
-                egui::Shape::Rect(rectangle) => Some(rectangle.clone()),
-                _ => None,
-            })
-            .collect();
+        self.rectangles.clear();
+        for shape in &output.shapes {
+            collect_rectangles(&shape.shape, &mut self.rectangles);
+        }
         self.jobs = output
             .shapes
             .iter()
@@ -704,9 +716,19 @@ fn 색_후보는_원본_크기의_검정_테두리와_반투명_견본으로_일
         .iter()
         .find(|shape| shape.fill == color)
         .expect("visible color swatch after popup animation");
-    assert!((content.rect.width() - FONT_SIZE * SWATCH_CONTENT_EM).abs() < GEOMETRY_EPSILON);
-    assert!((content.rect.height() - FONT_SIZE * SWATCH_CONTENT_EM).abs() < GEOMETRY_EPSILON);
     let outer = content.rect.expand(FONT_SIZE * SWATCH_BORDER_EM);
+    assert!((outer.width() - FONT_SIZE * SWATCH_SIZE_EM).abs() < GEOMETRY_EPSILON);
+    assert!((outer.height() - FONT_SIZE * SWATCH_SIZE_EM).abs() < GEOMETRY_EPSILON);
+    let row = fixture.geometry.rows[0].1;
+    assert_near(
+        outer.left(),
+        row.left() + SWATCH_ROOM_LEFT + FONT_SIZE * SWATCH_LEFT_EM,
+    );
+    let label = text_rect(&painted_text(&fixture, |text| text == "foo"));
+    assert_near(
+        label.left(),
+        row.left() + SWATCH_ROOM_LEFT * 2.0 + LINE_HEIGHT,
+    );
     assert!(fixture.rectangles.iter().any(|shape| {
         shape.fill == Color32::TRANSPARENT
             && shape.stroke.color == Color32::BLACK
@@ -3171,4 +3193,159 @@ fn completion_목록과_상세창의_sash는_원본처럼_300ms_머문_뒤와_�
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+const LIST_BORDER: f32 = 1.0;
+const ICON_CENTER: f32 = 10.0;
+const LABEL_LEFT: f32 = 22.0;
+const ROW_RIGHT_PADDING: f32 = 10.0;
+const DETAIL_MARGIN: f32 = 14.0 * 0.85 * 1.1;
+const TYPE_OPACITY: f32 = 0.7;
+const DETAILS_LEFT: f32 = 5.0;
+const DETAILS_TOP: f32 = 4.0;
+const TYPE_BOTTOM_WITH_DOCUMENT: f32 = 12.0;
+const CLOSE_TOP: f32 = 6.0;
+const CLOSE_RIGHT: f32 = 2.0;
+const CLOSE_GLYPH: f32 = 14.0;
+
+fn texts(fixture: &Fixture) -> Vec<egui::epaint::TextShape> {
+    fixture
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn painted_text(fixture: &Fixture, matches: impl Fn(&str) -> bool) -> egui::epaint::TextShape {
+    texts(fixture)
+        .into_iter()
+        .find(|text| matches(&text.galley.job.text))
+        .unwrap_or_else(|| panic!("text was not painted: {:?}", fixture.painted))
+}
+
+fn text_rect(text: &egui::epaint::TextShape) -> Rect {
+    text.galley.rect.translate(text.pos.to_vec2())
+}
+
+fn assert_near(actual: f32, expected: f32) {
+    assert!(
+        (actual - expected).abs() <= 0.5,
+        "actual={actual}, expected={expected}"
+    );
+}
+
+#[test]
+fn 제안_목록의_상자는_원본_css처럼_모서리가_직각이고_그림자가_없다() {
+    let mut fixture = Fixture::new();
+    fixture.open();
+    fixture.frame(0.3, Vec::new(), &[]);
+    let list = fixture.geometry.list.unwrap();
+    let frame = fixture
+        .rectangles
+        .iter()
+        .find(|shape| {
+            shape.fill == Color32::DARK_GRAY && (shape.rect.width() - list.width()).abs() < 2.5
+        })
+        .expect("the list background");
+    assert_eq!(frame.corner_radius, egui::CornerRadius::ZERO);
+    assert!(
+        fixture
+            .rectangles
+            .iter()
+            .all(|shape| shape.blur_width == 0.0)
+    );
+}
+
+#[test]
+fn 제안_행은_원본_css처럼_아이콘_중심이_10px_이름이_22px이고_설명은_오른쪽_10px에서_끝난다() {
+    let mut fixture = Fixture::new();
+    fixture.open();
+    fixture.frame(0.3, Vec::new(), &[]);
+    let row = fixture.geometry.rows[0].1;
+    let icon = painted_text(&fixture, |text| text == "\u{ea8c}");
+    assert_near(text_rect(&icon).center().x, row.left() + ICON_CENTER);
+    let label = text_rect(&painted_text(&fixture, |text| text == "foo"));
+    assert_near(label.left(), row.left() + LABEL_LEFT);
+    let detail = text_rect(&painted_text(&fixture, |text| text == "functiondetail"));
+    assert_near(detail.right(), row.right() - ROW_RIGHT_PADDING);
+}
+
+#[test]
+fn 긴_제안_설명은_원본_css처럼_이름에서_작은_글자의_1_1em을_띄우고_시작한다() {
+    let mut fixture = Fixture::new();
+    fixture.completion.detail = Some("detail ".repeat(40));
+    fixture.open();
+    fixture.frame(0.3, Vec::new(), &[]);
+    let row = fixture.geometry.rows[0].1;
+    let label = text_rect(&painted_text(&fixture, |text| text == "foo"));
+    let detail = text_rect(&painted_text(&fixture, |text| text.starts_with("detail ")));
+    assert!(detail.left() >= label.right() + DETAIL_MARGIN - 0.5);
+    assert!(detail.left() <= label.right() + DETAIL_MARGIN + 14.0);
+    assert!(detail.right() <= row.right() - ROW_RIGHT_PADDING + 0.5);
+}
+
+#[test]
+fn 제안_설명_칸의_종류_줄은_원본_css처럼_농도_0_7이고_문서와_12px_더_떨어지며_닫기는_14px이다() {
+    let mut fixture = Fixture::new();
+    fixture.open();
+    fixture.frame(0.3, Vec::new(), &[Command::ToggleDetails]);
+    fixture.frame(0.4, Vec::new(), &[]);
+    fixture.frame(0.5, Vec::new(), &[]);
+    let details = fixture.geometry.details.unwrap();
+    let kind = painted_text(&fixture, |text| text == "function\ndetail");
+    let area = text_rect(&kind);
+    let section = &kind.galley.job.sections[0].format;
+    assert_eq!(section.color, Color32::WHITE.gamma_multiply(TYPE_OPACITY));
+    assert_near(area.left(), details.left() + LIST_BORDER + DETAILS_LEFT);
+    assert_near(area.top(), details.top() + LIST_BORDER + DETAILS_TOP);
+    assert_near(area.height(), LINE_HEIGHT * 2.0);
+    let document = texts(&fixture)
+        .iter()
+        .map(text_rect)
+        .filter(|rect| rect.left() >= details.left() && rect.top() > area.bottom())
+        .filter(|rect| details.contains_rect(*rect))
+        .map(|rect| rect.top())
+        .fold(f32::INFINITY, f32::min);
+    assert_near(
+        document,
+        area.bottom() + TYPE_BOTTOM_WITH_DOCUMENT + DETAILS_TOP,
+    );
+    let close = painted_text(&fixture, |text| text == "\u{ea76}");
+    assert_eq!(
+        close.galley.job.sections[0].format.font_id.size,
+        CLOSE_GLYPH
+    );
+    let center = text_rect(&close).center();
+    assert_near(
+        center.x,
+        details.right() - LIST_BORDER - CLOSE_RIGHT - LINE_HEIGHT / 2.0,
+    );
+    assert_near(
+        center.y,
+        details.top() + LIST_BORDER + CLOSE_TOP + CLOSE_GLYPH / 2.0,
+    );
+}
+
+#[test]
+fn 포인터를_올린_제안_행은_원본처럼_list_hover_색이고_선택한_행은_그대로다() {
+    let mut fixture = Fixture::new();
+    fixture.open();
+    let [selected, other] = [0, 1].map(|index| fixture.geometry.rows[index].1);
+    let fill = |fixture: &Fixture, row: Rect| {
+        fixture
+            .rectangles
+            .iter()
+            .filter(|shape| shape.rect == row)
+            .map(|shape| shape.fill)
+            .collect::<Vec<_>>()
+    };
+    fixture.hover(0.3, other.center());
+    assert_eq!(fill(&fixture, other), [ROW_HOVER]);
+    assert_eq!(fill(&fixture, selected), [Color32::BLUE]);
+    fixture.hover(0.6, selected.center());
+    assert_eq!(fill(&fixture, other), []);
+    assert_eq!(fill(&fixture, selected), [Color32::BLUE]);
 }

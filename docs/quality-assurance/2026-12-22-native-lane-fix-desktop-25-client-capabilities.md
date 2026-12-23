@@ -126,7 +126,7 @@
 
 ## 8. 찾았지만 고치지 않은 차이
 
-F2 이름 변경과 code action의 편집이 세션 root 밖 파일을 만나면 native는 그 자리에서 멈춥니다(`lsp.rs` `ApplyEditorRename`, `lsp-editor-code-actions.rs` `apply`가 `Some(roots)`를 넘김). 원본은 이 두 경로에 root 제한을 두지 않고(`adapters/rename.ts` 34, `adapters/code-action.ts` 107·176) 열린 프로젝트 안이면 적용합니다. 한 프로젝트 안에 `package.json`이 여럿이면 다른 패키지를 고치는 이름 변경이 중간까지만 적용될 수 있습니다. 이전 lane이 root 제한을 의도해서 넣었고(`2026-10-10-native-batch23-editor.md` 540행) 이 묶음의 확인 목록에 없어 남겼습니다. 재현 검사는 만들지 않았습니다.
+F2 이름 변경과 code action의 편집이 세션 root 밖 파일을 만나면 native는 그 자리에서 멈춥니다(`lsp.rs` `ApplyEditorRename`, `lsp-editor-code-actions.rs` `apply`가 `Some(roots)`를 넘김). 원본은 이 두 경로에 root 제한을 두지 않고(`adapters/rename.ts` 34, `adapters/code-action.ts` 107·176) 열린 프로젝트 안이면 적용합니다. 한 프로젝트 안에 `package.json`이 여럿이면 다른 패키지를 고치는 이름 변경이 중간까지만 적용될 수 있습니다. 이전 lane이 root 제한을 의도해서 넣었고(`2026-10-10-native-batch23-editor.md` 540행) 이 묶음의 확인 목록에 없어 남겼습니다. 재현 검사는 만들지 않았습니다. 갱신(2026-12-23): fix-desktop-33 lsp-followup이 고쳤습니다.
 
 ## 9. 사용자 실기 항목
 

@@ -240,15 +240,8 @@ async fn create_file(
         .await
 }
 
-pub async fn apply(
-    services: &Arc<AppServices>,
-    edit: lsp_types::WorkspaceEdit,
-    mut documents: Vec<ProtocolDocument>,
-    roots: Option<Vec<String>>,
-    replies: &mpsc::Sender<Reply>,
-    repaint: &Arc<dyn Fn() + Send + Sync>,
-) -> AppResult<()> {
-    let operations = match edit.document_changes {
+fn operations(edit: lsp_types::WorkspaceEdit) -> Vec<DocumentChangeOperation> {
+    match edit.document_changes {
         Some(DocumentChanges::Edits(edits)) => edits
             .into_iter()
             .map(DocumentChangeOperation::Edit)
@@ -268,7 +261,98 @@ pub async fn apply(
                 })
             })
             .collect(),
-    };
+    }
+}
+
+async fn checked_project_roots(
+    services: &Arc<AppServices>,
+    operations: &[DocumentChangeOperation],
+) -> AppResult<Vec<String>> {
+    let mut files = Vec::new();
+    let mut entries = Vec::new();
+    for operation in operations {
+        match operation {
+            DocumentChangeOperation::Edit(edit) => files.push(uri_path(&edit.text_document.uri)?),
+            DocumentChangeOperation::Op(ResourceOp::Create(create)) => {
+                files.push(uri_path(&create.uri)?);
+            }
+            DocumentChangeOperation::Op(ResourceOp::Rename(rename)) => {
+                entries.push(uri_path(&rename.old_uri)?);
+                entries.push(uri_path(&rename.new_uri)?);
+            }
+            DocumentChangeOperation::Op(ResourceOp::Delete(delete)) => {
+                entries.push(uri_path(&delete.uri)?);
+            }
+        }
+    }
+    let state = services.state.clone();
+    services
+        .tasks
+        .run_blocking_result("native-workspace-targets", move || {
+            let projects = state.projects.read();
+            for path in &files {
+                root_guard::resolve_owning_project(&projects, path)?;
+            }
+            for path in &entries {
+                root_guard::resolve_entry_owning_project(&projects, path)?;
+            }
+            Ok(projects
+                .values()
+                .map(|project| project.root.clone())
+                .collect())
+        })
+        .await
+}
+
+/// Applies an edit the user started, such as a rename or a code action. Every target must resolve
+/// inside an open project before the first operation runs, so a refused path changes no file.
+pub async fn apply_in_projects(
+    services: &Arc<AppServices>,
+    edit: lsp_types::WorkspaceEdit,
+    documents: Vec<ProtocolDocument>,
+    replies: &mpsc::Sender<Reply>,
+    repaint: &Arc<dyn Fn() + Send + Sync>,
+) -> AppResult<()> {
+    let operations = operations(edit);
+    let roots = checked_project_roots(services, &operations).await?;
+    apply_operations(
+        services,
+        operations,
+        documents,
+        Some(roots),
+        replies,
+        repaint,
+    )
+    .await
+}
+
+pub async fn apply(
+    services: &Arc<AppServices>,
+    edit: lsp_types::WorkspaceEdit,
+    documents: Vec<ProtocolDocument>,
+    roots: Option<Vec<String>>,
+    replies: &mpsc::Sender<Reply>,
+    repaint: &Arc<dyn Fn() + Send + Sync>,
+) -> AppResult<()> {
+    apply_operations(
+        services,
+        operations(edit),
+        documents,
+        roots,
+        replies,
+        repaint,
+    )
+    .await
+}
+
+async fn apply_operations(
+    services: &Arc<AppServices>,
+    operations: Vec<DocumentChangeOperation>,
+    mut documents: Vec<ProtocolDocument>,
+    roots: Option<Vec<String>>,
+    replies: &mpsc::Sender<Reply>,
+    repaint: &Arc<dyn Fn() + Send + Sync>,
+) -> AppResult<()> {
     for operation in operations {
         let mut edit = match operation {
             DocumentChangeOperation::Edit(edit) => edit,

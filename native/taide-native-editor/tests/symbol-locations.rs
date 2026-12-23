@@ -57,14 +57,61 @@ fn 파일과_전체범위_정렬_중복제거는_provider_첫위치와_선택범
 }
 
 #[test]
-fn 반전_선택탈출_origin반전은_거절하고_빈모델은_순환하지않는다() {
-    let mut reversed = target(URI_A, 0);
-    reversed.range = range(0, 4, 1);
-    let mut escaped = target(URI_A, 0);
-    escaped.selection = range(0, 3, 8);
-    let mut origin = target(URI_A, 0);
-    origin.origin = Some(range(0, 8, 3));
-    let model = Locations::new(vec![reversed, escaped, origin]);
+fn 뒤집힌_범위는_원본_range처럼_시작과_끝을_맞바꾼다() {
+    let mut location = Location::new(URI_A.parse().unwrap(), range(0, 4, 1));
+    let entry = Target::from_location(location.clone());
+    assert_eq!(entry.range, range(0, 1, 4));
+    assert_eq!(entry.selection, range(0, 1, 4));
+    location.range = Range::new(Position::new(2, 3), Position::new(1, 8));
+    assert_eq!(
+        Target::from_location(location).range,
+        Range::new(Position::new(1, 8), Position::new(2, 3))
+    );
+    let entry = Target::from_link(LocationLink {
+        target_uri: URI_A.parse().unwrap(),
+        target_range: range(0, 9, 2),
+        target_selection_range: range(0, 5, 3),
+        origin_selection_range: Some(range(1, 8, 3)),
+    });
+    assert_eq!(entry.range, range(0, 2, 9));
+    assert_eq!(entry.selection, range(0, 3, 5));
+    assert_eq!(entry.origin, Some(range(1, 3, 8)));
+    let mut model = Locations::new(vec![entry]);
+    assert!(model.update_ranges(0, range(0, 7, 4), range(0, 2, 1)));
+    assert_eq!(model.targets()[0].range, range(0, 4, 7));
+    assert_eq!(model.targets()[0].selection, range(0, 1, 2));
+    assert!(!model.update_ranges(1, range(0, 4, 7), range(0, 1, 2)));
+}
+
+#[test]
+fn 이름이_본문_밖에_있는_link는_남기고_정렬은_본문_이동과_강조는_이름_범위를_쓴다() {
+    let link = |name: Range, body: Range| {
+        Target::from_link(LocationLink {
+            target_uri: URI_A.parse().unwrap(),
+            target_range: body,
+            target_selection_range: name,
+            origin_selection_range: None,
+        })
+    };
+    let arrow = link(range(0, 13, 23), range(0, 26, 73));
+    let mut model = Locations::new(vec![
+        link(range(9, 0, 4), range(2, 0, 5)),
+        arrow.clone(),
+        link(range(0, 30, 31), range(0, 26, 73)),
+    ]);
+    assert_eq!(model.targets().len(), 2);
+    assert_eq!(model.targets()[0], arrow);
+    let uri = URI_A.parse().unwrap();
+    assert_eq!(model.at(&uri, Position::new(0, 13)), Some(0));
+    assert_eq!(model.at(&uri, Position::new(0, 30)), None);
+    assert_eq!(model.nearest(&uri, Position::new(9, 0)), Some(1));
+    assert!(model.update_ranges(0, range(1, 26, 73), range(1, 13, 23)));
+    assert_eq!(model.targets()[0].selection, range(1, 13, 23));
+}
+
+#[test]
+fn 빈모델은_순환하지않는다() {
+    let model = Locations::new(Vec::new());
     assert!(model.targets().is_empty());
     assert!(model.groups().is_empty());
     assert_eq!(model.first(), None);
@@ -94,8 +141,20 @@ fn 다중_origin_밑줄은_기본_단어와_유효한_모든_범위를_포함한
     a.origin = Some(range(0, 1, 7));
     let mut b = target(URI_B, 0);
     b.origin = Some(range(0, 5, 10));
-    let model = Locations::new(vec![a, b]);
+    let model = Locations::new(vec![a, b.clone()]);
     assert_eq!(model.origin_range(range(0, 3, 5)), range(0, 1, 10));
+    let model = Locations::new(vec![target(URI_A, 0), b]);
+    assert_eq!(model.origin_range(range(0, 3, 6)), range(0, 3, 10));
+}
+
+#[test]
+fn 첫_결과의_origin은_원본처럼_기본_단어를_대신한다() {
+    let mut only = target(URI_A, 0);
+    only.origin = Some(range(0, 4, 5));
+    let model = Locations::new(vec![only]);
+    assert_eq!(model.origin_range(range(0, 1, 9)), range(0, 4, 5));
+    let model = Locations::new(vec![target(URI_A, 0)]);
+    assert_eq!(model.origin_range(range(0, 1, 9)), range(0, 1, 9));
 }
 
 #[test]

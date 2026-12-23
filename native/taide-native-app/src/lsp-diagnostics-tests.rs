@@ -376,9 +376,11 @@ async fn receive_diagnostics(
             Some(Reply::Diagnostics {
                 owner,
                 document,
+                key,
                 diagnostics,
             }) => {
                 let model = editor.documents().snapshot(document).unwrap();
+                assert_eq!(key, model.key);
                 if let Some(bindings) = bridge.diagnostic_bindings() {
                     markers.reconcile(bindings);
                 }
@@ -470,6 +472,7 @@ async fn 실제_child는_비활성_모델_marker와_5초_유예_재사용_만료
                     owner: incoming_owner,
                     document: incoming_document,
                     diagnostics,
+                    ..
                 }) => {
                     assert_eq!(incoming_owner, owner);
                     assert_eq!(incoming_document, document);
@@ -624,9 +627,11 @@ async fn receive_provider_diagnostics(
                 if let Some(Reply::Diagnostics {
                     owner,
                     document,
+                    key,
                     diagnostics,
                 }) = reply
                 {
+                    assert_eq!(key, models[&document].key);
                     reconcile_provider_markers(sessions, markers);
                     markers.publish(owner, &models[&document], diagnostics.diagnostics);
                     expected.remove(&(owner, document));

@@ -15,6 +15,7 @@ use taide_native_ui::toast::{Kind, Options};
 use crate::application::{NativeApplication, WINDOW_LABEL, editor_error};
 use crate::command_registry::{CommandContext, DocumentEdit};
 use crate::host::{HostCommand, HostReply, HostWorker};
+use crate::line_preview::LineRequest;
 use crate::presentation;
 
 const SYNC_TASK: &str = "native-commands-sync";
@@ -586,6 +587,20 @@ impl NativeApplication {
                 active_document.as_ref().map(|document| document.id),
             )
         });
+        let line_view = active_editor
+            .and_then(|(_, tab)| {
+                self.focused_editor_source(
+                    context,
+                    &tab.id,
+                    active_document.as_ref().map(|document| document.id),
+                )
+            })
+            .map(|(_, owner)| owner);
+        self.commands_state.palette.set_line_count(
+            active_document
+                .as_ref()
+                .map(|document| document.rope.len_lines()),
+        );
         #[cfg(any(test, feature = "inspection"))]
         let is_open = self.commands_state.palette.is_open();
         let Some(output) = taide_native_ui::error_boundary::catch_outside(
@@ -631,6 +646,14 @@ impl NativeApplication {
             return;
         };
         let action = output.action;
+        let line_request = if self.commands_state.palette.is_going_to_line() {
+            LineRequest::Show(self.commands_state.palette.line_target())
+        } else if matches!(action, Some(crate::command_palette::Action::RevealLine(_))) {
+            LineRequest::Accept
+        } else {
+            LineRequest::Cancel
+        };
+        self.preview_editor_line(line_view, line_request);
         match action {
             Some(crate::command_palette::Action::CodeLensCommand { generation, index }) => {
                 if let Some(request) =
@@ -890,6 +913,31 @@ impl NativeApplication {
                         now,
                     );
                     context.request_repaint();
+                } else if let (Some((pane, tab)), Some(document)) =
+                    (active_editor, active_document.as_ref())
+                {
+                    let key = ViewKey {
+                        window: WINDOW_LABEL.into(),
+                        pane: pane.clone(),
+                        tab: tab.id.clone(),
+                    };
+                    match crate::line_preview::target_byte(document, target).and_then(|byte| {
+                        crate::editor_reveal::reveal_document(
+                            &mut self.store,
+                            &key,
+                            document,
+                            byte..byte,
+                        )
+                    }) {
+                        Ok(Some(view)) => {
+                            if let Some(body) = crate::editor_context_menu::body(context, view) {
+                                context.memory_mut(|memory| memory.request_focus(body));
+                            }
+                            context.request_repaint();
+                        }
+                        Ok(None) => {}
+                        Err(error) => self.report(&editor_error(error)),
+                    }
                 }
             }
             Some(crate::command_palette::Action::RevealSymbol { generation, index }) => {

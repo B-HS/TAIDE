@@ -34,14 +34,22 @@ const MAX_ROW_HEIGHT: f32 = 1000.0;
 const BORDER: f32 = 1.0;
 const ICON_SIZE: f32 = 16.0;
 const MORE_ICON_SIZE: f32 = 14.0;
-const MORE_RIGHT_OFFSET: f32 = 10.0;
-const ICON_WIDTH: f32 = 22.0;
-const SWATCH_CONTENT_EM: f32 = 0.7;
+const MORE_ROOM: f32 = 26.0;
+const ICON_CENTER: f32 = 10.0;
+const LABEL_LEFT: f32 = 22.0;
+const ROW_RIGHT_PADDING: f32 = 10.0;
+const CONTENT_LEFT: f32 = 2.0;
+const MINIMUM_DETAIL_WIDTH: f32 = 22.0;
+const SWATCH_SIZE_EM: f32 = 0.7;
 const SWATCH_BORDER_EM: f32 = 0.1;
 const SWATCH_OFFSET_EM: f32 = 0.3;
-const ROW_PADDING: f32 = 4.0;
-const DETAILS_PADDING: i8 = 5;
-const CORNER_RADIUS: u8 = 6;
+const DETAILS_MARGIN: egui::Margin = egui::Margin::symmetric(5, 4);
+const DETAILS_CLOSE_ROOM: f32 = 24.0;
+const DETAILS_DOCUMENT_GAP: f32 = 16.0;
+const DETAILS_TYPE_OPACITY: f32 = 0.7;
+const DETAILS_CLOSE_TOP: f32 = 6.0;
+const DETAILS_CLOSE_RIGHT: f32 = 2.0;
+const DETAILS_CLOSE_ICON_SIZE: f32 = 14.0;
 const DETAIL_FONT_SCALE: f32 = 0.85;
 const DETAIL_MARGIN_EM: f32 = 1.1;
 const DEPRECATED_OPACITY: f32 = 0.66;
@@ -61,11 +69,13 @@ pub struct Colors {
     pub foreground: Color32,
     pub border: Color32,
     pub selected_background: Color32,
+    pub hover_background: Color32,
     pub selected_foreground: Color32,
     pub selected_icon: Color32,
     pub highlight: Color32,
     pub selected_highlight: Color32,
     pub resize: Color32,
+    pub focus: Color32,
     pub documentation: editor_markup::Colors,
     pub preview: PreviewColors,
 }
@@ -915,11 +925,12 @@ impl State {
             ui.memory_mut(|memory| memory.request_focus_with_filter(focus, FILTER));
         }
         let pending = provider.take_commands(view);
-        if commands
-            .iter()
-            .chain(&pending)
-            .any(|command| matches!(command, Command::TriggerInline | Command::TriggerEdit))
-        {
+        if commands.iter().chain(&pending).any(|command| {
+            matches!(
+                command,
+                Command::Trigger | Command::TriggerInline | Command::TriggerEdit
+            )
+        }) {
             ui.memory_mut(|memory| memory.request_focus_with_filter(body, FILTER));
         }
         if commands.contains(&Command::ResetSize) || pending.contains(&Command::ResetSize) {
@@ -1431,6 +1442,7 @@ impl State {
             Self::details_content(store, view, provider, &widget, candidate).is_some()
         });
         let output = egui::Area::new(list_id)
+            .fade_in(false)
             .fixed_pos(position)
             .order(egui::Order::Tooltip)
             .movable(false)
@@ -1441,8 +1453,6 @@ impl State {
                 let frame = egui::Frame::new()
                     .fill(colors.background)
                     .stroke(egui::Stroke::new(BORDER, colors.border))
-                    .corner_radius(CORNER_RADIUS)
-                    .shadow(ui.visuals().popup_shadow)
                     .show(ui, |ui| {
                         ui.set_width((width - BORDER * 2.0).max(0.0));
                         if empty {
@@ -1456,7 +1466,7 @@ impl State {
                                 egui::Sense::hover(),
                             );
                             ui.painter().text(
-                                rect.left_center() + vec2(ICON_WIDTH, 0.0),
+                                rect.left_center() + vec2(LABEL_LEFT, 0.0),
                                 egui::Align2::LEFT_CENTER,
                                 text,
                                 appearance.font.clone(),
@@ -1501,11 +1511,15 @@ impl State {
                                     let response =
                                         response.on_hover_cursor(egui::CursorIcon::PointingHand);
                                     self.geometry.rows.push((ranked[row], rect));
-                                    if selected {
+                                    if selected || response.hovered() {
                                         ui.painter().rect_filled(
                                             rect,
                                             0.0,
-                                            colors.selected_background,
+                                            if selected {
+                                                colors.selected_background
+                                            } else {
+                                                colors.hover_background
+                                            },
                                         );
                                     }
                                     let kind =
@@ -1520,17 +1534,22 @@ impl State {
                                     } else {
                                         None
                                     };
+                                    let label_left = if swatch.is_some() {
+                                        CONTENT_LEFT * 2.0 + row_height
+                                    } else {
+                                        LABEL_LEFT
+                                    };
                                     if let Some(color) = swatch {
                                         let border = appearance.font.size * SWATCH_BORDER_EM;
-                                        let size = appearance.font.size * SWATCH_CONTENT_EM;
+                                        let size = appearance.font.size * SWATCH_SIZE_EM;
                                         let outer = Rect::from_min_size(
                                             pos2(
                                                 rect.left()
-                                                    + ROW_PADDING
+                                                    + CONTENT_LEFT
                                                     + appearance.font.size * SWATCH_OFFSET_EM,
-                                                rect.center().y - size / 2.0 - border,
+                                                rect.center().y - size / 2.0,
                                             ),
-                                            Vec2::splat(size + border * 2.0),
+                                            Vec2::splat(size),
                                         );
                                         ui.painter().rect_filled(outer.shrink(border), 0.0, color);
                                         ui.painter().rect_stroke(
@@ -1541,8 +1560,7 @@ impl State {
                                         );
                                     } else {
                                         ui.painter().text(
-                                            rect.left_center()
-                                                + vec2(ROW_PADDING + ICON_WIDTH / 2.0, 0.0),
+                                            rect.left_center() + vec2(ICON_CENTER, 0.0),
                                             egui::Align2::CENTER_CENTER,
                                             glyph(kind),
                                             egui::FontId::new(
@@ -1561,11 +1579,6 @@ impl State {
                                                 .hover_pos()
                                                 .is_some_and(|position| rect.contains(position))
                                         });
-                                    let more_space = if more_visible {
-                                        row_height + MORE_RIGHT_OFFSET
-                                    } else {
-                                        0.0
-                                    };
                                     let foreground = if selected {
                                         colors.selected_foreground
                                     } else {
@@ -1585,17 +1598,14 @@ impl State {
                                         highlight,
                                         candidate.is_deprecated(),
                                     );
-                                    job.wrap.max_width = (rect.width()
-                                        - ICON_WIDTH
-                                        - ROW_PADDING * 2.0
-                                        - more_space)
-                                        .max(0.0);
+                                    job.wrap.max_width =
+                                        (rect.width() - label_left - ROW_RIGHT_PADDING).max(0.0);
                                     job.wrap.max_rows = 1;
                                     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
                                     let label_width = galley.size().x;
                                     ui.painter().galley(
                                         pos2(
-                                            rect.left() + ICON_WIDTH + ROW_PADDING,
+                                            rect.left() + label_left,
                                             rect.center().y - galley.size().y / 2.0,
                                         ),
                                         galley,
@@ -1610,32 +1620,38 @@ impl State {
                                             .filter(|detail| !detail.is_empty())
                                     {
                                         let space = rect.width()
-                                            - ICON_WIDTH
+                                            - label_left
                                             - label_width
-                                            - ROW_PADDING * 2.0
-                                            - more_space
-                                            - appearance.font.size * DETAIL_MARGIN_EM;
-                                        if space > ICON_WIDTH {
-                                            let mut job = egui::text::LayoutJob::simple_singleline(
-                                                detail.replace(['\r', '\n'], ""),
-                                                egui::FontId::new(
-                                                    appearance.font.size * DETAIL_FONT_SCALE,
-                                                    appearance.font.family.clone(),
-                                                ),
-                                                foreground,
-                                            );
-                                            job.wrap.max_width = space;
-                                            job.wrap.max_rows = 1;
-                                            let galley =
-                                                ui.fonts_mut(|fonts| fonts.layout_job(job));
+                                            - ROW_RIGHT_PADDING
+                                            - appearance.font.size
+                                                * DETAIL_FONT_SCALE
+                                                * DETAIL_MARGIN_EM;
+                                        if space > MINIMUM_DETAIL_WIDTH {
+                                            let layout = |max_width: f32| {
+                                                let mut job =
+                                                    egui::text::LayoutJob::simple_singleline(
+                                                        detail.replace(['\r', '\n'], ""),
+                                                        egui::FontId::new(
+                                                            appearance.font.size
+                                                                * DETAIL_FONT_SCALE,
+                                                            appearance.font.family.clone(),
+                                                        ),
+                                                        foreground,
+                                                    );
+                                                job.wrap.max_width = max_width;
+                                                job.wrap.max_rows = 1;
+                                                ui.fonts_mut(|fonts| fonts.layout_job(job))
+                                            };
+                                            let galley = layout(space);
+                                            let left =
+                                                rect.right() - ROW_RIGHT_PADDING - galley.size().x;
+                                            let galley = if more_visible {
+                                                layout((galley.size().x - MORE_ROOM).max(0.0))
+                                            } else {
+                                                galley
+                                            };
                                             ui.painter().galley(
-                                                pos2(
-                                                    rect.right()
-                                                        - ROW_PADDING
-                                                        - more_space
-                                                        - galley.size().x,
-                                                    rect.center().y - galley.size().y / 2.0,
-                                                ),
+                                                pos2(left, rect.center().y - galley.size().y / 2.0),
                                                 galley,
                                                 foreground,
                                             );
@@ -1645,7 +1661,7 @@ impl State {
                                     if more_visible {
                                         let more_rect = Rect::from_center_size(
                                             pos2(
-                                                rect.right() - MORE_RIGHT_OFFSET - row_height / 2.0,
+                                                rect.right() - ROW_RIGHT_PADDING - row_height / 2.0,
                                                 rect.center().y,
                                             ),
                                             Vec2::splat(row_height),
@@ -1741,7 +1757,7 @@ impl State {
                 self.details_content_height = 0.0;
                 self.details_position = None;
             }
-            let padding = f32::from(DETAILS_PADDING) * 2.0 + BORDER * 2.0;
+            let padding = DETAILS_MARGIN.sum() + Vec2::splat(BORDER * 2.0);
             let wanted = self.details_size.unwrap_or(vec2(
                 DETAILS_WIDTH,
                 self.details_content_height
@@ -1761,6 +1777,7 @@ impl State {
             let mut close_details = false;
             let mut links = Vec::new();
             let output = egui::Area::new(id.with("area"))
+                .fade_in(false)
                 .fixed_pos(layout.rect.min)
                 .order(egui::Order::Tooltip)
                 .movable(false)
@@ -1770,35 +1787,54 @@ impl State {
                     ui.visuals_mut().override_text_color = Some(colors.documentation.foreground);
                     let frame = egui::Frame::new()
                         .fill(colors.documentation.background)
-                        .stroke(egui::Stroke::new(BORDER, colors.documentation.border))
-                        .inner_margin(DETAILS_PADDING)
+                        .stroke(egui::Stroke::new(
+                            BORDER,
+                            if ui.memory(|memory| memory.has_focus(id)) {
+                                colors.focus
+                            } else {
+                                colors.documentation.border
+                            },
+                        ))
+                        .inner_margin(DETAILS_MARGIN)
                         .show(ui, |ui| {
-                            ui.set_width((layout.rect.width() - padding).max(0.0));
+                            ui.set_width((layout.rect.width() - padding.x).max(0.0));
                             let result = egui::ScrollArea::both()
                                 .id_salt(id)
                                 .min_scrolled_height(0.0)
                                 .min_scrolled_width(0.0)
-                                .max_height((layout.rect.height() - padding).max(0.0))
+                                .max_height((layout.rect.height() - padding.y).max(0.0))
                                 .auto_shrink([
                                     false,
                                     self.details_size.is_none() && self.details_resizing.is_none(),
                                 ])
                                 .scroll_offset(self.details_scroll)
                                 .show(ui, |ui| {
+                                    let block_gap =
+                                        std::mem::take(&mut ui.spacing_mut().item_spacing.y);
+                                    let beside_close =
+                                        (ui.available_width() - DETAILS_CLOSE_ROOM).max(0.0);
                                     if let Some(detail) = &detail {
-                                        let width = (ui.available_width() - row_height).max(0.0);
                                         ui.scope(|ui| {
-                                            ui.set_max_width(width);
-                                            ui.add(
-                                                egui::Label::new(
-                                                    egui::RichText::new(detail)
-                                                        .font(appearance.font.clone()),
-                                                )
-                                                .wrap(),
-                                            );
+                                            ui.set_max_width(beside_close);
+                                            let text = egui::RichText::new(detail)
+                                                .font(appearance.font.clone())
+                                                .line_height(Some(row_height))
+                                                .color(
+                                                    colors
+                                                        .documentation
+                                                        .foreground
+                                                        .gamma_multiply(DETAILS_TYPE_OPACITY),
+                                                );
+                                            ui.add(crate::line_text::Label::new(text).wrap());
                                         });
                                     }
                                     if let Some(document) = &document {
+                                        if detail.is_some() {
+                                            ui.add_space(DETAILS_DOCUMENT_GAP);
+                                        } else {
+                                            ui.set_max_width(beside_close);
+                                        }
+                                        ui.spacing_mut().item_spacing.y = block_gap;
                                         editor_markup::show(
                                             ui,
                                             document,
@@ -1812,7 +1848,7 @@ impl State {
                                     }
                                 });
                             self.details_scroll = result.state.offset;
-                            let natural = result.content_size.y + padding;
+                            let natural = result.content_size.y + padding.y;
                             if (self.details_content_height - natural).abs() > f32::EPSILON {
                                 self.details_content_height = natural;
                                 ui.ctx().request_repaint();
@@ -1824,16 +1860,25 @@ impl State {
                     actual.rect = rect;
                     self.resize_details(ui, id, actual, colors.resize);
                     let close_rect = Rect::from_min_size(
-                        pos2(rect.right() - BORDER - row_height, rect.top() + BORDER),
+                        pos2(
+                            rect.right() - BORDER - DETAILS_CLOSE_RIGHT - row_height,
+                            rect.top() + BORDER + DETAILS_CLOSE_TOP,
+                        ),
                         Vec2::splat(row_height),
                     );
                     let close = ui.interact(close_rect, id.with("close"), egui::Sense::click());
                     ui.ctx().register_pointer_preserves_keyboard_focus(close.id);
                     ui.painter().text(
-                        close_rect.center(),
+                        pos2(
+                            close_rect.center().x,
+                            close_rect.top() + DETAILS_CLOSE_ICON_SIZE / 2.0,
+                        ),
                         egui::Align2::CENTER_CENTER,
                         "\u{ea76}",
-                        egui::FontId::new(ICON_SIZE, crate::font_families::codicons(ui)),
+                        egui::FontId::new(
+                            DETAILS_CLOSE_ICON_SIZE,
+                            crate::font_families::codicons(ui),
+                        ),
                         colors.documentation.foreground,
                     );
                     close_details = close.clicked();

@@ -1492,7 +1492,26 @@ impl EditorStore {
             bytes,
             center_if_outside,
             near_top_if_outside: false,
+            is_centered: false,
         });
+        Ok(())
+    }
+
+    /// Shows `bytes` in the middle of `view` wherever they are now.
+    pub fn request_centered_reveal(
+        &mut self,
+        view: ViewId,
+        bytes: std::ops::Range<usize>,
+    ) -> Result<(), EditorError> {
+        self.request_selection_reveal(view, bytes, true)?;
+        if let Some(reveal) = self
+            .views
+            .views
+            .get_mut(&view)
+            .and_then(|view| view.selection_reveal.as_mut())
+        {
+            reveal.is_centered = true;
+        }
         Ok(())
     }
 

@@ -306,6 +306,21 @@ pub fn welcome_shortcuts(overrides: &Overrides, is_mac: bool) -> AppResult<Vec<W
         .collect())
 }
 
+/// The label of the shortcut that runs the editor action `action`, the user's own or the default;
+/// `None` when it has none.
+pub fn editor_action_shortcut(
+    action: &str,
+    overrides: Option<&str>,
+    is_mac: bool,
+) -> Option<String> {
+    let id = format!("monaco.{action}");
+    let row = rows(&Overrides::parse(overrides), is_mac)
+        .ok()?
+        .into_iter()
+        .find(|row| row.command_id.as_deref() == Some(id.as_str()))?;
+    (!row.is_unassigned()).then(|| row.effective_binding().label(is_mac))
+}
+
 pub fn rows(overrides: &Overrides, is_mac: bool) -> AppResult<Vec<Row>> {
     let map = Keymap::new()?;
     let commands = command_registry::registry()?.commands();

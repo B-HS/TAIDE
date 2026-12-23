@@ -20,16 +20,23 @@ const ROW_HEIGHT: f32 = 24.0;
 const TEXT_SIZE: f32 = 13.0;
 const HEADER_SIZE: f32 = 11.0;
 const ICON_SIZE: f32 = 16.0;
-const ICON_GAP: f32 = 6.0;
-const ROW_PADDING: f32 = 6.0;
+const ROW_ICON_SIZE: f32 = 12.0;
+const ROW_GAP: f32 = 6.0;
+const ROW_LEFT: f32 = 6.0;
+const ROW_RIGHT: f32 = 12.0;
+const HEADER_OFFSET: f32 = 2.0;
+const BAR_MARGIN: f32 = 4.0;
+const BAR_TOP: f32 = 2.0;
+const BAR_LEFT: f32 = 26.0;
+const BAR_RIGHT: f32 = 8.0;
+const BAR_TEXT_SIZE: f32 = 12.0;
+const BAR_LINE_HEIGHT: f32 = 22.0;
+const BAR_HEIGHT: f32 = BAR_MARGIN + BORDER_WIDTH + BAR_TOP + BAR_LINE_HEIGHT;
+const LIGHTBULB: char = '\u{ea61}';
 const MIN_WIDTH: f32 = 100.0;
 const MAX_WIDTH_RATIO: f32 = 0.8;
 const PADDING: i8 = 4;
-const CORNER_RADIUS: u8 = 8;
-const ROW_RADIUS: u8 = 4;
 const BORDER_WIDTH: f32 = 1.0;
-const SHADOW_OFFSET: [i8; 2] = [0, 4];
-const SHADOW_BLUR: u8 = 8;
 const MENU_FILTER: EventFilter = EventFilter {
     tab: true,
     horizontal_arrows: true,
@@ -238,6 +245,8 @@ pub struct Bulb {
 pub struct Session {
     pub token: u128,
     pub anchor: usize,
+    /// Where the menu opens instead of at `anchor`: the button that asked for it.
+    pub menu_anchor: Option<Rect>,
     pub menu_open: bool,
     pub include_disabled: bool,
     pub show_headers: bool,
@@ -267,9 +276,9 @@ pub struct Colors {
     pub disabled: Color32,
     pub selected_background: Color32,
     pub selected_foreground: Color32,
-    pub hover_background: Color32,
+    pub header: Color32,
+    pub link: Color32,
     pub border: Color32,
-    pub shadow: Color32,
     pub lightbulb: Color32,
     pub lightbulb_auto_fix: Color32,
     /// The inline message colors (monaco `editorHoverWidget.*` and `inputValidation.infoBorder`)
@@ -440,7 +449,7 @@ impl State {
                 ui.painter().text(
                     rect.center(),
                     egui::Align2::CENTER_CENTER,
-                    if preferred { '\u{eb13}' } else { '\u{ea61}' },
+                    if preferred { '\u{eb13}' } else { LIGHTBULB },
                     FontId::new(ICON_SIZE, crate::font_families::codicons(ui)),
                     if preferred {
                         colors.lightbulb_auto_fix
@@ -570,7 +579,10 @@ impl State {
             }
         }
         ui.input_mut(|input| input.events.retain(|event| !is_keyboard(event)));
-        let Some(anchor) = geometry.caret_rect(session.anchor) else {
+        let Some(anchor) = session
+            .menu_anchor
+            .or_else(|| geometry.caret_rect(session.anchor))
+        else {
             self.reset_menu(ui, editor);
             return Output {
                 released,
@@ -578,8 +590,9 @@ impl State {
             };
         };
         let screen = ui.ctx().content_rect();
-        let font = FontId::new(TEXT_SIZE, crate::font_families::medium(ui));
-        let width = session
+        let font = FontId::proportional(TEXT_SIZE);
+        let chrome = (f32::from(PADDING) + BORDER_WIDTH) * 2.0;
+        let text_width = session
             .actions
             .iter()
             .map(|action| {
@@ -590,19 +603,18 @@ impl State {
                         .x
                 })
             })
-            .fold(MIN_WIDTH, f32::max)
-            + ICON_SIZE
-            + ICON_GAP
-            + ROW_PADDING * 2.0;
-        let width = width.min(screen.width() * MAX_WIDTH_RATIO);
+            .fold(0.0, f32::max);
+        let width = (ROW_LEFT + ROW_ICON_SIZE + ROW_GAP + text_width + ROW_RIGHT + chrome)
+            .max(MIN_WIDTH)
+            .min(screen.width() * MAX_WIDTH_RATIO);
         let can_toggle = session.include_disabled
             && !enabled.is_empty()
             && session
                 .actions
                 .iter()
                 .any(|action| action.disabled.is_some());
-        let height =
-            (rows.len() + usize::from(can_toggle)) as f32 * ROW_HEIGHT + f32::from(PADDING) * 2.0;
+        let bar_height = if can_toggle { BAR_HEIGHT } else { 0.0 };
+        let height = rows.len() as f32 * ROW_HEIGHT + bar_height + chrome;
         let below = (screen.bottom() - anchor.bottom()).max(0.0);
         let above = (anchor.top() - screen.top()).max(0.0);
         let available = if height <= below || below >= above {
@@ -621,6 +633,7 @@ impl State {
             .max(screen.left());
         let mut menu_rect = Rect::NOTHING;
         egui::Area::new(editor.with("code-action-box"))
+            .fade_in(false)
             .order(egui::Order::Foreground)
             .fixed_pos(pos2(left, top))
             .movable(false)
@@ -628,27 +641,15 @@ impl State {
                 egui::Frame::NONE
                     .fill(colors.background)
                     .stroke(Stroke::new(BORDER_WIDTH, colors.border))
-                    .corner_radius(CORNER_RADIUS)
                     .inner_margin(PADDING)
-                    .shadow(egui::epaint::Shadow {
-                        offset: SHADOW_OFFSET,
-                        blur: SHADOW_BLUR,
-                        spread: 0,
-                        color: colors.shadow,
-                    })
                     .show(ui, |ui| {
-                        ui.set_width((width - f32::from(PADDING) * 2.0).max(MIN_WIDTH));
+                        ui.set_width(width - chrome);
                         ui.spacing_mut().item_spacing.y = 0.0;
                         egui::ScrollArea::vertical()
                             .id_salt(("code-action-scroll", session.token))
-                            .max_height(
-                                (available
-                                    - f32::from(PADDING) * 2.0
-                                    - if can_toggle { ROW_HEIGHT } else { 0.0 })
-                                .max(ROW_HEIGHT),
-                            )
+                            .max_height((available - chrome - bar_height).max(ROW_HEIGHT))
                             .show(ui, |ui| {
-                                for row in &rows {
+                                for (position, row) in rows.iter().enumerate() {
                                     let (_, rect) =
                                         ui.allocate_space(vec2(ui.available_width(), ROW_HEIGHT));
                                     match *row {
@@ -659,15 +660,17 @@ impl State {
                                                 .iter()
                                                 .find(|(current, _)| *current == group)
                                                 .map_or(group.title(), |(_, label)| label.as_str());
+                                            let offset =
+                                                if position > 0 { HEADER_OFFSET } else { 0.0 };
                                             ui.painter().text(
-                                                rect.left_center() + vec2(ROW_PADDING, 0.0),
+                                                rect.left_center() + vec2(ROW_LEFT, offset),
                                                 egui::Align2::LEFT_CENTER,
                                                 label,
                                                 FontId::new(
                                                     HEADER_SIZE,
-                                                    crate::font_families::semibold(ui),
+                                                    crate::font_families::medium(ui),
                                                 ),
-                                                colors.foreground,
+                                                colors.header,
                                             );
                                         }
                                         Row::Action(index) => {
@@ -688,15 +691,11 @@ impl State {
                                             }
                                             let selected = self.selected == Some(index)
                                                 && action.disabled.is_none();
-                                            if selected || response.hovered() {
+                                            if selected {
                                                 ui.painter().rect_filled(
                                                     rect,
-                                                    ROW_RADIUS,
-                                                    if selected {
-                                                        colors.selected_background
-                                                    } else {
-                                                        colors.hover_background
-                                                    },
+                                                    0.0,
+                                                    colors.selected_background,
                                                 );
                                             }
                                             let foreground = if action.disabled.is_some() {
@@ -706,22 +705,27 @@ impl State {
                                             } else {
                                                 colors.foreground
                                             };
-                                            if let Some(glyph) = Group::of(action).glyph() {
-                                                ui.painter().text(
-                                                    rect.left_center()
-                                                        + vec2(ROW_PADDING + ICON_SIZE / 2.0, 0.0),
-                                                    egui::Align2::CENTER_CENTER,
-                                                    glyph,
-                                                    FontId::new(
-                                                        ICON_SIZE,
-                                                        crate::font_families::codicons(ui),
-                                                    ),
-                                                    foreground,
-                                                );
-                                            }
+                                            let (glyph, glyph_color) = session
+                                                .show_headers
+                                                .then(|| Group::of(action).glyph())
+                                                .flatten()
+                                                .map_or((LIGHTBULB, colors.lightbulb), |glyph| {
+                                                    (glyph, foreground)
+                                                });
+                                            ui.painter().text(
+                                                rect.left_center()
+                                                    + vec2(ROW_LEFT + ROW_ICON_SIZE / 2.0, 0.0),
+                                                egui::Align2::CENTER_CENTER,
+                                                glyph,
+                                                FontId::new(
+                                                    ROW_ICON_SIZE,
+                                                    crate::font_families::codicons(ui),
+                                                ),
+                                                glyph_color,
+                                            );
                                             ui.painter().with_clip_rect(rect).text(
                                                 rect.left_center()
-                                                    + vec2(ROW_PADDING + ICON_SIZE + ICON_GAP, 0.0),
+                                                    + vec2(ROW_LEFT + ROW_ICON_SIZE + ROW_GAP, 0.0),
                                                 egui::Align2::LEFT_CENTER,
                                                 &action.title,
                                                 font.clone(),
@@ -751,8 +755,28 @@ impl State {
                             } else {
                                 &session.labels.show_disabled
                             };
-                            let (_, rect) =
-                                ui.allocate_space(vec2(ui.available_width(), ROW_HEIGHT));
+                            let (_, bar) =
+                                ui.allocate_space(vec2(ui.available_width(), BAR_HEIGHT));
+                            ui.painter().rect_filled(
+                                Rect::from_min_size(
+                                    bar.min + vec2(0.0, BAR_MARGIN),
+                                    vec2(bar.width(), BORDER_WIDTH),
+                                ),
+                                0.0,
+                                colors.border,
+                            );
+                            let label = ui.painter().layout_no_wrap(
+                                label.clone(),
+                                FontId::proportional(BAR_TEXT_SIZE),
+                                colors.link,
+                            );
+                            let rect = Rect::from_min_size(
+                                pos2(bar.left() + BAR_LEFT, bar.bottom() - BAR_LINE_HEIGHT),
+                                vec2(
+                                    label.size().x.min(bar.width() - BAR_LEFT - BAR_RIGHT),
+                                    BAR_LINE_HEIGHT,
+                                ),
+                            );
                             let response = ui.interact(
                                 rect,
                                 disabled_toggle_id(editor, session.token),
@@ -760,16 +784,10 @@ impl State {
                             );
                             ui.ctx()
                                 .register_pointer_preserves_keyboard_focus(response.id);
-                            if response.hovered() {
-                                ui.painter()
-                                    .rect_filled(rect, ROW_RADIUS, colors.hover_background);
-                            }
-                            ui.painter().text(
-                                rect.left_center() + vec2(ROW_PADDING, 0.0),
-                                egui::Align2::LEFT_CENTER,
+                            ui.painter().with_clip_rect(rect).galley(
+                                pos2(rect.left(), rect.center().y - label.size().y / 2.0),
                                 label,
-                                font.clone(),
-                                colors.foreground,
+                                colors.link,
                             );
                             let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
                             if response.clicked() {
@@ -781,7 +799,7 @@ impl State {
                             }
                         }
                         ui.interact(ui.min_rect(), id, Sense::focusable_noninteractive());
-                        menu_rect = ui.min_rect().expand(f32::from(PADDING));
+                        menu_rect = ui.min_rect().expand(chrome / 2.0);
                         if fresh {
                             ui.memory_mut(|memory| {
                                 memory.request_focus_with_filter(id, MENU_FILTER)
@@ -857,11 +875,11 @@ pub fn colors(theme: &ResolvedTheme) -> AppResult<Colors> {
         background: color("menu.background")?,
         foreground: color("app.foreground")?,
         disabled: Color32::from_rgba_unmultiplied(red, green, blue, alpha),
-        selected_background: color("menu.itemHover")?,
-        selected_foreground: color("app.foreground")?,
-        hover_background: color("menu.itemHover")?,
-        border: color("menu.border")?,
-        shadow: color("app.shadow")?,
+        selected_background: color("list.hoverBackground")?,
+        selected_foreground: color("list.foreground")?,
+        header: color("panel.sectionHeader")?,
+        link: color("app.accent")?,
+        border: color("editor.widgetBorder")?,
         lightbulb: if dark {
             LIGHTBULB_COLOR
         } else {

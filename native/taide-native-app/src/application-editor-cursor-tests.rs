@@ -11,6 +11,8 @@ const PLAIN: &str = "plain words ";
 const LINKED: &str = "linked";
 const CLOSE_GLYPH: &str = "\u{ea76}";
 const GEOMETRY_FRAMES: usize = 16;
+const SLIDE_FRAMES: usize = 16;
+const FIND_BOTTOM: f32 = 37.0;
 
 fn hover_cursor(
     application: &mut NativeApplication,
@@ -115,7 +117,10 @@ fn 실제_app의_찾기_위젯_닫기_버튼은_손가락이다() {
             .get(&view)
             .is_some_and(|find| find.visible)
     );
-    assert!(open.top() > closed.top());
+    assert_eq!(open, closed);
+    for _ in 0..SLIDE_FRAMES {
+        paint(application, &context, Vec::new());
+    }
     let output = paint(application, &context, Vec::new());
     let close = output
         .shapes
@@ -123,7 +128,7 @@ fn 실제_app의_찾기_위젯_닫기_버튼은_손가락이다() {
         .find_map(|clipped| match &clipped.shape {
             egui::Shape::Text(text)
                 if text.galley.text() == CLOSE_GLYPH
-                    && (closed.top()..open.top()).contains(&text.pos.y)
+                    && (open.top()..open.top() + FIND_BOTTOM).contains(&text.pos.y)
                     && text.pos.x > open.left() =>
             {
                 Some(egui::Rect::from_min_size(text.pos, text.galley.size()).center())

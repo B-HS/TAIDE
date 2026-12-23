@@ -325,6 +325,8 @@ pub struct Palette {
     code_lenses: Option<CodeLensPicker>,
     #[cfg(feature = "native-host")]
     tasks: Option<TaskPicker>,
+    is_going_to_line: bool,
+    line_count: Option<usize>,
     #[cfg(any(test, feature = "inspection"))]
     inspection: Inspection,
 }
@@ -363,6 +365,8 @@ impl Palette {
             code_lenses: None,
             #[cfg(feature = "native-host")]
             tasks: None,
+            is_going_to_line: false,
+            line_count: None,
             #[cfg(any(test, feature = "inspection"))]
             inspection: Inspection::default(),
         })
@@ -370,6 +374,21 @@ impl Palette {
 
     pub fn is_open(&self) -> bool {
         self.is_open
+    }
+
+    /// Whether the go to line command opened the palette and it still asks for a line, which the
+    /// editor then shows while it is typed (monaco `gotoLineQuickAccess.js`).
+    pub fn is_going_to_line(&self) -> bool {
+        self.is_open && self.is_going_to_line && parse(&self.query).mode == Mode::Line
+    }
+
+    pub fn line_target(&self) -> Option<LineTarget> {
+        parse_line_target(parse(&self.query).search_term)
+    }
+
+    /// The lines of the document the go to line command moves in, `None` without one.
+    pub fn set_line_count(&mut self, line_count: Option<usize>) {
+        self.line_count = line_count;
     }
 
     #[cfg(feature = "native-host")]
@@ -518,6 +537,7 @@ impl Palette {
             self.listed_query = None;
             self.should_reset_scroll = true;
         }
+        self.is_going_to_line = entry == PaletteEntry::Line;
         self.set_query(entry_query(entry));
         context.request_repaint();
     }
@@ -917,6 +937,7 @@ impl Palette {
         let search_term = search_term.to_owned();
         let text = |key: &str| message(scope.locale, key, &[]);
         let has_project = scope.commands.active_project.is_some();
+        let line_count = self.line_count.filter(|_| self.is_going_to_line);
         let without_active_file = || {
             text(if scope.active_file.is_none() {
                 "palette.noActiveFile"
@@ -985,7 +1006,7 @@ impl Palette {
             },
             Mode::Line => Listing {
                 group: parse_line_target(&search_term)
-                    .filter(|_| scope.active_file.is_some())
+                    .filter(|_| scope.active_file.is_some() || line_count.is_some())
                     .map(|target| Group {
                         heading: None,
                         refreshing: None,
@@ -1001,7 +1022,9 @@ impl Palette {
                             is_truncated: false,
                         }],
                     }),
-                empty_message: without_active_file(),
+                empty_message: line_count.map_or_else(without_active_file, |count| {
+                    format!("Type a line number to go to (from 1 to {count}).")
+                }),
             },
             Mode::WorkspaceSymbol => Listing {
                 #[cfg(feature = "native-host")]

@@ -1,7 +1,8 @@
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
+use taide_lsp::native::protocol::lsp_types::CompletionTriggerKind;
 use taide_native_editor::completion::Candidate;
 use taide_native_editor::completion_model::Model;
 use taide_native_editor::decoration::{
@@ -15,7 +16,7 @@ use taide_native_editor::view::ViewId;
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use super::{Entry, Request, State, supply};
+use super::{Entry, Group, Request, State, supply};
 use crate::editor_symbols::ProviderIdentity;
 
 pub(super) fn leading(document: &DocumentSnapshot, byte: usize) -> String {
@@ -49,6 +50,60 @@ pub(super) fn rebase_candidates(
         .collect::<Result<Vec<_>, _>>()?;
     *candidates = rebased;
     Ok(())
+}
+
+/// The items a session leaves to the one a typed trigger character starts over it: those of every
+/// provider that does not declare the character, while some still match (monaco
+/// `providerItemsToReuse`).
+#[derive(Default)]
+pub(super) struct Reused {
+    pub groups: BTreeMap<usize, Group>,
+    pub snippets: Vec<Candidate>,
+    pub emmet: Vec<Candidate>,
+    pub words: Vec<Candidate>,
+}
+
+pub(super) fn reuse(
+    mut entry: Entry,
+    store: &EditorStore,
+    request: &Request,
+    byte: usize,
+) -> Result<Reused, EditorError> {
+    let has_matches = entry.model.as_ref().is_some_and(|model| {
+        !model
+            .borrow_mut()
+            .filter(&entry.leading, entry.delta)
+            .is_empty()
+    });
+    if entry.choice.is_some()
+        || !entry.complete
+        || entry.queued
+        || entry.json.is_some()
+        || !has_matches
+        || !entry.request.describes(store)
+    {
+        return Ok(Reused::default());
+    }
+    let asks_builtin = supply::asks_builtin(request);
+    let mut reused = Reused {
+        groups: std::mem::take(&mut entry.groups),
+        snippets: std::mem::take(&mut entry.snippets),
+        emmet: std::mem::take(&mut entry.emmet),
+        words: std::mem::take(&mut entry.words),
+    };
+    reused.groups.retain(|ordinal, group| {
+        !request.query_providers.contains(&group.provider)
+            && !(asks_builtin && *ordinal == super::json::ORDINAL)
+    });
+    for candidates in reused
+        .groups
+        .values_mut()
+        .map(|group| &mut group.candidates.items)
+        .chain([&mut reused.snippets, &mut reused.emmet, &mut reused.words])
+    {
+        rebase_candidates(store, &request.snapshot, byte, candidates)?;
+    }
+    Ok(reused)
 }
 
 pub(super) fn refresh(entry: &mut Entry, store: &EditorStore) -> Result<bool, EditorError> {
@@ -112,18 +167,20 @@ pub(super) fn refresh(entry: &mut Entry, store: &EditorStore) -> Result<bool, Ed
     if word.start != tracked.items()[0].bytes.start {
         return Ok(false);
     }
-    if position.character > request.position.character
+    let is_builtin_incomplete = position.character > request.position.character
         && entry
             .groups
             .get(&super::json::ORDINAL)
             .is_some_and(|group| {
                 group.candidates.is_incomplete && !group.candidates.items.is_empty()
-            })
-    {
+            });
+    if is_builtin_incomplete {
         entry.groups.remove(&super::json::ORDINAL);
         entry.model = None;
-    }
-    if entry.model.is_none() && entry.complete && entry.json.is_none() {
+        for group in entry.groups.values_mut() {
+            rebase_candidates(store, &document, byte, &mut group.candidates.items)?;
+        }
+    } else if entry.model.is_none() && entry.complete && entry.json.is_none() {
         let mut candidates = entry
             .groups
             .values()
@@ -161,7 +218,8 @@ pub(super) fn refresh(entry: &mut Entry, store: &EditorStore) -> Result<bool, Ed
         })
         .map(|group| group.provider)
         .collect::<std::collections::HashSet<_>>();
-    let restart = entry.model.is_none() || position.character < entry.origin_position.character;
+    let has_moved_back = position.character < entry.origin_position.character;
+    let restart = entry.model.is_none() && !is_builtin_incomplete || has_moved_back;
     let requery = restart
         || !entry.complete
         || (position.character > request.position.character && !incomplete.is_empty());
@@ -180,9 +238,17 @@ pub(super) fn refresh(entry: &mut Entry, store: &EditorStore) -> Result<bool, Ed
     next.token = Uuid::new_v4();
     let (cancel, cancelled) = watch::channel(false);
     next.cancelled = cancelled;
+    if has_moved_back && next.trigger.take().is_some() {
+        entry.supplied = false;
+    }
     if requery {
+        next.trigger_kind = if restart || !entry.complete && !is_incomplete_query(request) {
+            CompletionTriggerKind::INVOKED
+        } else {
+            CompletionTriggerKind::TRIGGER_FOR_INCOMPLETE_COMPLETIONS
+        };
         next.query_providers = if restart {
-            next.providers.clone()
+            next.asked_providers()
         } else if !entry.complete {
             request.query_providers.clone()
         } else {
@@ -211,6 +277,10 @@ pub(super) fn refresh(entry: &mut Entry, store: &EditorStore) -> Result<bool, Ed
         .try_into()
         .map_err(|_| EditorError::Capacity)?;
     Ok(entry.request.describes(store))
+}
+
+fn is_incomplete_query(request: &Request) -> bool {
+    request.trigger_kind == CompletionTriggerKind::TRIGGER_FOR_INCOMPLETE_COMPLETIONS
 }
 
 pub(super) fn retarget(entry: &mut Entry, providers: &HashSet<ProviderIdentity>) -> bool {
@@ -245,6 +315,10 @@ pub(super) fn retarget(entry: &mut Entry, providers: &HashSet<ProviderIdentity>)
     next.cancelled = cancelled;
     next.query_providers = providers.clone();
     next.providers = providers.clone();
+    next.trigger_kind = CompletionTriggerKind::INVOKED;
+    if next.trigger.take().is_some() {
+        entry.supplied = false;
+    }
     entry.cancel.send_replace(true);
     entry.cancel = cancel;
     entry.request = next;

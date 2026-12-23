@@ -17,6 +17,7 @@ use taide_native_editor::inlay_hints::{Hint, Kind};
 use taide_native_editor::lsp::{LspRange, Position, byte_to_position, position_to_byte};
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::{ViewId, ViewKey};
+use taide_native_ui::editor_geometry::EditorGeometry;
 use taide_native_ui::editor_inlay_hints::{Colors, Presentation, Style};
 use tokio::sync::watch;
 use uuid::Uuid;
@@ -25,6 +26,9 @@ use crate::editor_symbols::ProviderIdentity;
 
 const REQUEST_DEBOUNCE: Duration = Duration::from_millis(25);
 const RANGE_MARGIN: usize = 30;
+const MIN_VIEWPORT_LINES: usize = 20;
+const MAX_RETRIES: u32 = 5;
+const RETRY_GROWTH: u32 = 2;
 const FOREGROUND: egui::Color32 = egui::Color32::from_rgb(0x96, 0x96, 0x96);
 const BADGE_DARK: egui::Color32 = egui::Color32::from_rgb(0x4d, 0x4d, 0x4d);
 const BADGE_LIGHT: egui::Color32 = egui::Color32::from_rgb(0xc4, 0xc4, 0xc4);
@@ -120,14 +124,19 @@ impl Request {
 
 pub struct Response {
     pub(crate) groups: Vec<(ProviderIdentity, Vec<lsp_types::InlayHint>)>,
+    /// A server answered that its state changed while it worked (LSP `ContentModified`).
+    pub(crate) is_outdated: bool,
 }
 
 struct Entry {
     request: Request,
     providers: HashSet<ProviderIdentity>,
     cancel: watch::Sender<bool>,
-    due: Instant,
+    range: LspRange,
+    scroll_top: f32,
+    due: Option<Instant>,
     submitted: bool,
+    retries: u32,
     items: std::sync::Arc<[Hint]>,
 }
 
@@ -143,19 +152,25 @@ pub(crate) struct Context {
     pub source: ViewId,
     pub viewport: egui::ViewportId,
     pub lines: Range<usize>,
+    pub viewport_lines: usize,
+    pub scroll_top: f32,
 }
 
 fn requested_range(
     snapshot: &DocumentSnapshot,
     lines: Range<usize>,
+    viewport_lines: usize,
 ) -> Result<LspRange, EditorError> {
+    let margin = viewport_lines
+        .max(MIN_VIEWPORT_LINES)
+        .saturating_add(RANGE_MARGIN);
     let start = lines
         .start
-        .saturating_sub(RANGE_MARGIN)
+        .saturating_sub(margin)
         .min(snapshot.rope.len_lines().saturating_sub(1));
     let end = lines
         .end
-        .saturating_add(RANGE_MARGIN)
+        .saturating_add(margin)
         .min(snapshot.rope.len_lines())
         .saturating_sub(1);
     Ok(LspRange {
@@ -249,25 +264,20 @@ impl State {
             self.remove(key);
             return Ok(None);
         }
-        let range = requested_range(&snapshot, context.lines)?;
-        let unchanged = self.entries.get(&key).is_some_and(|entry| {
+        let range = requested_range(&snapshot, context.lines, context.viewport_lines)?;
+        let current = self.entries.get_mut(&key).filter(|entry| {
             entry.request.describes(store)
                 && entry.request.project == context.project
                 && entry.request.owner == context.owner
-                && entry.request.range == range
                 && entry.providers == providers
         });
-        if !unchanged {
-            let items = self
-                .entries
-                .get(&key)
-                .filter(|entry| {
-                    entry.request.describes(store)
-                        && entry.request.project == context.project
-                        && entry.request.owner == context.owner
-                        && entry.providers == providers
-                })
-                .map_or_else(|| std::sync::Arc::from([]), |entry| entry.items.clone());
+        if let Some(entry) = current {
+            if entry.range != range || entry.scroll_top != context.scroll_top {
+                entry.range = range;
+                entry.scroll_top = context.scroll_top;
+                entry.due = Some(now + REQUEST_DEBOUNCE);
+            }
+        } else {
             self.remove(key);
             let due = if self.seen.insert(key) {
                 now
@@ -293,18 +303,62 @@ impl State {
                     },
                     providers,
                     cancel,
-                    due,
+                    range,
+                    scroll_top: context.scroll_top,
+                    due: Some(due),
                     submitted: false,
-                    items,
+                    retries: 0,
+                    items: std::sync::Arc::from([]),
                 },
             );
         }
         let entry = self.entries.get_mut(&key).ok_or(EditorError::NotFound)?;
-        if entry.submitted || now < entry.due {
+        if entry.due.is_none_or(|due| now < due) {
             return Ok(None);
         }
+        entry.due = None;
+        if entry.submitted {
+            let (cancel, cancelled) = watch::channel(false);
+            std::mem::replace(&mut entry.cancel, cancel).send_replace(true);
+            entry.request.cancelled = cancelled;
+            entry.request.token = Uuid::new_v4();
+        }
+        entry.request.range = entry.range;
         entry.submitted = true;
         Ok(Some(entry.request.clone()))
+    }
+
+    /// Asks again for the shown hints of one provider unless a request is already scheduled
+    /// (monaco `onDidChangeInlayHints`).
+    pub(crate) fn refresh(
+        &mut self,
+        project: &ProjectId,
+        provider: ProviderIdentity,
+        now: Instant,
+    ) {
+        for entry in self.entries.values_mut().filter(|entry| {
+            entry.due.is_none()
+                && entry.request.project == *project
+                && entry.providers.contains(&provider)
+        }) {
+            entry.due = Some(now + REQUEST_DEBOUNCE);
+        }
+    }
+
+    /// Keeps the shown hints and asks again after an outdated answer, waiting longer each time.
+    /// Returns `false` when `request` is no longer current or the attempts are used up.
+    pub(crate) fn retry(&mut self, request: &Request, now: Instant) -> bool {
+        let Some(entry) = self
+            .entries
+            .get_mut(&(request.viewport, request.source))
+            .filter(|entry| entry.request.token == request.token && entry.retries < MAX_RETRIES)
+        else {
+            return false;
+        };
+        let delay = REQUEST_DEBOUNCE * RETRY_GROWTH.pow(entry.retries);
+        entry.due.get_or_insert(now + delay);
+        entry.retries += 1;
+        true
     }
 
     fn remove(&mut self, key: (egui::ViewportId, ViewId)) {
@@ -340,6 +394,7 @@ impl State {
         {
             return false;
         }
+        entry.retries = 0;
         let mut items = entry
             .items
             .iter()
@@ -436,6 +491,7 @@ impl Consumer<'_, '_> {
         owner: ViewId,
         source: ViewId,
         lines: Range<usize>,
+        geometry: &EditorGeometry,
     ) {
         let key = (self.context.viewport_id(), source);
         let Some(project) = project else {
@@ -459,6 +515,8 @@ impl Consumer<'_, '_> {
                 source,
                 viewport: self.context.viewport_id(),
                 lines,
+                viewport_lines: (geometry.rect.height() / geometry.line_height).round() as usize,
+                scroll_top: geometry.scroll.y,
             },
             providers.clone(),
             now,
@@ -481,11 +539,15 @@ impl Consumer<'_, '_> {
             Err(_) => self.state.borrow_mut().remove(key),
             _ => {}
         }
-        if let Some(entry) = self.state.borrow().entries.get(&key)
-            && !entry.submitted
+        if let Some(due) = self
+            .state
+            .borrow()
+            .entries
+            .get(&key)
+            .and_then(|entry| entry.due)
         {
             self.context
-                .request_repaint_after(entry.due.saturating_duration_since(now));
+                .request_repaint_after(due.saturating_duration_since(now));
         }
     }
 }

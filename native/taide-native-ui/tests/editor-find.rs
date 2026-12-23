@@ -16,7 +16,7 @@ use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::view::{Selection, SelectionSet, ViewId, ViewKey};
 use taide_native_ui::editor_find::{EditorFind, FindCommand, FindError};
 use taide_native_ui::editor_find_widget::{
-    FindAppearance, FindHistory, FindMatching, FindSession, ICON_FAMILY, show,
+    FindAppearance, FindHistory, FindLook, FindMatching, FindSession, ICON_FAMILY, make_room, show,
 };
 use taide_native_ui::editor_surface::{
     EditorAppearance, EditorPresentation, EditorRequest, NativeEditor,
@@ -35,6 +35,15 @@ const REPLACE_TOGGLE_GLYPH: char = '\u{eab6}';
 const MATCH_CASE_GLYPH: char = '\u{eab1}';
 const REPLACE_GLYPH: char = '\u{eb3d}';
 const REPLACE_ALL_GLYPH: char = '\u{eb3c}';
+const PREVIOUS_GLYPH: char = '\u{eaa1}';
+const WHOLE_WORD_GLYPH: char = '\u{eb7e}';
+const REGEX_GLYPH: char = '\u{eb38}';
+const PRESERVE_GLYPH: char = '\u{eb2e}';
+const SELECTION_GLYPH: char = '\u{eb85}';
+const COLLAPSE_GLYPH: char = '\u{eab4}';
+const SETTLE_FRAMES: usize = 20;
+const DISABLED: Color32 = Color32::from_rgb(1, 2, 3);
+const RANGE: Color32 = Color32::from_rgb(4, 5, 6);
 const SASH_INSET: f32 = 0.5;
 const UNMATCHED_SEARCH: &str = "fish";
 const SASH_DRAG: f32 = 30.0;
@@ -117,9 +126,10 @@ fn 본문_찾기_장식은_반투명_테마색을_그대로_보존한다() {
     let color = Color32::from_rgba_unmultiplied(209, 134, 22, 126);
     let layers = find.decorations(
         &store.views().get(view).unwrap().selection,
-        color,
-        color,
-        color,
+        &FindAppearance {
+            highlight: color,
+            ..appearance()
+        },
     );
     assert_eq!(
         layers[1].items()[0].kind,
@@ -347,8 +357,10 @@ fn appearance() -> FindAppearance {
         active_border: Color32::BLUE,
         hover: Color32::GRAY,
         error: Color32::RED,
+        disabled: DISABLED,
         highlight: Color32::YELLOW,
         current_match: Color32::YELLOW,
+        range: RANGE,
         scope: Color32::TRANSPARENT,
         shadow: Color32::BLACK,
         quick_input_background: Color32::BLACK,
@@ -356,6 +368,24 @@ fn appearance() -> FindAppearance {
         placeholder: Color32::GRAY,
         error_background: Color32::BLACK,
         error_foreground: Color32::WHITE,
+    }
+}
+
+fn editor() -> NativeEditor {
+    NativeEditor {
+        appearance: EditorAppearance {
+            font: FontId::monospace(FONT_SIZE),
+            line_height: LINE_HEIGHT,
+            horizontal_padding: PADDING,
+            background: Color32::BLACK,
+            foreground: Color32::WHITE,
+            muted: Color32::GRAY,
+            selection: Color32::BLUE,
+            cursor: Color32::WHITE,
+            current_line: Color32::TRANSPARENT,
+            line_numbers: true,
+            indent: "    ".into(),
+        },
     }
 }
 
@@ -419,6 +449,8 @@ fn frame_output(
             ..Default::default()
         },
         |ui| {
+            let editor = editor();
+            let presentation = EditorPresentation::default();
             let widget = show(
                 ui,
                 FindSession { find, history },
@@ -428,36 +460,22 @@ fn frame_output(
                     compiler: &RejectCompiler::default(),
                     rules: None,
                 },
-                &appearance(),
+                FindLook {
+                    appearance: &appearance(),
+                    editor: &editor,
+                    options: &presentation.options,
+                    keymap_overrides: None,
+                },
                 |_, _, _| false,
             )
             .unwrap();
             widget_rect = widget.rect;
-            ui.allocate_space(Vec2::new(ui.available_width(), widget.reserved_height));
-            let editor = NativeEditor {
-                appearance: EditorAppearance {
-                    font: FontId::monospace(FONT_SIZE),
-                    line_height: LINE_HEIGHT,
-                    horizontal_padding: PADDING,
-                    background: Color32::BLACK,
-                    foreground: Color32::WHITE,
-                    muted: Color32::GRAY,
-                    selection: Color32::BLUE,
-                    cursor: Color32::WHITE,
-                    current_line: Color32::TRANSPARENT,
-                    line_numbers: true,
-                    indent: "    ".into(),
-                },
-            };
-            let layers = find.decorations(
-                &store.views().get(view).unwrap().selection,
-                Color32::YELLOW,
-                Color32::YELLOW,
-                Color32::TRANSPARENT,
-            );
+            let room = make_room(find, store, view, &widget).unwrap();
+            let layers =
+                find.decorations(&store.views().get(view).unwrap().selection, &appearance());
             let layers = layers.iter().collect::<Vec<_>>();
             let output = editor
-                .show_request(
+                .show_request_with_extras(
                     ui,
                     store,
                     view,
@@ -467,7 +485,7 @@ fn frame_output(
                         route: |response: &egui::Response| {
                             response.ctx.keyboard_input_route(response.id)
                         },
-                        presentation: &EditorPresentation::default(),
+                        presentation: &presentation,
                         tokens: |_: &EditorStore| None,
                         language: None,
                         decorations: &layers,
@@ -488,7 +506,11 @@ fn frame_output(
                         #[cfg(feature = "native-host")]
                         locations: None,
                     },
+                    |_, _, _, _, _| false,
+                    &room,
                 )
+                .unwrap();
+            find.observe_selection(store, view, &output.geometry)
                 .unwrap();
             editor_focused = output.response.has_focus();
         },
@@ -781,7 +803,12 @@ fn 비활성_찾기창은_이전_포커스가_남아도_키를_라우팅하거�
                     compiler: &compiler,
                     rules: None,
                 },
-                &appearance(),
+                FindLook {
+                    appearance: &appearance(),
+                    editor: &editor(),
+                    options: &EditorPresentation::default().options,
+                    keymap_overrides: None,
+                },
                 |_, _, _| {
                     routed += 1;
                     false
@@ -1179,4 +1206,404 @@ fn 찾기_위젯의_크기_조절_띠는_원본처럼_늘_2px이고_300ms_머문
             vec![REST],
         ]
     );
+}
+
+struct Scene {
+    store: EditorStore,
+    view: ViewId,
+    find: EditorFind,
+    context: egui::Context,
+    history: FindHistory,
+}
+
+impl Scene {
+    fn new(text: &str, command: FindCommand) -> Self {
+        let (store, view, find) = fixture(text, false);
+        let mut scene = Self {
+            store,
+            view,
+            find,
+            context: context(),
+            history: FindHistory::default(),
+        };
+        scene.execute(command);
+        scene
+    }
+
+    fn execute(&mut self, command: FindCommand) {
+        self.find
+            .execute(
+                command,
+                &mut self.store,
+                self.view,
+                &RejectCompiler::default(),
+                None,
+            )
+            .unwrap();
+    }
+
+    fn frame(&mut self, events: Vec<Event>) -> (Option<egui::Rect>, egui::FullOutput) {
+        let (_, rect, output) = frame_output(
+            &self.context,
+            events,
+            &mut self.find,
+            &mut self.history,
+            &mut self.store,
+            self.view,
+        );
+        (rect, output)
+    }
+
+    fn settle(&mut self) -> (egui::Rect, egui::FullOutput) {
+        for _ in 0..SETTLE_FRAMES {
+            self.frame(Vec::new());
+        }
+        let (rect, output) = self.frame(Vec::new());
+        (rect.expect("visible find widget"), output)
+    }
+}
+
+fn text_shape<'a>(output: &'a egui::FullOutput, text: &str) -> &'a egui::epaint::TextShape {
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == text => Some(shape),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{text:?} 를 그리지 않았습니다"))
+}
+
+fn rects(output: &egui::FullOutput) -> impl Iterator<Item = &egui::epaint::RectShape> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) => Some(rect),
+            _ => None,
+        })
+}
+
+fn relative(rect: egui::Rect, origin: egui::Pos2) -> [f32; 4] {
+    let rect = rect.translate(-origin.to_vec2());
+    [rect.left(), rect.top(), rect.right(), rect.bottom()]
+}
+
+#[test]
+fn 찾기_창의_입력_칸과_단추는_원본_css에서_계산한_자리에_놓인다() {
+    let mut scene = Scene::new("cat dog cat", FindCommand::OpenReplace);
+    let (widget, output) = scene.settle();
+    assert_eq!(widget.size(), Vec2::new(419.0, 62.0));
+    let centers = [
+        COLLAPSE_GLYPH,
+        MATCH_CASE_GLYPH,
+        WHOLE_WORD_GLYPH,
+        REGEX_GLYPH,
+        PREVIOUS_GLYPH,
+        NEXT_GLYPH,
+        SELECTION_GLYPH,
+        CLOSE_GLYPH,
+        PRESERVE_GLYPH,
+        REPLACE_GLYPH,
+        REPLACE_ALL_GLYPH,
+    ]
+    .map(|glyph| {
+        let center = glyph_center(&output, glyph) - widget.min;
+        (glyph, center.x, center.y)
+    });
+    assert_eq!(
+        centers,
+        [
+            (COLLAPSE_GLYPH, 15.0, 32.0),
+            (MATCH_CASE_GLYPH, 199.0, 17.0),
+            (WHOLE_WORD_GLYPH, 221.0, 17.0),
+            (REGEX_GLYPH, 243.0, 17.0),
+            (PREVIOUS_GLYPH, 338.0, 17.0),
+            (NEXT_GLYPH, 357.0, 17.0),
+            (SELECTION_GLYPH, 379.0, 18.0),
+            (CLOSE_GLYPH, 406.0, 14.0),
+            (PRESERVE_GLYPH, 243.0, 45.0),
+            (REPLACE_GLYPH, 266.0, 45.0),
+            (REPLACE_ALL_GLYPH, 285.0, 45.0),
+        ]
+    );
+    let inputs = rects(&output)
+        .filter(|rect| rect.stroke.color == appearance().input_border && rect.rect != widget)
+        .map(|rect| relative(rect.rect, widget.min))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        inputs,
+        [[27.0, 4.0, 255.0, 29.0], [27.0, 32.0, 255.0, 57.0]]
+    );
+    let count = text_shape(&output, "No results");
+    assert_eq!(count.pos.x - widget.left(), 260.0);
+}
+
+#[test]
+fn 찾기_창의_입력_글과_안내_글은_원본처럼_칸의_왼쪽_7px에서_시작하고_세로_가운데다() {
+    let mut scene = Scene::new("cat dog cat", FindCommand::OpenReplace);
+    let (widget, output) = scene.settle();
+    let middle = |shape: &egui::epaint::TextShape| {
+        taide_native_ui::line_text::content_area(shape).center().y - widget.top()
+    };
+    for (text, center) in [("Find", 16.5), ("Replace", 44.5)] {
+        let shape = text_shape(&output, text);
+        assert_eq!(shape.pos.x - widget.left(), 34.0, "{text}");
+        assert!((middle(shape) - center).abs() <= 1.0, "{text}");
+    }
+    scene.frame(vec![Event::Text(UNMATCHED_SEARCH.into())]);
+    let (_, output) = scene.settle();
+    let typed = text_shape(&output, UNMATCHED_SEARCH);
+    assert_eq!(typed.pos.x - widget.left(), 34.0);
+    assert!((middle(typed) - 16.5).abs() <= 1.0);
+}
+
+#[test]
+fn 찾기_창은_원본처럼_모서리가_직각이고_그림자가_없으며_입력_칸만_4px로_둥글다() {
+    let mut scene = Scene::new("cat dog cat", FindCommand::Open);
+    let (widget, output) = scene.settle();
+    assert!(rects(&output).all(|rect| rect.blur_width == 0.0));
+    let frame = rects(&output)
+        .find(|rect| rect.rect == widget)
+        .expect("찾기 창의 바탕");
+    assert_eq!(frame.corner_radius, egui::CornerRadius::ZERO);
+    let bars = rects(&output)
+        .filter(|rect| rect.fill == appearance().focus && rect.rect.height() > 25.0)
+        .collect::<Vec<_>>();
+    assert!(!bars.is_empty());
+    assert!(
+        bars.iter()
+            .all(|rect| rect.corner_radius == egui::CornerRadius::ZERO)
+    );
+    for stroke in [appearance().input_border, appearance().focus] {
+        let input = rects(&output)
+            .find(|rect| rect.stroke.color == stroke && rect.rect != widget)
+            .expect("입력 칸의 테두리");
+        assert_eq!(input.corner_radius, egui::CornerRadius::same(4));
+    }
+}
+
+#[test]
+fn 선택_영역에서_찾기는_원본처럼_선택도_범위도_없으면_비활성이다() {
+    let mut scene = Scene::new("cat dog cat", FindCommand::Open);
+    let (_, output) = scene.settle();
+    let center = glyph_center(&output, SELECTION_GLYPH);
+    assert_eq!(
+        text_shape(&output, &SELECTION_GLYPH.to_string()).fallback_color,
+        appearance().foreground.gamma_multiply(0.4)
+    );
+    scene.frame(vec![Event::PointerMoved(center)]);
+    assert_eq!(
+        scene.frame(Vec::new()).1.platform_output.cursor_icon,
+        egui::CursorIcon::Default
+    );
+    select(&mut scene.store, scene.view, 0, "cat".len());
+    let (_, output) = scene.frame(Vec::new());
+    assert_eq!(
+        text_shape(&output, &SELECTION_GLYPH.to_string()).fallback_color,
+        appearance().foreground
+    );
+    assert_eq!(
+        scene.frame(Vec::new()).1.platform_output.cursor_icon,
+        egui::CursorIcon::PointingHand
+    );
+    scene.execute(FindCommand::ToggleScope);
+    select(&mut scene.store, scene.view, 0, 0);
+    let (_, output) = scene.frame(Vec::new());
+    assert_eq!(
+        text_shape(&output, &SELECTION_GLYPH.to_string()).fallback_color,
+        appearance().active_foreground
+    );
+}
+
+#[test]
+fn 찾기_창의_일치_개수는_69px보다_길면_원본처럼_칸이_늘어나_단추와_겹치지_않는다() {
+    let mut scene = Scene::new(&"cat ".repeat(12_345), FindCommand::Open);
+    scene.frame(vec![Event::Text("cat".into())]);
+    scene.execute(FindCommand::Previous);
+    scene.execute(FindCommand::Previous);
+    let (_, output) = scene.settle();
+    let count = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.job.text.contains(" of ") => {
+                Some(text.pos.x + text.galley.size().x)
+            }
+            _ => None,
+        })
+        .expect("일치 개수");
+    assert!(count <= glyph_center(&output, PREVIOUS_GLYPH).x - 8.0);
+}
+
+#[test]
+fn 찾기_창을_닫은_채_옵션을_바꾸면_원본_크기의_직각_상자가_편집기_위쪽에_붙어_나온다() {
+    let mut scene = Scene::new("cat dog cat", FindCommand::ToggleCase);
+    scene.frame(Vec::new());
+    let (rect, output) = scene.frame(Vec::new());
+    let rect = rect.expect("찾기 옵션 상자");
+    assert_eq!(rect.size(), Vec2::new(66.0, 20.0));
+    assert_eq!(rect.top(), 0.0);
+    assert!(rects(&output).all(|rect| rect.blur_width == 0.0));
+    let frame = rects(&output)
+        .find(|shape| shape.rect == rect)
+        .expect("찾기 옵션 상자의 바탕");
+    assert_eq!(frame.corner_radius, egui::CornerRadius::ZERO);
+    let centers = [MATCH_CASE_GLYPH, WHOLE_WORD_GLYPH, REGEX_GLYPH]
+        .map(|glyph| glyph_center(&output, glyph).x - rect.left());
+    assert_eq!(centers, [12.0, 34.0, 56.0]);
+}
+
+#[test]
+fn 대소문자_유지는_찾기_창이_닫혀_있으면_원본처럼_옵션_상자를_띄우지_않는다() {
+    let mut scene = Scene::new("cat dog cat", FindCommand::TogglePreserveCase);
+    scene.frame(Vec::new());
+    assert_eq!(scene.frame(Vec::new()).0, None);
+}
+
+#[test]
+fn 현재_일치는_원본처럼_찾기_색_한_겹만_칠하고_그_줄_전체에_띠를_깐다() {
+    use taide_native_editor::decoration::{DecorationKind, InlineStyle};
+    let mut scene = Scene::new("a\ncat\ncat\n", FindCommand::Open);
+    let layers = |scene: &Scene, colors: &FindAppearance| {
+        scene
+            .find
+            .decorations(
+                &scene.store.views().get(scene.view).unwrap().selection,
+                colors,
+            )
+            .iter()
+            .flat_map(|layer| layer.items().to_vec())
+            .map(|item| (item.bytes, item.kind))
+            .collect::<Vec<_>>()
+    };
+    let colors = FindAppearance {
+        highlight: Color32::from_rgb(7, 7, 7),
+        current_match: Color32::from_rgb(8, 8, 8),
+        ..appearance()
+    };
+    let inline = |color: Color32| {
+        DecorationKind::Inline(InlineStyle {
+            background: Some(color.to_srgba_unmultiplied()),
+            ..Default::default()
+        })
+    };
+    let band = DecorationKind::LineBackground(colors.range.to_srgba_unmultiplied());
+    let (first, second) = (2..5, 6..9);
+    select(&mut scene.store, scene.view, first.start, first.end);
+    scene.find.search = "cat".into();
+    scene.frame(Vec::new());
+    select(&mut scene.store, scene.view, first.start, first.end);
+    scene.find.search = "ca".into();
+    scene.frame(Vec::new());
+    scene.find.search = "cat".into();
+    scene.execute(FindCommand::Next);
+    assert_eq!(
+        layers(&scene, &colors),
+        [
+            (first.clone(), inline(colors.highlight)),
+            (second.clone(), inline(colors.current_match)),
+            (second.clone(), band),
+        ]
+    );
+    select(&mut scene.store, scene.view, first.start, first.end);
+    assert_eq!(
+        layers(&scene, &colors),
+        [
+            (first, inline(colors.highlight)),
+            (second, inline(colors.highlight)),
+        ]
+    );
+}
+
+#[test]
+fn 다음_줄의_처음에서_끝나는_일치는_원본처럼_앞줄까지만_띠를_깐다() {
+    use taide_native_editor::decoration::DecorationKind;
+    let mut scene = Scene::new("cat\ndog\n", FindCommand::Open);
+    scene.find.search = "cat\n".into();
+    scene.execute(FindCommand::Next);
+    let layers = scene.find.decorations(
+        &scene.store.views().get(scene.view).unwrap().selection,
+        &appearance(),
+    );
+    let bands = layers
+        .iter()
+        .flat_map(|layer| layer.items())
+        .filter(|item| matches!(item.kind, DecorationKind::LineBackground(_)))
+        .map(|item| (item.bytes.start, item.bytes.end))
+        .collect::<Vec<_>>();
+    assert_eq!(bands, [(0, 3)]);
+}
+
+#[test]
+fn 찾기_단추의_단축키는_monaco가_마지막에_등록한_것이고_사용자가_바꾸거나_지우면_따라간다() {
+    for (command, mac, other) in [
+        (FindCommand::Previous, "⇧Enter", "Shift+Enter"),
+        (FindCommand::Next, "Enter", "Enter"),
+        (FindCommand::Close, "Escape", "Escape"),
+        (FindCommand::ToggleScope, "⌥⌘L", "Alt+L"),
+        (FindCommand::ReplaceOne, "Enter", "Enter"),
+        (FindCommand::ReplaceAll, "⌘Enter", "Ctrl+Alt+Enter"),
+        (FindCommand::TogglePreserveCase, "⌥⌘P", "Alt+P"),
+    ] {
+        assert_eq!(command.shortcut(None, true).as_deref(), Some(mac));
+        assert_eq!(command.shortcut(None, false).as_deref(), Some(other));
+    }
+    assert_eq!(FindCommand::Open.shortcut(None, true), None);
+    let assigned =
+        r#"[{"actionId":"monaco.editor.action.nextMatchFindAction","key":"j","mods":["mod"]}]"#;
+    assert_eq!(
+        FindCommand::Next.shortcut(Some(assigned), true).as_deref(),
+        Some("⌘J")
+    );
+    assert_eq!(
+        FindCommand::Previous
+            .shortcut(Some(assigned), true)
+            .as_deref(),
+        Some("⇧Enter")
+    );
+    let removed = r#"[{"actionId":"monaco.editor.action.nextMatchFindAction","key":"","mods":[]}]"#;
+    assert_eq!(FindCommand::Next.shortcut(Some(removed), true), None);
+}
+
+#[test]
+fn 긴_검색어는_원본처럼_줄을_바꾸지_않고_커서가_보이게_옆으로_밀리며_여러_줄이면_칸이_커진다() {
+    const LONG: &str = "a very long query that does not fit in the find input at all";
+    let mut scene = Scene::new("cat dog cat", FindCommand::Open);
+    scene.frame(Vec::new());
+    scene.frame(vec![Event::Text(LONG.into())]);
+    let (widget, output) = scene.settle();
+    assert_eq!(widget.height(), 33.0);
+    let shape = text_shape(&output, LONG);
+    assert_eq!(shape.galley.rows.len(), 1);
+    let end = shape.pos.x + shape.galley.size().x - widget.left();
+    assert!((180.0..=184.0).contains(&end), "{end}");
+    scene.frame(vec![key(Key::Enter, Modifiers::CTRL)]);
+    scene.frame(vec![Event::Text("second".into())]);
+    let (widget, output) = scene.settle();
+    assert_eq!(scene.find.search, format!("{LONG}\nsecond"));
+    assert_eq!(widget.height(), 52.0);
+    assert_eq!(text_shape(&output, &scene.find.search).galley.rows.len(), 2);
+}
+
+#[test]
+fn 찾기_창의_크기_조절은_원본처럼_기본_폭보다_좁아지지_않는다() {
+    let mut scene = Scene::new("cat dog cat", FindCommand::Open);
+    let (widget, _) = scene.settle();
+    let sash = egui::pos2(widget.left() + 1.0, widget.center().y);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    scene.frame(vec![Event::PointerMoved(sash)]);
+    scene.frame(vec![button(sash, true)]);
+    let right = sash + Vec2::new(100.0, 0.0);
+    scene.frame(vec![Event::PointerMoved(right)]);
+    assert_eq!(scene.settle().0.width(), 419.0);
+    let left = sash - Vec2::new(60.0, 0.0);
+    scene.frame(vec![Event::PointerMoved(left)]);
+    scene.frame(vec![button(left, false)]);
+    assert!(scene.settle().0.width() > 419.0);
 }

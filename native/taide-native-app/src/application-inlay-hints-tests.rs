@@ -8,6 +8,9 @@ const DEADLINE: Duration = Duration::from_secs(10);
 const FRAME_SIZE: egui::Vec2 = egui::vec2(1000.0, 700.0);
 const EXECUTABLE_MODE: u32 = 0o700;
 const STABILITY_FRAMES: usize = 16;
+const PACKAGE_FOLDER: &str = "app";
+const FILLER_LINES: usize = 45;
+const WHEEL_POINTS: f32 = 120.0;
 
 pub(super) struct Fixture {
     pub(super) directory: PathBuf,
@@ -253,9 +256,29 @@ pub(super) fn fixture_with_view_state_and_setup(
         CurrentFile {
             text,
             extension: "rs",
+            folder: "",
         },
         None,
         setup,
+    )
+}
+
+pub(super) fn fixture_in_package(
+    mode: &str,
+    provider_ready: impl Fn(&NativeApplication, &ProjectId, DocumentId) -> bool,
+) -> Fixture {
+    fixture_with_ports(
+        mode,
+        false,
+        provider_ready,
+        None,
+        CurrentFile {
+            text: TEXT,
+            extension: "rs",
+            folder: PACKAGE_FOLDER,
+        },
+        None,
+        |_, _, _, _| {},
     )
 }
 
@@ -274,6 +297,7 @@ pub(super) fn fixture_with_view_state_and_secrets(
         CurrentFile {
             text,
             extension: "rs",
+            folder: "",
         },
         Some(secrets),
         |_, _, _, _| {},
@@ -286,7 +310,11 @@ pub(super) fn fixture_with_language(text: &str, extension: &str) -> Fixture {
         false,
         |_, _, _| true,
         None,
-        CurrentFile { text, extension },
+        CurrentFile {
+            text,
+            extension,
+            folder: "",
+        },
         None,
         |application, path, _, _| {
             application
@@ -307,7 +335,11 @@ pub(super) fn fixture_with_language_and_setup(
         false,
         |_, _, _| true,
         None,
-        CurrentFile { text, extension },
+        CurrentFile {
+            text,
+            extension,
+            folder: "",
+        },
         None,
         setup,
     )
@@ -351,6 +383,7 @@ pub(super) fn fixture_with_peek(mode: &str, name: &str, contents: &str) -> Fixtu
         CurrentFile {
             text: "fn owner() {}",
             extension: "rs",
+            folder: "",
         },
         None,
         |_, path, _, _| {
@@ -369,6 +402,7 @@ pub(super) fn fixture_with_peek(mode: &str, name: &str, contents: &str) -> Fixtu
 struct CurrentFile<'a> {
     text: &'a str,
     extension: &'a str,
+    folder: &'a str,
 }
 
 fn fixture_with_ports(
@@ -376,7 +410,11 @@ fn fixture_with_ports(
     is_suggest_preview_enabled: bool,
     provider_ready: impl Fn(&NativeApplication, &ProjectId, DocumentId) -> bool,
     view_state: Option<String>,
-    CurrentFile { text, extension }: CurrentFile<'_>,
+    CurrentFile {
+        text,
+        extension,
+        folder,
+    }: CurrentFile<'_>,
     secrets: Option<taide_infra::secret::SecretStoreState>,
     setup: impl FnOnce(&mut NativeApplication, &str, &ProjectId, &TabId),
 ) -> Fixture {
@@ -389,7 +427,12 @@ fn fixture_with_ports(
         std::fs::create_dir_all(path).unwrap();
     }
     let filename = format!("current.{extension}");
-    let file = root.join(&filename);
+    let package = root.join(folder);
+    if !folder.is_empty() {
+        std::fs::create_dir(&package).unwrap();
+        std::fs::write(package.join("Cargo.toml"), "").unwrap();
+    }
+    let file = package.join(&filename);
     let peek = root.join("peek.rs");
     std::fs::write(&file, text).unwrap();
     std::fs::write(&peek, TEXT).unwrap();
@@ -877,4 +920,143 @@ fn 실제_app의_본문과_peek에_서버_힌트를_표시하고_편집_readonly
     assert_eq!(application.services.tasks.tracked_count(), 0);
     assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), TEXT);
     assert_eq!(std::fs::read_to_string(&fixture.peek_path).unwrap(), TEXT);
+}
+
+fn fixture_with_late_hints(mode: &str) -> Fixture {
+    let text = format!("{TEXT}\n{}", "line\n".repeat(FILLER_LINES));
+    fixture_with_view_state(
+        mode,
+        false,
+        |application, project, document| {
+            !application
+                .editor_state
+                .lsp
+                .as_ref()
+                .unwrap()
+                .inlay_hint_providers(
+                    project,
+                    &application.store.documents().snapshot(document).unwrap(),
+                )
+                .is_empty()
+        },
+        None,
+        &text,
+    )
+}
+
+fn wheel(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    position: egui::Pos2,
+    delta: f32,
+) {
+    paint(
+        application,
+        context,
+        vec![
+            egui::Event::PointerMoved(position),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, delta),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+}
+
+#[test]
+fn 실제_app의_힌트는_준비되지_않은_서버의_빈_응답_뒤에_스크롤하면_같은_범위도_다시_요청한다() {
+    let mut fixture = fixture_with_late_hints("--native-inlay-hints-loading");
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let view = body_view(application, &fixture.path, &fixture.tab);
+    let scroll_top =
+        |application: &NativeApplication| application.store.views().get(view).unwrap().scroll.y;
+    wait(application, context, "empty answer", |application| {
+        super::code_lenses_tests::diagnostic(application, "synthetic inlay loading")
+    });
+    for _ in 0..STABILITY_FRAMES {
+        paint(application, context, Vec::new());
+    }
+    assert!(hints(application, context, view).is_some_and(|hints| hints.items.is_empty()));
+    let before = application
+        .editor_state
+        .editor_inlay_hints
+        .request(context.viewport_id(), view)
+        .unwrap()
+        .clone();
+    let editor = application
+        .editor_state
+        .editor_keymap_targets
+        .iter()
+        .find_map(|((viewport, id), (target, _))| {
+            (*viewport == context.viewport_id() && *target == view).then_some(*id)
+        })
+        .and_then(|id| context.read_response(id))
+        .unwrap()
+        .rect
+        .center();
+    wheel(application, context, editor, -WHEEL_POINTS);
+    wait(
+        application,
+        context,
+        "hints after scrolling",
+        |application| {
+            scroll_top(application) > 0.0
+                && hints(application, context, view).is_some_and(|hints| hints.items.len() == 3)
+        },
+    );
+    let after = application
+        .editor_state
+        .editor_inlay_hints
+        .request(context.viewport_id(), view)
+        .unwrap();
+    assert_eq!(after.range, before.range);
+    assert_ne!(after.token, before.token);
+    assert!(before.is_cancelled());
+    wheel(application, context, editor, WHEEL_POINTS * 2.0);
+    wait(application, context, "scrolled back", |application| {
+        scroll_top(application) == 0.0
+    });
+    assert!(text_contains(
+        &paint(application, context, Vec::new()),
+        ":\u{a0}T0"
+    ));
+}
+
+#[test]
+fn 실제_app의_힌트는_서버의_새로고침_요청으로_스크롤_없이_나타난다() {
+    assert_hints_without_scrolling("--native-inlay-hints-refresh");
+}
+
+#[test]
+fn 실제_app의_힌트는_내용이_바뀌었다는_응답_뒤에_스크롤_없이_다시_요청한다() {
+    assert_hints_without_scrolling("--native-inlay-hints-outdated");
+}
+
+fn assert_hints_without_scrolling(mode: &str) {
+    let mut fixture = fixture_with_late_hints(mode);
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let view = body_view(application, &fixture.path, &fixture.tab);
+    wait(application, context, mode, |application| {
+        hints(application, context, view).is_some_and(|hints| hints.items.len() == 3)
+    });
+    assert_eq!(application.store.views().get(view).unwrap().scroll.y, 0.0);
+    assert!(text_contains(
+        &paint(application, context, Vec::new()),
+        ":\u{a0}T0"
+    ));
+    assert_eq!(
+        application
+            .editor_state
+            .lsp
+            .as_ref()
+            .unwrap()
+            .summary(&fixture.project)
+            .unwrap()
+            .running,
+        1
+    );
 }
