@@ -6605,12 +6605,15 @@ impl EditorSurfaces for AppSurfaces<'_> {
                 }
             }
             let rect = ui.available_rect_before_wrap();
-            self.area_stage().paint(ui, rect, |ui| match failure {
-                Some(error) => {
-                    ui.label(error.to_string());
-                }
-                None => {
-                    ui.spinner();
+            let locale = self.locale;
+            self.area_stage().paint(ui, rect, |ui| {
+                if let Some(error) = failure {
+                    let color = ui.visuals().error_fg_color;
+                    crate::file_loading::show_failed(
+                        ui,
+                        crate::toast::describe_error(locale, error),
+                        color,
+                    );
                 }
             });
             return;
@@ -6983,6 +6986,8 @@ impl AppSurfaces<'_> {
         path: Option<&str>,
         intents: &mut Vec<ShellIntent>,
     ) {
+        let item_spacing = ui.spacing().item_spacing;
+        ui.spacing_mut().item_spacing.y = 0.0;
         let key = ViewKey {
             window: WINDOW_LABEL.into(),
             pane: pane.clone(),
@@ -7085,6 +7090,7 @@ impl AppSurfaces<'_> {
                 let (editor_rect, blame_footer) = crate::git_blame::split_footer(editor_rect, matches!(tab.kind, TabKind::File { .. }) && path.is_some());
                 let parent_ui = ui;
                 let mut editor_ui = parent_ui.new_child(egui::UiBuilder::new().id(parent_ui.id()).max_rect(editor_rect));
+                editor_ui.spacing_mut().item_spacing = item_spacing;
                 editor_ui.set_clip_rect(editor_rect.intersect(parent_ui.clip_rect()));
                 let ui = &mut editor_ui;
                 let settings = self.services.state.settings.read();
@@ -7468,8 +7474,10 @@ impl AppSurfaces<'_> {
                     (Some(project), Some(path), Some(_)) => self.git.editor_layers(project, pane, path, &self.store.documents().snapshot(document).map_err(editor_error)?),
                     _ => Vec::new(),
                 };
+                let snippet_layer = completion_consumer.state.borrow_mut().snippet_layer(self.store, view, ui.visuals().dark_mode);
                 let find_layers = find_decorations.iter().chain(scroll_decorations.iter()).chain(navigation_highlight.as_ref().map(|(layer, _)| layer)).chain(document_highlights.as_ref().map(|display| &display.layer)).chain(selection_highlights.iter()).chain(git_layers.iter())
                     .chain(unicode_highlights.as_ref().map(|display| &display.layer))
+                    .chain(snippet_layer.iter())
                     .chain(detected_links.as_ref().and_then(|display| display.layer.as_ref())).collect::<Vec<_>>();
                 editor_presentation.options.diagnostics = self.diagnostics.display(self.store, &self.store.documents().snapshot(document).map_err(editor_error)?);
                 let fold_commands = if ui.is_enabled() {
@@ -7485,20 +7493,7 @@ impl AppSurfaces<'_> {
                 let find_visible = find.visible;
                 let find_read_only = snapshot.metadata.read_only;
                 let document_edits = &mut *self.document_edits;
-                let chevrons = &mut *self.explorer_icons;
-                let mut fold_control_error = None;
-                let mut paint_fold_control = |ui: &Ui, control: FoldControl| {
-                    let painted = chevrons.paint(
-                        ui,
-                        control.rect,
-                        crate::problems_icons::Glyph::ChevronRight,
-                        control.color,
-                        control.chevron_rotation,
-                    );
-                    if let Err(error) = painted {
-                        fold_control_error.get_or_insert(error);
-                    }
-                };
+                let mut paint_fold_control = |ui: &Ui, control: FoldControl| control.paint(ui);
                 location_provider.find_history = Some(self.find_history);
                 location_provider.find_appearance = Some(self.find_appearance);
                 let inlay_hints = inlay_consumer.display(self.store, view);
@@ -7807,12 +7802,6 @@ impl AppSurfaces<'_> {
                     code_action_provider.consumer.observe(self.store, editor_project, view, view, self.lsp, Instant::now());
                     if let Some(delay) = code_action_provider.consumer.0.borrow().next_refresh(Instant::now()) { ui.ctx().request_repaint_after(delay); }
                 }
-                if let Some(error) = fold_control_error {
-                    self.failure_log.warn(format!(
-                        "native fold control icon failed: {:?}",
-                        error.kind()
-                    ));
-                }
                 self.editor_syntax
                     .show_lines(document, output.rendered_lines.clone());
                 for (document, lines) in preview_shown_lines { self.editor_syntax.show_lines(document, lines); }
@@ -7933,6 +7922,9 @@ mod editor_auto_save_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-editor-boundary-tests.rs"]
 mod editor_boundary_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-editor-chrome-tests.rs"]
+mod editor_chrome_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-editor-context-menu-release-tests.rs"]
 mod editor_context_menu_release_tests;

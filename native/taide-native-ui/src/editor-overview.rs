@@ -15,7 +15,7 @@ const LANES: f32 = 3.0;
 const HALF: f32 = 2.0;
 const CURSOR_OPACITY: f32 = 0.7;
 const CURSOR_HEIGHT: f32 = 2.0;
-const BORDER_WIDTH: f32 = 1.0;
+const BORDER_COVERAGE: f32 = 0.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OverviewColors {
@@ -179,11 +179,16 @@ pub(crate) fn paint(
         cursor.gamma_multiply(CURSOR_OPACITY),
         unit,
     );
-    painter.rect_filled(
-        Rect::from_min_max(rect.min, pos2(rect.left() + BORDER_WIDTH, rect.bottom())),
-        0.0,
-        colors.border,
-    );
+    let border = colors.border.gamma_multiply(BORDER_COVERAGE);
+    for line in [
+        Rect::from_min_max(rect.min, pos2(rect.left() + unit, rect.bottom())),
+        Rect::from_min_max(
+            pos2(rect.left() + unit, rect.top()),
+            pos2(rect.right(), rect.top() + unit),
+        ),
+    ] {
+        painter.rect_filled(line, 0.0, border);
+    }
 }
 
 /// Fills `rect`'s width at each content range of `offsets` projected like the scrollbar marks

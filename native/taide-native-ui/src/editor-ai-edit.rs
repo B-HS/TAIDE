@@ -2,8 +2,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use egui::{
-    Align, Area, Color32, Event, EventFilter, FontId, Frame, Id, Key, Order, Rect, Stroke,
-    TextEdit, Ui, pos2,
+    Align, Align2, Area, Color32, Event, EventFilter, FontId, Frame, Id, Key, Order, Rect, Shape,
+    Stroke, TextEdit, Ui, Vec2, pos2, vec2,
 };
 use taide_native_editor::document::{DocumentSnapshot, EditorError};
 use taide_native_editor::store::EditorStore;
@@ -11,16 +11,38 @@ use taide_native_editor::view::ViewId;
 
 use crate::editor_completion::Provider;
 use crate::editor_geometry::EditorGeometry;
+use crate::editor_overlay::{OverlayBounds, OverlayPreference, place_overlay};
 use crate::editor_surface::EditorAppearance;
+use crate::line_text::InputLine;
+use crate::ui_button::{self, Size, Spec, Variant};
+use crate::ui_tokens::{RADIUS_SM, Tokens};
 
 const MIN_WIDTH: f32 = 288.0;
+const INPUT_WIDTH: f32 = 288.0;
 const INPUT_FONT_SIZE: f32 = 13.0;
+const INPUT_LINE_HEIGHT: f32 = 19.5;
 const STATUS_FONT_SIZE: f32 = 12.0;
+const STATUS_LINE_HEIGHT: f32 = 18.0;
+const SECONDARY_OPACITY: f32 = 0.8;
+const CANCEL_TEXT: &str = "\u{d7}";
+const CANCEL_PADDING: f32 = 6.0;
+const CANCEL_OPACITY: f32 = 0.7;
+const SPINNER_SIDE: f32 = 14.0;
+const SPINNER_WIDTH: f32 = 2.0;
+const SPINNER_TRACK_OPACITY: f32 = 0.3;
+const SPINNER_START: f32 = -0.75 * std::f32::consts::PI;
+const SPINNER_SWEEP: f32 = std::f32::consts::FRAC_PI_2;
+const SPINNER_SEGMENTS: u8 = 12;
+const SPINNER_TURNS_PER_SECOND: f64 = 1.0;
+const LOADING_GAPS: f32 = 3.0;
+const PREVIEW_INDENT: f32 = 12.0;
+const SIDES: f32 = 2.0;
 const HORIZONTAL_PADDING: i8 = 8;
 const VERTICAL_PADDING: i8 = 6;
 const GAP: f32 = 8.0;
 const BORDER: f32 = 1.0;
 const CORNER: u8 = 6;
+const PREFERENCES: [OverlayPreference; 2] = [OverlayPreference::Above, OverlayPreference::Below];
 const INPUT_FILTER: EventFilter = EventFilter {
     tab: true,
     horizontal_arrows: true,
@@ -48,6 +70,7 @@ pub struct Colors {
     pub foreground: Color32,
     pub border: Color32,
     pub removed: Color32,
+    pub placeholder: Color32,
     pub primary: Color32,
     pub primary_foreground: Color32,
 }
@@ -59,6 +82,7 @@ impl Colors {
             foreground: ui.visuals().text_color(),
             border: ui.visuals().widgets.noninteractive.bg_stroke.color,
             removed: ui.visuals().error_fg_color.gamma_multiply(0.2),
+            placeholder: ui.visuals().weak_text_color(),
             primary: ui.visuals().selection.bg_fill,
             primary_foreground: ui.visuals().selection.stroke.color,
         }
@@ -72,6 +96,7 @@ pub(crate) struct State {
     control: Option<Id>,
     controls: Vec<Id>,
     needs_focus: bool,
+    size: Option<Vec2>,
     text: String,
     composing: bool,
 }
@@ -117,6 +142,27 @@ pub fn owns_event(context: &egui::Context, editor: Id, control: Id, event: &Even
                 | Event::Cut
                 | Event::Ime(_)
         )
+}
+
+fn paint_spinner(ui: &Ui, rect: Rect, color: Color32) {
+    let radius = (rect.width() - SPINNER_WIDTH) / SIDES;
+    let turn =
+        (ui.input(|input| input.time) * SPINNER_TURNS_PER_SECOND).fract() * std::f64::consts::TAU;
+    let arc = (0..=SPINNER_SEGMENTS)
+        .map(|step| {
+            let progress = f32::from(step) / f32::from(SPINNER_SEGMENTS);
+            rect.center()
+                + Vec2::angled(SPINNER_START + SPINNER_SWEEP * progress + turn as f32) * radius
+        })
+        .collect();
+    ui.painter().circle_stroke(
+        rect.center(),
+        radius,
+        Stroke::new(SPINNER_WIDTH, color.gamma_multiply(SPINNER_TRACK_OPACITY)),
+    );
+    ui.painter()
+        .add(Shape::line(arc, Stroke::new(SPINNER_WIDTH, color)));
+    ui.ctx().request_repaint();
 }
 
 pub(crate) fn zone(
@@ -239,20 +285,36 @@ impl State {
         let colors = provider
             .inline_edit_colors()
             .unwrap_or_else(|| Colors::from_ui(ui));
-        let bounds = ui.ctx().content_rect();
-        let width = MIN_WIDTH.min(bounds.width());
-        let height = STATUS_FONT_SIZE + f32::from(VERTICAL_PADDING) * 2.0 + BORDER * 2.0;
-        let y = if anchor.top() - height >= bounds.top() {
-            anchor.top() - height
+        let is_input = !session.is_loading && session.preview.is_none();
+        let row_height = if is_input {
+            INPUT_LINE_HEIGHT
         } else {
-            anchor.bottom()
+            ui_button::Size::Plain.height()
         };
-        let position = pos2(
-            anchor
-                .left()
-                .clamp(bounds.left(), (bounds.right() - width).max(bounds.left())),
-            y.clamp(bounds.top(), (bounds.bottom() - height).max(bounds.top())),
-        );
+        let size = self.size.unwrap_or_else(|| {
+            vec2(
+                MIN_WIDTH,
+                row_height + (f32::from(VERTICAL_PADDING) + BORDER) * SIDES,
+            )
+        });
+        let bounds = OverlayBounds::Page {
+            editor: geometry.rect,
+            window: ui.ctx().content_rect(),
+        };
+        let Some(placement) = place_overlay(anchor, size, &PREFERENCES, bounds) else {
+            return Output {
+                focus_ids: vec![focus],
+                ..Default::default()
+            };
+        };
+        let (pivot, position) = if placement.preference == OverlayPreference::Above {
+            (
+                Align2::LEFT_BOTTOM,
+                pos2(placement.position.x, anchor.top()),
+            )
+        } else {
+            (Align2::LEFT_TOP, placement.position)
+        };
         let label = provider.inline_edit_label("ai.inlineEditLabel");
         let placeholder = provider.inline_edit_label("ai.inlineEditPlaceholder");
         let generating = provider.inline_edit_label("ai.inlineEditGenerating");
@@ -260,8 +322,27 @@ impl State {
         let reject = provider.inline_edit_label("ai.inlineEditReject");
         let accept_label = provider.inline_edit_label("ai.inlineEditAccept");
         self.controls.clear();
-        Area::new(editor.with(("ai-edit-widget", session.token)))
+        let base = Tokens::resolve(ui.ctx());
+        let tokens = Tokens {
+            primary: colors.primary,
+            primary_foreground: colors.primary_foreground,
+            ring: Color32::TRANSPARENT,
+            ..base
+        };
+        let button = |ui: &mut Ui, id: Id, name: &str, spec: Spec<'_>, hover: Color32| {
+            let tokens = Tokens {
+                accent_foreground: hover,
+                ..tokens
+            };
+            let response = ui_button::show_with_id(ui, id, name, spec, &tokens);
+            crate::ui_focus::paint_outline(ui, &response, response.rect, RADIUS_SM, base.ring);
+            response
+        };
+        let secondary = colors.foreground.gamma_multiply(SECONDARY_OPACITY);
+        let previous = self.size;
+        let shown = Area::new(editor.with(("ai-edit-widget", session.token)))
             .order(Order::Foreground)
+            .pivot(pivot)
             .fixed_pos(position)
             .constrain(false)
             .show(ui.ctx(), |ui| {
@@ -275,20 +356,83 @@ impl State {
                     ))
                     .shadow(ui.visuals().popup_shadow)
                     .show(ui, |ui| {
-                        ui.set_width(
-                            (width - f32::from(HORIZONTAL_PADDING) * 2.0 - BORDER * 2.0).max(0.0),
-                        );
                         ui.spacing_mut().item_spacing.x = GAP;
-                        ui.visuals_mut().override_text_color = Some(colors.foreground);
-                        ui.horizontal(|ui| {
-                            if session.preview.is_some() {
-                                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                                    let response = ui.add(
-                                        egui::Button::new(
-                                            egui::RichText::new(&accept_label)
-                                                .color(colors.primary_foreground),
-                                        )
-                                        .fill(colors.primary),
+                        ui.spacing_mut().interact_size.y = 0.0;
+                        let min_width =
+                            MIN_WIDTH - (f32::from(HORIZONTAL_PADDING) + BORDER) * SIDES;
+                        if is_input {
+                            let line = InputLine {
+                                font: FontId::proportional(INPUT_FONT_SIZE),
+                                line_height: INPUT_LINE_HEIGHT,
+                                color: colors.foreground,
+                                align: Align::LEFT,
+                            };
+                            let hint =
+                                line.placeholder(ui, &placeholder, colors.placeholder, INPUT_WIDTH);
+                            let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, _: f32| {
+                                line.text(ui, buffer.as_str().to_owned())
+                            };
+                            let response = ui.add(
+                                TextEdit::singleline(&mut self.text)
+                                    .id(focus)
+                                    .event_filter(INPUT_FILTER)
+                                    .font(line.font.clone())
+                                    .hint_text(hint)
+                                    .frame(Frame::NONE)
+                                    .margin(egui::Margin::ZERO)
+                                    .layouter(&mut layouter)
+                                    .desired_width(INPUT_WIDTH),
+                            );
+                            self.control = Some(response.id);
+                            self.controls.push(response.id);
+                            if request_focus {
+                                response.request_focus();
+                            }
+                            if ui.is_visible() && response.has_focus() {
+                                self.needs_focus = false;
+                            }
+                            response.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::TextEdit,
+                                    true,
+                                    label.as_str(),
+                                )
+                            });
+                            return;
+                        }
+                        let status = session.preview.is_none().then(|| {
+                            ui.painter().layout_no_wrap(
+                                generating.clone(),
+                                FontId::proportional(STATUS_FONT_SIZE),
+                                secondary,
+                            )
+                        });
+                        let cancel_width = ui
+                            .painter()
+                            .layout_no_wrap(
+                                CANCEL_TEXT.into(),
+                                FontId::proportional(STATUS_FONT_SIZE),
+                                colors.foreground,
+                            )
+                            .size()
+                            .x
+                            + CANCEL_PADDING * SIDES;
+                        let width = status.as_ref().map_or(min_width, |status| {
+                            (SPINNER_SIDE + status.size().x + cancel_width + GAP * LOADING_GAPS)
+                                .max(min_width)
+                        });
+                        ui.allocate_ui_with_layout(
+                            vec2(width, row_height),
+                            egui::Layout::right_to_left(Align::Center),
+                            |ui| {
+                                ui.set_min_width(width);
+                                if session.preview.is_some() {
+                                    let response = button(
+                                        ui,
+                                        focus.with("accept"),
+                                        &accept_label,
+                                        Spec::new(&accept_label, Variant::Default, Size::Plain),
+                                        colors.primary_foreground,
                                     );
                                     self.control = Some(response.id);
                                     self.controls.push(response.id);
@@ -299,31 +443,28 @@ impl State {
                                         self.needs_focus = false;
                                     }
                                     accept |= response.clicked();
-                                    let response = ui.button(reject);
+                                    let response = button(
+                                        ui,
+                                        focus.with("reject"),
+                                        &reject,
+                                        Spec::new(&reject, Variant::Ghost, Size::Plain)
+                                            .color(Some(secondary)),
+                                        secondary,
+                                    );
                                     self.controls.push(response.id);
                                     close |= response.clicked();
-                                });
-                            } else if session.is_loading {
-                                ui.spinner();
-                                ui.label(egui::RichText::new(generating).size(STATUS_FONT_SIZE));
-                                let response = ui.button(cancel);
-                                self.control = Some(response.id);
-                                self.controls.push(response.id);
-                                if request_focus {
-                                    response.request_focus();
+                                    return;
                                 }
-                                if ui.is_visible() && response.has_focus() {
-                                    self.needs_focus = false;
-                                }
-                                close |= response.clicked();
-                            } else {
-                                let response = ui.add(
-                                    TextEdit::singleline(&mut self.text)
-                                        .id(focus)
-                                        .event_filter(INPUT_FILTER)
-                                        .font(FontId::proportional(INPUT_FONT_SIZE))
-                                        .hint_text(placeholder)
-                                        .desired_width(ui.available_width()),
+                                let response = button(
+                                    ui,
+                                    focus.with("cancel"),
+                                    &cancel,
+                                    Spec::new(CANCEL_TEXT, Variant::Ghost, Size::Plain)
+                                        .padding(CANCEL_PADDING)
+                                        .color(Some(
+                                            colors.foreground.gamma_multiply(CANCEL_OPACITY),
+                                        )),
+                                    colors.foreground,
                                 );
                                 self.control = Some(response.id);
                                 self.controls.push(response.id);
@@ -333,17 +474,33 @@ impl State {
                                 if ui.is_visible() && response.has_focus() {
                                     self.needs_focus = false;
                                 }
-                                response.widget_info(|| {
-                                    egui::WidgetInfo::labeled(
-                                        egui::WidgetType::TextEdit,
-                                        true,
-                                        label.as_str(),
-                                    )
+                                close |= response.clicked();
+                                response.on_hover_text(&cancel);
+                                ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                                    let (_, ring) = ui.allocate_space(Vec2::splat(SPINNER_SIDE));
+                                    paint_spinner(ui, ring, colors.foreground);
+                                    ui.add(
+                                        crate::line_text::Label::new(
+                                            egui::RichText::new(&generating)
+                                                .size(STATUS_FONT_SIZE)
+                                                .line_height(Some(STATUS_LINE_HEIGHT))
+                                                .color(secondary),
+                                        )
+                                        .extend()
+                                        .selectable(false),
+                                    );
                                 });
-                            }
-                        });
+                            },
+                        );
                     });
-            });
+            })
+            .response
+            .rect
+            .size();
+        self.size = Some(shown);
+        if previous.is_some_and(|previous| previous != shown) {
+            ui.ctx().request_repaint();
+        }
         ui.ctx().data_mut(|data| {
             data.insert_temp(editor.with("ai-edit-controls"), self.controls.clone())
         });
@@ -428,7 +585,7 @@ pub(crate) fn paint_preview(
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     painter.rect_filled(rect, 0.0, appearance.background);
     painter.galley(
-        pos2(rect.left() - scroll_x, rect.top()),
+        pos2(rect.left() + PREVIEW_INDENT - scroll_x, rect.top()),
         galley,
         appearance.foreground,
     );

@@ -274,6 +274,78 @@ fn 실제_app_파일을_적재하는_동안의_탭은_원본_editor_pane처럼_�
 }
 
 #[test]
+fn 실제_app_새_파일_탭은_적재하는_동안_편집기_배경만_두고_실패하면_파일_탭과_같은_오류_글을_가운데에_그린다()
+ {
+    let mut fixture =
+        fixture_with_view_state("--native-inlay-hints", false, |_, _, _| true, None, TEXT);
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    context.enable_accesskit();
+    quiesce_file_observations(application, context, &fixture.project);
+    let project = fixture.project.clone();
+    let pane_id = application.services.state.layouts.read()[&project]
+        .focused_pane
+        .clone();
+    assert!(application.submit(HostCommand::Editor(
+        crate::domains::editor::Command::NewUntitled {
+            project,
+            pane: pane_id,
+        }
+    )));
+    let output = frame_until(
+        application,
+        context,
+        "untitled loading",
+        |application, _| !application.editor_state.untitled_loading.is_empty(),
+    );
+    let tab = application
+        .editor_state
+        .untitled_loading
+        .iter()
+        .next()
+        .unwrap()
+        .clone();
+    assert!(!application.untitled.contains_key(&tab));
+    let new_tab = new_tab_label(application);
+    let area = pane(&output, &new_tab).expect("the pane below the tab bar");
+    let drawn = output
+        .shapes
+        .iter()
+        .filter(|clipped| !matches!(clipped.shape, egui::Shape::Rect(_) | egui::Shape::Noop))
+        .filter(|clipped| area.contains_rect(clipped.shape.visual_bounding_rect()))
+        .map(|clipped| clipped.shape.clone())
+        .collect::<Vec<_>>();
+    assert!(
+        drawn.is_empty(),
+        "bg-editor-background only while loading in {area:?}: {drawn:#?}"
+    );
+    frame_until(
+        application,
+        context,
+        "untitled document",
+        |application, _| application.untitled.contains_key(&tab),
+    );
+    let error = AppError::Internal("synthetic untitled failure".into());
+    let message = crate::toast::describe_error(&application.locale, &error);
+    application.editor_state.untitled_failed.insert(tab, error);
+    paint(application, context, Vec::new());
+    let output = frame_until(application, context, "untitled failure", |_, output| {
+        pane(output, &new_tab).is_some_and(|area| text_in(output, &message, area).is_some())
+    });
+    let area = pane(&output, &new_tab).unwrap();
+    let findings = centered_text_findings(
+        &output,
+        area,
+        &message,
+        ORIGINAL_TEXT_SM,
+        Some(ORIGINAL_TEXT_SM_LINE),
+    );
+    assert!(findings.is_empty(), "{findings:#?}");
+    let (_, format, _) = text_in(&output, &message, area).unwrap();
+    assert_eq!(format.color, context.global_style().visuals.error_fg_color);
+}
+
+#[test]
 fn 실제_app_해독할_수_없는_이미지_탭은_원본_image_preview처럼_파일_이름을_pane_가로세로_가운데에_본문_글꼴로_그린다()
  {
     let mut fixture =

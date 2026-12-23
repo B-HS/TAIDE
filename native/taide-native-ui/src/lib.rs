@@ -51,6 +51,8 @@ pub mod editor_color_decorators;
 pub mod editor_color_picker;
 #[path = "editor-completion.rs"]
 pub mod editor_completion;
+#[path = "editor-composition.rs"]
+mod editor_composition;
 #[path = "editor-context-menu.rs"]
 pub mod editor_context_menu;
 #[path = "editor-definition-link.rs"]

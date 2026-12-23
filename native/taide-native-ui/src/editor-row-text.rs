@@ -7,13 +7,15 @@ use taide_native_editor::completion_preview_view::AdditionalLine;
 use taide_native_editor::display_map::RowProjection;
 use taide_native_editor::line_breaks::{is_full_width_character, tab_columns};
 use taide_native_editor::line_tokens::{TokenStyle, TokenStyleTable};
+use taide_native_editor::syntax::TokenKind;
 
 const FIRST_SUPPLEMENTARY_CODE: u32 = 0x10000;
 const WIDE_CHARACTER_COLUMNS: f64 = 2.0;
 const TAB_HALVES: usize = 2;
-const SPAN_FIELDS: usize = 2;
+pub(crate) const SPAN_FIELDS: usize = 2;
 const TEXT_DECORATION_STROKE: f32 = 1.0;
 const DOTTED_UNDERLINE_RADIUS: f32 = 0.5;
+const IDENTIFIER_JOINER: char = '_';
 const DOTTED_UNDERLINE_PERIOD: f32 = 2.0;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +52,12 @@ pub struct RowInlineStyle {
     pub underline: Option<Color32>,
 }
 
+struct StyledRun {
+    chars: Range<usize>,
+    foreground: Color32,
+    font_style: RowFontStyle,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct HintFormat {
     background: Color32,
@@ -71,6 +79,7 @@ pub struct RowText {
     hint_formats: Vec<Option<HintFormat>>,
     pub swatches: Vec<Option<[u8; 4]>>,
     pub preview: Vec<bool>,
+    pub composed: Vec<bool>,
     pub injection_background: Option<Color32>,
     pub injection_border: Option<Color32>,
     pub injection_dotted: Vec<bool>,
@@ -120,6 +129,7 @@ impl RowText {
         let hint_formats = vec![None; model_bytes.len()];
         let swatches = vec![None; model_bytes.len()];
         let preview = vec![false; model_bytes.len()];
+        let composed = vec![false; model_bytes.len()];
         let injection_dotted = vec![false; model_bytes.len()];
         Self {
             sections: vec![RowSection {
@@ -138,6 +148,7 @@ impl RowText {
             hint_formats,
             swatches,
             preview,
+            composed,
             injection_background: None,
             injection_border: None,
             injection_dotted,
@@ -168,6 +179,7 @@ impl RowText {
                 row.hint_padding[index] = unit.hint_padding;
                 row.swatches[index] = unit.swatch;
                 row.preview[index] = unit.is_preview;
+                row.composed[index] = unit.composed;
             }
         }
         row
@@ -212,7 +224,145 @@ impl RowText {
     }
 
     fn is_text_injection(&self, index: usize) -> bool {
-        self.injected[index] && self.hints[index].is_none() && self.swatches[index].is_none()
+        self.injected[index]
+            && self.hints[index].is_none()
+            && self.swatches[index].is_none()
+            && !self.composed[index]
+    }
+
+    /// The display characters of the text composed at `model_byte` that this row shows.
+    pub fn composed_chars(&self, model_byte: usize) -> Option<Range<usize>> {
+        let mapped = u32::try_from(model_byte).ok()?;
+        let after = self
+            .display_char_after(mapped)
+            .min(self.model_bytes.len() - 1);
+        let mut shown = self.first_display_char(mapped)..after;
+        let first = shown.find(|index| self.composed[*index])?;
+        let last = shown.rfind(|index| self.composed[*index]).unwrap_or(first);
+        Some(first..last + 1)
+    }
+
+    /// Whether a character of the source at `model_byte` shows in this row.
+    pub(crate) fn shows(&self, model_byte: usize) -> bool {
+        let model_byte = u32::try_from(model_byte).unwrap_or(u32::MAX);
+        (self.first_display_char(model_byte)..self.model_bytes.len())
+            .take_while(|index| self.model_bytes[*index] == model_byte)
+            .any(|index| !self.injected[index])
+    }
+
+    /// Gives composed text the style of the character before it, as if it had been typed there.
+    pub fn style_compositions(&mut self, tokens: Option<RowTokens<'_>>) {
+        let last = self.model_bytes.len() - 1;
+        if !self.composed[..last].contains(&true) {
+            return;
+        }
+        self.font_styles
+            .resize(self.sections.len(), RowFontStyle::default());
+        self.underline_colors.resize(self.sections.len(), None);
+        let characters = self.text.chars().collect::<Vec<_>>();
+        let mut runs = Vec::new();
+        let mut first = self.indent_chars;
+        while first < last {
+            if !self.composed[first] {
+                first += 1;
+                continue;
+            }
+            let end = (first..last)
+                .find(|index| !self.composed[*index])
+                .unwrap_or(last);
+            let neighbor = (first > self.indent_chars).then(|| first - 1);
+            let token = tokens.map(|tokens| {
+                let line_byte = self.model_bytes[first] as usize + tokens.row_start_byte;
+                let spans = tokens.spans.as_chunks::<SPAN_FIELDS>().0;
+                let style = |[_, style]: &[u32; SPAN_FIELDS]| tokens.styles.style(*style);
+                spans
+                    .partition_point(|[start, _]| (*start as usize) < line_byte)
+                    .checked_sub(1)
+                    .map(|at| style(&spans[at]))
+                    .or_else(|| {
+                        spans
+                            .first()
+                            .map(style)
+                            .filter(|token| token.kind != TokenKind::Other)
+                    })
+                    .unwrap_or(tokens.styles.default_style())
+            });
+            let follows_symbol = token.is_some_and(|token| token.kind == TokenKind::Other)
+                && neighbor
+                    .map(|index| characters[index])
+                    .is_some_and(|character| {
+                        character.is_ascii_punctuation() && character != IDENTIFIER_JOINER
+                    });
+            let style = if follows_symbol {
+                tokens.map(|tokens| section_style(tokens.styles.default_style()))
+            } else {
+                neighbor
+                    .and_then(|neighbor| {
+                        let index = self
+                            .sections
+                            .partition_point(|section| section.chars.end <= neighbor);
+                        let section = self.sections.get(index)?;
+                        Some((section.foreground, self.font_styles[index]))
+                    })
+                    .or_else(|| token.map(section_style))
+            };
+            if let Some((foreground, font_style)) = style {
+                runs.push(StyledRun {
+                    chars: first..end,
+                    foreground,
+                    font_style,
+                });
+            }
+            first = end;
+        }
+        self.apply_runs(&runs);
+    }
+
+    fn apply_runs(&mut self, mut runs: &[StyledRun]) {
+        let mut sections = Vec::<RowSection>::new();
+        let mut font_styles = Vec::new();
+        let mut underline_colors = Vec::new();
+        for ((section, section_font_style), underline) in self
+            .sections
+            .iter()
+            .zip(&self.font_styles)
+            .zip(&self.underline_colors)
+        {
+            let mut start = section.chars.start;
+            while start < section.chars.end {
+                let (end, foreground, font_style) = match runs {
+                    [run, later @ ..] if run.chars.end <= start => {
+                        runs = later;
+                        continue;
+                    }
+                    [run, ..] if run.chars.start <= start => {
+                        (run.chars.end, run.foreground, run.font_style)
+                    }
+                    [run, ..] => (run.chars.start, section.foreground, *section_font_style),
+                    [] => (section.chars.end, section.foreground, *section_font_style),
+                };
+                let end = end.min(section.chars.end);
+                let continues = sections
+                    .last()
+                    .is_some_and(|previous| previous.foreground == foreground)
+                    && font_styles.last() == Some(&font_style)
+                    && underline_colors.last() == Some(underline);
+                if let Some(previous) = sections.last_mut().filter(|_| continues) {
+                    previous.chars.end = end;
+                } else {
+                    sections.push(RowSection {
+                        chars: start..end,
+                        foreground,
+                    });
+                    font_styles.push(font_style);
+                    underline_colors.push(*underline);
+                }
+                start = end;
+            }
+        }
+        self.sections = sections;
+        self.font_styles = font_styles;
+        self.underline_colors = underline_colors;
     }
 
     pub fn injection_anchor(&self, model_byte: usize) -> bool {
@@ -588,10 +738,10 @@ impl RowText {
                                 || {
                                     self.injection_background
                                         .filter(|_| {
-                                            self.injected
-                                                .get(section.chars.start)
-                                                .copied()
-                                                .unwrap_or(false)
+                                            let start = section.chars.start;
+                                            start < self.injected.len()
+                                                && self.injected[start]
+                                                && !self.composed[start]
                                         })
                                         .map_or(Color32::TRANSPARENT, |color| {
                                             color.gamma_multiply(self.injection_opacity)

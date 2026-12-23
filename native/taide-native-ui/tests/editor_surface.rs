@@ -451,7 +451,7 @@ const MANY_LINES_DIGITS: usize = 4;
 const UNTRACKED_REVISION: u64 = u64::MAX;
 const PLAIN_FRAME: &[&str] = &[
     "rect 0.00,0.00..800.00,200.00 fill 000000ff clip 0.00,0.00..800.00,200.00",
-    "rect 0.00,0.00..800.00,20.00 fill 606060ff clip 0.00,0.00..800.00,200.00",
+    "rect 35.00,0.00..800.00,20.00 fill 606060ff clip 0.00,0.00..800.00,200.00",
     "line 35.00,0.00 to 35.00,20.00 stroke 1.00 ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"fn main() {\" at 35.00,2.00 size 92.72,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"1\" at 16.56,2.00 size 8.44,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
@@ -465,20 +465,20 @@ const PLAIN_FRAME: &[&str] = &[
     "text \"5\" at 16.56,82.00 size 8.44,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
     "text \"\" at 35.00,102.00 size 0.00,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"6\" at 16.56,102.00 size 8.44,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "ime 0.00,0.00..800.00,200.00 cursor 35.00,2.00..35.00,18.00",
+    "ime 35.00,2.00..35.00,18.00 cursor 35.00,2.00..35.00,18.00",
     "scroll 0.00,0.00 selection 0..0 preedit None",
 ];
 const SELECTION_FRAME: &[&str] = &[
     "rect 0.00,0.00..800.00,200.00 fill 000000ff clip 0.00,0.00..800.00,200.00",
     "text \"fn main() {\" at 35.00,2.00 size 92.72,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"1\" at 16.56,2.00 size 8.44,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "rect 77.00,20.00..800.00,40.00 fill 0000ffff clip 35.00,0.00..800.00,200.00",
+    "rect 77.00,20.00..186.71,40.00 fill 0000ffff clip 35.00,0.00..800.00,200.00",
     "text \"    let 값 = \\\"漢字\\\";\" at 35.00,22.00 size 143.28,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"2\" at 16.56,22.00 size 8.44,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "rect 35.00,40.00..800.00,60.00 fill 0000ffff clip 35.00,0.00..800.00,200.00",
+    "rect 35.00,40.00..43.43,60.00 fill 0000ffff clip 35.00,0.00..800.00,200.00",
+    "other",
     "text \"\" at 35.00,42.00 size 0.00,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"3\" at 16.56,42.00 size 8.44,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "rect 0.00,60.00..800.00,80.00 fill 606060ff clip 0.00,0.00..800.00,200.00",
     "rect 35.00,60.00..119.28,80.00 fill 0000ffff clip 35.00,0.00..800.00,200.00",
     "text \"    // e\\u{301} 𐐀\" at 35.00,62.00 size 84.28,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"4\" at 16.56,62.00 size 8.44,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
@@ -486,7 +486,7 @@ const SELECTION_FRAME: &[&str] = &[
     "text \"5\" at 16.56,82.00 size 8.44,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
     "text \"\" at 35.00,102.00 size 0.00,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"6\" at 16.56,102.00 size 8.44,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "ime 0.00,0.00..800.00,200.00 cursor 119.28,62.00..119.28,78.00",
+    "ime 119.28,62.00..119.28,78.00 cursor 119.28,62.00..119.28,78.00",
     "scroll 0.00,0.00 selection 14..50 preedit None",
 ];
 const REVEALED_VIEW: &str = "scroll 78.88,70.00 selection 148..148 preedit None";
@@ -495,37 +495,34 @@ const SCROLLED_COMPOSITION_TRACE: &[&str] = &[
     "scroll 24.00,130.00 selection 70..70 preedit None",
     "scroll 78.88,130.00 selection 148..148 preedit None",
     "rect 0.00,0.00..800.00,200.00 fill 000000ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 6\" at -43.88,-8.00 size 42.16,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 6\" at -60.72,-8.00 size 42.16,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"7\" at 16.56,-8.00 size 8.44,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 7\" at -43.88,12.00 size 42.16,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 7\" at -60.72,12.00 size 42.16,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"8\" at 16.56,12.00 size 8.44,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "rect 0.00,30.00..800.00,50.00 fill 606060ff clip 0.00,0.00..800.00,200.00",
+    "rect 35.00,30.00..800.00,50.00 fill 606060ff clip 0.00,0.00..800.00,200.00",
     "line 799.00,30.00 to 799.00,50.00 stroke 1.00 ffffffff clip 35.00,0.00..800.00,200.00",
-    "text \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" at -43.88,32.00 size 842.88,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx한글\" at -60.72,32.00 size 859.72,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"9\" at 16.56,32.00 size 8.44,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 9\" at -43.88,52.00 size 42.16,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 9\" at -60.72,52.00 size 42.16,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"10\" at 8.16,52.00 size 16.84,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 10\" at -43.88,72.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 10\" at -60.72,72.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"11\" at 8.16,72.00 size 16.84,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 11\" at -43.88,92.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 11\" at -60.72,92.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"12\" at 8.16,92.00 size 16.84,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 12\" at -43.88,112.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 12\" at -60.72,112.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"13\" at 8.16,112.00 size 16.84,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 13\" at -43.88,132.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 13\" at -60.72,132.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"14\" at 8.16,132.00 size 16.84,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 14\" at -43.88,152.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 14\" at -60.72,152.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"15\" at 8.16,152.00 size 16.84,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 15\" at -43.88,172.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 15\" at -60.72,172.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"16\" at 8.16,172.00 size 16.84,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 16\" at -43.88,192.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 16\" at -60.72,192.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"17\" at 8.16,192.00 size 16.84,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "rect 799.00,32.00..815.84,48.00 fill 000000ff clip 35.00,0.00..800.00,200.00",
-    "text \"한글\" at 799.00,32.00 size 16.84,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
-    "line 799.00,48.00 to 815.84,48.00 stroke 1.00 ffffffff clip 35.00,0.00..800.00,200.00",
     "rect 786.00,22.00..800.00,55.00 fill 35353555 clip 0.00,0.00..800.00,200.00",
-    "rect 102.00,188.00..747.00,200.00 fill 35353555 clip 0.00,0.00..800.00,200.00",
-    "ime 0.00,0.00..800.00,200.00 cursor 799.00,32.00..799.00,48.00",
-    "scroll 78.88,130.00 selection 148..148 preedit Some(\"한글\")",
+    "rect 115.00,188.00..747.00,200.00 fill 35353555 clip 0.00,0.00..800.00,200.00",
+    "ime 781.28,32.00..781.28,48.00 cursor 781.28,32.00..781.28,48.00",
+    "scroll 95.72,130.00 selection 148..148 preedit Some(\"한글\")",
 ];
 
 struct Drawn {
@@ -1876,16 +1873,8 @@ fn 다중_커서의_preedit는_각_캐럿에_그려지고_붙여넣기와_삭제
             active_range_chars: None,
         })],
     );
-    assert_eq!(
-        shown
-            .shapes
-            .iter()
-            .filter(
-                |shape| matches!(&shape.shape, Shape::Text(text) if text.galley.job.text == "한")
-            )
-            .count(),
-        2
-    );
+    assert_eq!(body_rows(&shown), ["a한", "b한"]);
+    assert_eq!(caret_lines(&shown.shapes).len(), 2);
     frame(
         &context,
         &mut store,
@@ -3325,10 +3314,11 @@ fn wrap_상태의_reveal과_ime는_캐럿이_놓인_표시_줄의_좌표를_쓴�
         cursor.top() - row_top,
         row_top + LINE_HEIGHT - cursor.bottom()
     );
+    let composed = format!("{}한x", "x".repeat(WRAP_CLICK_COLUMN));
     assert!(
         texts(&shown.shapes, shown.viewport, true)
             .iter()
-            .any(|(text, position, _)| text == "한" && *position == cursor.min)
+            .any(|(text, position, _)| text.starts_with(&composed) && position.y == cursor.top())
     );
 }
 
@@ -3888,15 +3878,21 @@ fn 토큰은_본문_글자의_구간만_바꾸고_선택_캐럿_현재_줄_ime_�
         lines: &lines,
         styles: &styles,
     }));
-    let [.., selected, composing] = &plain;
+    let [idle, .., selected, composing] = &plain;
+    assert!(!filled(&idle.shapes, Color32::DARK_GRAY).is_empty());
     assert!(!filled(&selected.shapes, Color32::BLUE).is_empty());
-    assert!(!filled(&selected.shapes, Color32::DARK_GRAY).is_empty());
+    assert!(filled(&selected.shapes, Color32::DARK_GRAY).is_empty());
+    assert!(filled(&composing.shapes, Color32::BLUE).is_empty());
+    assert!(!filled(&composing.shapes, Color32::DARK_GRAY).is_empty());
     assert!(composing.ime_cursor.is_some());
-    for (plain, highlighted) in plain.iter().zip(&highlighted) {
-        assert_eq!(
-            body_runs(highlighted)[..TOKEN_DOCUMENT_ROWS],
-            token_document_runs(FontFamily::Monospace)
-        );
+    let composing_frame = plain.len() - 1;
+    for (index, (plain, highlighted)) in plain.iter().zip(&highlighted).enumerate() {
+        if index < composing_frame {
+            assert_eq!(
+                body_runs(highlighted)[..TOKEN_DOCUMENT_ROWS],
+                token_document_runs(FontFamily::Monospace)
+            );
+        }
         assert_eq!(placed(highlighted), placed(plain));
     }
 }
@@ -4610,6 +4606,140 @@ fn squiggle(color: [u8; 4]) -> DecorationKind {
         }),
         ..InlineStyle::default()
     })
+}
+
+#[test]
+fn 장식의_외곽선은_원본_css_outline처럼_범위_바깥_1px이고_빈_범위에서는_폭_2px로_선다() {
+    const TEXT: &str = "abc def";
+    const OUTLINE: [u8; 4] = [82, 82, 82, 255];
+    const FILL: [u8; 4] = [124, 124, 124, 77];
+    let (mut store, view) = fixture(TEXT, false);
+    let context = Context::default();
+    let surface = editor();
+    let revision = store
+        .documents()
+        .snapshot(store.views().get(view).unwrap().document)
+        .unwrap()
+        .revision;
+    let decoration = |bytes: std::ops::Range<usize>, style: InlineStyle| Decoration {
+        bytes,
+        kind: DecorationKind::Inline(style),
+        stickiness: Stickiness::NeverGrowsWhenTypingAtEdges,
+    };
+    let outlined = InlineStyle {
+        outline: Some(OUTLINE),
+        ..InlineStyle::default()
+    };
+    let filled = InlineStyle {
+        background: Some(FILL),
+        ..InlineStyle::default()
+    };
+    let layer = DecorationLayer::new(
+        revision,
+        0,
+        vec![
+            decoration(0..0, filled),
+            decoration(1..3, outlined),
+            decoration(7..7, outlined),
+        ],
+    );
+    let (shown, geometry) = show_decorated(
+        &context,
+        &surface,
+        &mut store,
+        view,
+        &EditorPresentation::default(),
+        &[&layer],
+        Vec::new(),
+    );
+    let color = |[red, green, blue, alpha]: [u8; 4]| {
+        Color32::from_rgba_unmultiplied(red, green, blue, alpha)
+    };
+    let painted = |fill: Color32| {
+        shown
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                Shape::Rect(rect) if rect.fill == fill => Some(rect.rect),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let caret = |byte| geometry.caret_rect(byte).unwrap();
+    let start = caret(0);
+    assert_eq!(
+        painted(color(FILL)),
+        [Rect::from_min_size(
+            start.min,
+            vec2(2.0, geometry.line_height)
+        )]
+    );
+    let lines = painted(color(OUTLINE));
+    let bounds = |lines: &[Rect]| lines.iter().copied().reduce(Rect::union).unwrap();
+    let area = |lines: &[Rect]| lines.iter().map(Rect::area).sum::<f32>();
+    let word = Rect::from_min_max(caret(1).min, caret(3).max);
+    let end = caret(7);
+    assert_eq!(lines.len(), 6);
+    for (lines, inner) in [(&lines[..4], word), (&lines[4..], end)] {
+        let outer = Rect::from_min_max(
+            inner.min - vec2(1.0, 1.0),
+            pos2(inner.max.x + 1.0, inner.max.y + 1.0),
+        );
+        assert_eq!(bounds(lines), outer);
+        assert!((area(lines) - (outer.area() - inner.area())).abs() < 0.01);
+    }
+}
+
+#[test]
+fn 빈_범위의_외곽선은_배율_1에서도_줄의_위와_아래로_똑같이_1px만_나온다() {
+    const TEXT: &str = "abc\ndef\nghi";
+    const STOP: usize = 7;
+    const OUTLINE: [u8; 4] = [82, 82, 82, 255];
+    const PIXEL_CENTER: f32 = 0.5;
+    let (mut store, view) = fixture(TEXT, false);
+    let context = Context::default();
+    let layer = layer(
+        revision(&store, view),
+        0,
+        Stickiness::NeverGrowsWhenTypingAtEdges,
+        vec![(
+            STOP..STOP,
+            DecorationKind::Inline(InlineStyle {
+                outline: Some(OUTLINE),
+                ..InlineStyle::default()
+            }),
+        )],
+    );
+    let (shown, geometry) = show_decorated(
+        &context,
+        &editor(),
+        &mut store,
+        view,
+        &EditorPresentation::default(),
+        &[&layer],
+        Vec::new(),
+    );
+    let [red, green, blue, alpha] = OUTLINE;
+    let color = Color32::from_rgba_unmultiplied(red, green, blue, alpha);
+    let ink = context
+        .tessellate(shown.shapes, 1.0)
+        .iter()
+        .filter_map(|clipped| match &clipped.primitive {
+            egui::epaint::Primitive::Mesh(mesh) => Some(mesh.vertices.clone()),
+            _ => None,
+        })
+        .flatten()
+        .filter(|vertex| vertex.color == color)
+        .map(|vertex| vertex.pos)
+        .collect::<Vec<_>>();
+    let ink = Rect::from_points(&ink);
+    let stop = geometry.caret_rect(STOP).unwrap();
+    assert_eq!(ink.top(), stop.top() - PIXEL_CENTER, "{ink:?} {stop:?}");
+    assert_eq!(
+        ink.bottom(),
+        stop.bottom() + PIXEL_CENTER,
+        "{ink:?} {stop:?}"
+    );
 }
 
 fn show_decorated(
@@ -6281,7 +6411,7 @@ fn fold_background() -> Color32 {
 fn collapsed_control(context: &Context, folded: &Folded, row: usize) -> FoldControl {
     FoldControl {
         rect: fold_control_rect(context, row),
-        chevron_rotation: 0.0,
+        is_collapsed: true,
         color: folded.control_color,
     }
 }
@@ -6429,7 +6559,7 @@ fn 펼쳐진_영역의_접기_컨트롤은_gutter에_포인터가_있는_동안�
     let expanded = |folded: &Folded, opacity: f32| {
         rects.map(|rect| FoldControl {
             rect,
-            chevron_rotation: std::f32::consts::FRAC_PI_2,
+            is_collapsed: false,
             color: folded.control_color.gamma_multiply(opacity),
         })
     };
@@ -7082,7 +7212,7 @@ fn 접힌_상태의_토큰과_장식과_현재_줄_강조와_ime_좌표와_드�
     assert_eq!(
         filled(&folded.shown.shapes, Color32::DARK_GRAY),
         [Rect::from_min_max(
-            pos2(viewport.left(), row_top(FOLD_SHOWN_ROW)),
+            pos2(left, row_top(FOLD_SHOWN_ROW)),
             pos2(viewport.right(), row_top(FOLD_SHOWN_ROW + 1))
         )]
     );
@@ -7132,26 +7262,25 @@ fn 접힌_상태의_토큰과_장식과_현재_줄_강조와_ime_좌표와_드�
         )
     );
     assert_eq!(only_fold(&store, view), inner);
-    assert_eq!(
-        filled(&dragged.shown.shapes, Color32::BLUE),
-        [
-            Rect::from_min_max(
-                pos2(x(0, FOLD_DRAG_FROM_COLUMN), row_top(0)),
-                pos2(viewport.right(), row_top(1))
-            ),
-            Rect::from_min_max(
-                pos2(left, row_top(INNER_HEADER)),
-                pos2(viewport.right(), row_top(INNER_HEADER + 1))
-            ),
-            Rect::from_min_max(
-                pos2(left, row_top(FOLD_DRAG_TO_ROW)),
-                pos2(
-                    x(FOLD_DRAG_TO_LINE, FOLD_DRAG_TO_COLUMN),
-                    row_top(FOLD_DRAG_TO_ROW + 1)
-                )
-            ),
-        ]
-    );
+    let line_end =
+        |line: usize| x(line, FOLD_LINES[line].chars().count()) + measure(&measuring, "n");
+    let selected = filled(&dragged.shown.shapes, Color32::BLUE);
+    let expected = [
+        (x(0, FOLD_DRAG_FROM_COLUMN), line_end(0), 0),
+        (left, line_end(INNER_HEADER), INNER_HEADER),
+        (
+            left,
+            x(FOLD_DRAG_TO_LINE, FOLD_DRAG_TO_COLUMN),
+            FOLD_DRAG_TO_ROW,
+        ),
+    ];
+    assert_eq!(selected.len(), expected.len());
+    for (rect, (start, end, row)) in selected.into_iter().zip(expected) {
+        assert_close(
+            rect,
+            Rect::from_min_max(pos2(start, row_top(row)), pos2(end, row_top(row + 1))),
+        );
+    }
 }
 
 const BRACE_BRACKETS: [char; 4] = ['{', '}', '(', ')'];
@@ -7468,4 +7597,845 @@ fn 표식_접기_명령은_언어_구성의_시작_표식_영역을_접는다() 
         run(&[FoldCommand::UnfoldAllMarkerRegions], Some(language)),
         unfolded
     );
+}
+
+const SELECTION_CORNER_RADIUS: u8 = 3;
+
+fn select_all_ranges(store: &mut EditorStore, view: ViewId, ranges: &[(usize, usize)]) {
+    let current = store.views().get(view).unwrap().clone();
+    store
+        .set_view_state(
+            view,
+            SelectionSet {
+                primary: 0,
+                selections: ranges
+                    .iter()
+                    .map(|(anchor, head)| Selection {
+                        anchor: *anchor,
+                        head: *head,
+                    })
+                    .collect(),
+            },
+            current.scroll,
+            current.folds,
+        )
+        .unwrap();
+}
+
+#[derive(Debug)]
+struct SelectionPiece {
+    rect: Rect,
+    corners: [u8; 4],
+}
+
+fn selection_pieces(shapes: &[ClippedShape]) -> Vec<SelectionPiece> {
+    shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::Rect(rect) if rect.fill == Color32::BLUE => Some(SelectionPiece {
+                rect: rect.rect,
+                corners: [
+                    rect.corner_radius.nw,
+                    rect.corner_radius.ne,
+                    rect.corner_radius.sw,
+                    rect.corner_radius.se,
+                ],
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+fn selection_fillets(shapes: &[ClippedShape]) -> Vec<Rect> {
+    shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::Mesh(mesh)
+                if mesh
+                    .vertices
+                    .iter()
+                    .all(|vertex| vertex.color.b() > 0 && vertex.color.r() == 0) =>
+            {
+                Some(mesh.calc_bounds())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn assert_close(actual: Rect, expected: Rect) {
+    assert!(
+        (actual.min - expected.min).length() < WIDTH_TOLERANCE
+            && (actual.max - expected.max).length() < WIDTH_TOLERANCE,
+        "{actual:?} {expected:?}"
+    );
+}
+
+#[test]
+fn 여러_줄_선택은_원본처럼_줄_글의_끝에서_반각_한_칸만_더_칠하고_빈_줄은_반각_한_칸만_칠한다() {
+    let content = "abc\n\nlonger line\nend";
+    let (mut store, view) = fixture(content, false);
+    let context = Context::default();
+    let half = measure(&context, "n");
+    let left = gutter_width(&context, FontId::monospace(FONT_SIZE));
+    present(&context, &editor(), &mut store, view, Vec::new());
+    select_all_ranges(&mut store, view, &[(0, content.len())]);
+    let shown = present(&context, &editor(), &mut store, view, Vec::new());
+    let rects = filled(&shown.shapes, Color32::BLUE);
+    let ends = [
+        measure(&context, "abc") + half,
+        half,
+        measure(&context, "longer line") + half,
+        measure(&context, "end"),
+    ];
+    assert_eq!(rects.len(), ends.len());
+    for (row, (rect, end)) in rects.iter().zip(ends).enumerate() {
+        assert_close(
+            *rect,
+            Rect::from_min_max(
+                pos2(left, row as f32 * LINE_HEIGHT),
+                pos2(left + end, (row + 1) as f32 * LINE_HEIGHT),
+            ),
+        );
+    }
+}
+
+#[test]
+fn 선택의_바깥_모서리는_3px로_둥글고_이웃_줄보다_안쪽인_모서리는_반대로_둥글게_채운다() {
+    let content = "abcdef\nab\nabcdef";
+    let (mut store, view) = fixture(content, false);
+    let context = Context::default();
+    let half = measure(&context, "n");
+    let left = gutter_width(&context, FontId::monospace(FONT_SIZE));
+    let x = |chars: usize| left + caret_offset(&context, "abcdef", chars);
+    present(&context, &editor(), &mut store, view, Vec::new());
+    select_all_ranges(&mut store, view, &[(12, 2)]);
+    let shown = present(&context, &editor(), &mut store, view, Vec::new());
+    let round = SELECTION_CORNER_RADIUS;
+    let pieces = selection_pieces(&shown.shapes);
+    assert_eq!(
+        pieces.iter().map(|piece| piece.corners).collect::<Vec<_>>(),
+        [
+            [round, round, 0, round],
+            [round, 0, 0, round],
+            [0, 0, round, round]
+        ]
+    );
+    for (piece, (start, end, row)) in pieces.iter().zip([
+        (x(2), x(6) + half, 0.0),
+        (left, left + caret_offset(&context, "ab", 2) + half, 1.0),
+        (left, x(2), 2.0),
+    ]) {
+        assert_close(
+            piece.rect,
+            Rect::from_min_max(
+                pos2(start, row * LINE_HEIGHT),
+                pos2(end, (row + 1.0) * LINE_HEIGHT),
+            ),
+        );
+    }
+    let radius = f32::from(round);
+    let [first, second, third] = [0, 1, 2].map(|row: usize| pieces[row].rect);
+    let expected = [
+        Rect::from_min_max(
+            pos2(first.left().round() - radius, LINE_HEIGHT - radius),
+            pos2(first.left().round(), LINE_HEIGHT),
+        ),
+        Rect::from_min_max(
+            pos2(second.right().round(), LINE_HEIGHT),
+            pos2(second.right().round() + radius, LINE_HEIGHT + radius),
+        ),
+        Rect::from_min_max(
+            pos2(third.right().round(), LINE_HEIGHT * 2.0),
+            pos2(third.right().round() + radius, LINE_HEIGHT * 2.0 + radius),
+        ),
+    ];
+    let fillets = selection_fillets(&shown.shapes);
+    assert_eq!(fillets.len(), expected.len(), "{fillets:?}");
+    for (fillet, expected) in fillets.into_iter().zip(expected) {
+        assert_close(fillet, expected);
+    }
+}
+
+#[test]
+fn 선택이_둘_이상이면_각_선택의_첫_줄_위와_마지막_줄_아래를_1px_줄인다() {
+    let (mut store, view) = fixture("abcd\nabcd\nabcd", false);
+    let context = Context::default();
+    present(&context, &editor(), &mut store, view, Vec::new());
+    select_all_ranges(&mut store, view, &[(1, 7), (11, 13)]);
+    let shown = present(&context, &editor(), &mut store, view, Vec::new());
+    assert_eq!(
+        filled(&shown.shapes, Color32::BLUE)
+            .iter()
+            .map(|rect| (rect.top(), rect.bottom()))
+            .collect::<Vec<_>>(),
+        [
+            (1.0, LINE_HEIGHT),
+            (LINE_HEIGHT, LINE_HEIGHT * 2.0 - 1.0),
+            (LINE_HEIGHT * 2.0 + 1.0, LINE_HEIGHT * 3.0),
+        ]
+    );
+    select_all_ranges(&mut store, view, &[(1, 5)]);
+    let shown = present(&context, &editor(), &mut store, view, Vec::new());
+    let pieces = selection_pieces(&shown.shapes);
+    assert_eq!(pieces.len(), 1, "{pieces:?}");
+    assert_eq!(
+        pieces[0].rect.y_range(),
+        egui::Rangef::new(0.0, LINE_HEIGHT)
+    );
+}
+
+#[test]
+fn 보이는_줄보다_위에서_이어지는_선택은_화면_가장자리에서_둥글리지_않는다() {
+    let content = "abcd\n".repeat(SHORT_ROWS);
+    let (mut store, view) = fixture(&content, false);
+    let context = Context::default();
+    present(&context, &editor(), &mut store, view, Vec::new());
+    select_all_ranges(&mut store, view, &[(0, content.len())]);
+    scroll_to(&mut store, view, LINE_HEIGHT * SCROLLED_FIRST_ROW as f32);
+    let shown = present(&context, &editor(), &mut store, view, Vec::new());
+    let pieces = selection_pieces(&shown.shapes);
+    assert!(pieces.len() > 2);
+    assert!(
+        pieces.iter().all(|piece| piece.corners == [0; 4]),
+        "{pieces:?}"
+    );
+}
+
+#[test]
+fn 현재_줄_강조는_줄_번호_칸을_빼고_모든_커서_줄에_칠하며_선택이_하나라도_있으면_칠하지_않는다() {
+    let (mut store, view) = fixture("abcd\nabcd\nabcd\nabcd", false);
+    let context = Context::default();
+    let left = gutter_width(&context, FontId::monospace(FONT_SIZE));
+    present(&context, &editor(), &mut store, view, Vec::new());
+    let mut bands = |ranges: &[(usize, usize)]| {
+        select_all_ranges(&mut store, view, ranges);
+        let shown = present(&context, &editor(), &mut store, view, Vec::new());
+        filled(&shown.shapes, Color32::DARK_GRAY)
+    };
+    let band = |row: f32| {
+        Rect::from_min_max(
+            pos2(left, row * LINE_HEIGHT),
+            pos2(SCREEN[0], (row + 1.0) * LINE_HEIGHT),
+        )
+    };
+    assert_eq!(bands(&[(1, 1)]), [band(0.0)]);
+    assert_eq!(bands(&[(12, 12), (1, 1), (2, 2)]), [band(0.0), band(2.0)]);
+    assert_eq!(bands(&[(1, 2)]), []);
+    assert_eq!(bands(&[(1, 1), (6, 8)]), []);
+}
+
+fn preedit(text: &str) -> Event {
+    Event::Ime(ImeEvent::Preedit {
+        text: text.into(),
+        active_range_chars: None,
+    })
+}
+
+fn commit(text: &str) -> Vec<Event> {
+    vec![preedit(""), Event::Ime(ImeEvent::Commit(text.into()))]
+}
+
+fn text_size(shapes: &[ClippedShape]) -> Vec<(String, Pos2, Vec2)> {
+    shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::Text(text) => Some((text.galley.job.text.clone(), text.pos, text.galley.size())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn caret_lines(shapes: &[ClippedShape]) -> Vec<Pos2> {
+    shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::LineSegment { points, .. } => Some(points[0]),
+            _ => None,
+        })
+        .collect()
+}
+
+struct Composing {
+    context: Context,
+    store: EditorStore,
+    view: ViewId,
+    presentation: EditorPresentation,
+}
+
+impl Composing {
+    fn new(content: &str, ranges: &[(usize, usize)], presentation: EditorPresentation) -> Self {
+        let (store, view) = fixture(content, false);
+        let mut composing = Self {
+            context: Context::default(),
+            store,
+            view,
+            presentation,
+        };
+        composing.show(Vec::new());
+        select_all_ranges(&mut composing.store, view, ranges);
+        composing.show(Vec::new());
+        composing
+    }
+
+    fn show(&mut self, events: Vec<Event>) -> Folded {
+        press_keys(
+            &self.context,
+            &mut self.store,
+            self.view,
+            &self.presentation,
+            events,
+        )
+    }
+
+    fn compose(&mut self, text: &str) -> Folded {
+        self.show(vec![preedit(text)])
+    }
+
+    fn text(&self) -> String {
+        text(&self.store, self.view)
+    }
+
+    fn is_composing(&self) -> bool {
+        self.store
+            .views()
+            .get(self.view)
+            .unwrap()
+            .composition
+            .is_some()
+    }
+}
+
+fn plain_presentation(word_wrap: bool) -> EditorPresentation {
+    EditorPresentation {
+        options: EditorDisplayOptions {
+            word_wrap,
+            ..Default::default()
+        },
+    }
+}
+
+#[test]
+fn 조합_중인_글자는_줄_안에_끼어들어_뒤_글자를_밀고_상자와_밑줄_없이_캐럿을_글자_뒤에_보인다() {
+    let mut composing = Composing::new("abcd", &[(2, 2)], plain_presentation(false));
+    let before = revision(&composing.store, composing.view);
+    let shown = composing.compose("한").shown;
+    assert_eq!(body_rows(&shown), ["ab한cd"]);
+    assert_eq!(filled(&shown.shapes, Color32::BLACK).len(), 1);
+    let measuring = Context::default();
+    let left = shown.viewport.left() + gutter_width(&measuring, FontId::monospace(FONT_SIZE));
+    let x = |chars: usize| left + caret_offset(&measuring, "ab한cd", chars);
+    assert_eq!(caret_lines(&shown.shapes), [pos2(x(3), 0.0)]);
+    assert_eq!(shown.ime_cursor.unwrap().left(), x(2));
+    assert_eq!(
+        filled(&shown.shapes, Color32::DARK_GRAY),
+        [Rect::from_min_max(
+            pos2(left, 0.0),
+            pos2(shown.viewport.right(), LINE_HEIGHT)
+        )]
+    );
+    assert_eq!(composing.text(), "abcd");
+    assert_eq!(revision(&composing.store, composing.view), before);
+    assert_eq!(selection(&composing.store, composing.view), (2, 2));
+    let shown = composing.compose("한글").shown;
+    assert_eq!(body_rows(&shown), ["ab한글cd"]);
+    composing.show(commit("한글"));
+    assert_eq!(composing.text(), "ab한글cd");
+    let shown = composing.compose("").shown;
+    assert_eq!(body_rows(&shown), ["ab한글cd"]);
+}
+
+#[test]
+fn 조합_중과_확정_뒤의_모든_글자와_캐럿은_같은_자리에_그려진다() {
+    let folded = "head {\n    body\n}\ntail";
+    let long = "x".repeat(WRAPPED_LINE);
+    let (columns, _) = wrap_columns(&Context::default(), FontId::monospace(FONT_SIZE), SCREEN[0]);
+    let boundary = columns - 1;
+    let several = format!("{}\nab", &long[..4]);
+    for (content, ranges, wraps) in [
+        ("", vec![(0, 0)], false),
+        ("a\tb // c", vec![(2, 2)], false),
+        ("ab\ncd\nef", vec![(3, 5)], false),
+        ("ab\ncd\nef\ngh", vec![(7, 1)], false),
+        ("ab cd", vec![(1, 1), (4, 4)], false),
+        ("ab\ncd\nef", vec![(0, 1), (3, 4), (6, 7)], false),
+        ("ab\ncd\nef\ngh", vec![(1, 4), (5, 7)], false),
+        (long.as_str(), vec![(boundary, boundary)], true),
+        (long.as_str(), vec![(columns, columns)], true),
+        (long.as_str(), vec![(5, columns + 5)], true),
+        (several.as_str(), vec![(4, 7)], true),
+        (folded, vec![(4, 4)], false),
+    ] {
+        let mut composing = Composing::new(content, &ranges, plain_presentation(wraps));
+        let shown = composing.compose("한").shown;
+        let drawn = (text_size(&shown.shapes), caret_lines(&shown.shapes));
+        let highlighted = filled(&shown.shapes, Color32::DARK_GRAY);
+        assert!(filled(&shown.shapes, Color32::BLUE).is_empty());
+        assert_eq!(composing.text(), content);
+        composing.show(commit("한"));
+        assert_ne!(composing.text(), content);
+        let committed = composing.show(Vec::new()).shown;
+        assert_eq!(
+            drawn,
+            (text_size(&committed.shapes), caret_lines(&committed.shapes)),
+            "{content:?} {ranges:?}"
+        );
+        assert_eq!(highlighted, filled(&committed.shapes, Color32::DARK_GRAY));
+        assert_eq!(drawn.1.len(), ranges.len());
+    }
+}
+
+#[test]
+fn 선택을_덮어쓰던_조합을_글자_없이_끝내면_문서와_선택은_그대로_남는다() {
+    let content = "ab\ncd\nef";
+    let mut composing = Composing::new(content, &[(1, 7)], plain_presentation(false));
+    assert_eq!(body_rows(&composing.compose("ㅎ").shown), ["aㅎf"]);
+    let shown = composing.compose("").shown;
+    assert_eq!(body_rows(&shown), ["ab", "cd", "ef"]);
+    assert_eq!(composing.text(), content);
+    assert_eq!(selection(&composing.store, composing.view), (1, 7));
+    assert_eq!(filled(&shown.shapes, Color32::BLUE).len(), 3);
+}
+
+#[test]
+fn 접힌_줄_끝의_조합은_접힘을_유지하고_생략_표식을_조합_글자_뒤로_민다() {
+    let header_end = fold_line_end(INNER_HEADER);
+    let mut composing = Composing::new(
+        &fold_document(),
+        &[(header_end, header_end)],
+        folding_presentation(false),
+    );
+    hide(
+        &mut composing.store,
+        composing.view,
+        vec![hidden_fold(INNER_HIDDEN)],
+    );
+    composing.show(Vec::new());
+    let folded = composing.compose("한");
+    let header = format!("{}한", FOLD_LINES[INNER_HEADER]);
+    let rows = body_rows(&folded.shown);
+    assert_eq!(rows[INNER_HEADER], header);
+    assert_eq!(rows[INNER_HEADER + 1], FOLD_PLACEHOLDER);
+    assert_eq!(gutter_numbers(&folded), ["1", "2", "4", "5", "6", "7"]);
+    let measuring = Context::default();
+    let end = folded.shown.viewport.left()
+        + fold_text_left(&measuring)
+        + caret_offset(&measuring, &header, header.chars().count());
+    assert_eq!(
+        caret_lines(&folded.shown.shapes),
+        [pos2(end, INNER_HEADER as f32 * LINE_HEIGHT)]
+    );
+    assert_eq!(
+        texts(&folded.shown.shapes, folded.shown.viewport, true)[INNER_HEADER + 1]
+            .1
+            .x,
+        end + FOLD_PLACEHOLDER_MARGIN_EM * FONT_SIZE
+    );
+    assert_eq!(
+        only_fold(&composing.store, composing.view),
+        hidden_fold(INNER_HIDDEN)
+    );
+}
+
+#[test]
+fn 조합_중에_스크롤하면_캐럿이_화면을_벗어나도_조합과_입력기를_유지하고_다음_글자에서_돌아온다() {
+    let mut composing = Composing::new(&scrolled_document(), &[(3, 3)], plain_presentation(false));
+    composing.compose("ㅎ");
+    let scroll = |composing: &Composing| {
+        composing
+            .store
+            .views()
+            .get(composing.view)
+            .unwrap()
+            .scroll
+            .y
+    };
+    let wheel = |delta: Vec2, phase: TouchPhase| Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta,
+        phase,
+        modifiers: Modifiers::NONE,
+    };
+    composing.show(vec![
+        Event::PointerMoved(WHEEL_POINTER),
+        wheel(Vec2::ZERO, TouchPhase::Start),
+        wheel(
+            vec2(0.0, -LINE_HEIGHT * SCROLLED_ROWS as f32 / 2.0),
+            TouchPhase::Move,
+        ),
+    ]);
+    let shown = composing.show(Vec::new()).shown;
+    let scrolled = scroll(&composing);
+    assert!(scrolled > SCREEN[1]);
+    assert!(composing.is_composing());
+    assert!(caret_lines(&shown.shapes).is_empty());
+    let cursor = shown.ime_cursor.expect("the input method keeps composing");
+    assert!(shown.viewport.contains_rect(cursor), "{cursor:?}");
+    composing.show(Vec::new());
+    assert_eq!(scroll(&composing), scrolled);
+    let shown = composing.compose("하").shown;
+    assert_eq!(scroll(&composing), 0.0);
+    assert_eq!(body_rows(&shown)[0], "row하 0");
+    composing.show(commit("하"));
+    assert!(composing.text().starts_with("row하 0\n"));
+}
+
+#[test]
+fn 긴_줄_끝의_조합은_캐럿이_보이도록_가로로_스크롤한다() {
+    let long = "x".repeat(LONG_LINE);
+    let mut composing = Composing::new(&long, &[(LONG_LINE, LONG_LINE)], plain_presentation(false));
+    composing.show(vec![key(Key::Home, false), key(Key::End, false)]);
+    let shown = composing.compose("한글").shown;
+    let caret = caret_lines(&shown.shapes);
+    assert_eq!(caret.len(), 1);
+    assert!(
+        caret[0].x <= shown.viewport.right() - CARET_STROKE,
+        "{caret:?}"
+    );
+    assert!(shown.ime_cursor.unwrap().left() < caret[0].x);
+}
+
+#[test]
+fn 조합_중에_마우스를_누르면_원본처럼_글자가_문서에_남고_누른_자리로_캐럿이_간다() {
+    let mut composing = Composing::new("ab\ncd", &[(1, 1)], plain_presentation(false));
+    composing.compose("한");
+    let position = pos2(
+        SCREEN[0] / CENTER_DIVISOR,
+        LINE_HEIGHT + TEXT_CLICK_Y / CENTER_DIVISOR,
+    );
+    composing.show(vec![Event::PointerMoved(position), press(position, true)]);
+    assert_eq!(composing.text(), "a한b\ncd");
+    assert!(!composing.is_composing());
+    let shown = composing.show(vec![press(position, false)]).shown;
+    let end = "a한b\ncd".len();
+    assert_eq!(selection(&composing.store, composing.view), (end, end));
+    assert_eq!(body_rows(&shown), ["a한b", "cd"]);
+    composing.show(vec![key(Key::Z, true)]);
+    assert_eq!(composing.text(), "ab\ncd");
+}
+
+#[test]
+fn 조합_글자에_섞인_개행은_버리고_나머지_글자만_줄_안에_보이고_확정한다() {
+    let mut composing = Composing::new("abcd", &[(2, 2)], plain_presentation(false));
+    let shown = composing.compose("한\r\n글").shown;
+    assert_eq!(body_rows(&shown), ["ab한글cd"]);
+    for newline in ["\n", "\r"] {
+        let shown = composing.compose(newline).shown;
+        assert_eq!(body_rows(&shown), ["ab한글cd"], "{newline:?}");
+    }
+    let position = pos2(SCREEN[0] / CENTER_DIVISOR, LINE_HEIGHT / CENTER_DIVISOR);
+    composing.show(vec![Event::PointerMoved(position), press(position, true)]);
+    assert_eq!(composing.text(), "ab한글cd");
+    let mut composing = Composing::new("abcd", &[(2, 2)], plain_presentation(false));
+    let shown = composing.compose("\n").shown;
+    assert_eq!(body_rows(&shown), ["abcd"]);
+    assert!(!composing.is_composing());
+}
+
+#[test]
+fn 누르는_순간의_확정이_실패하면_오류만_알리고_누름은_그대로_처리한다() {
+    const FILLER_LINE: usize = 128;
+    let head = "ab\ncd\n";
+    let filler = format!("{}\n", "y".repeat(FILLER_LINE - 1)).repeat(BYTE_LIMIT / FILLER_LINE);
+    let content = format!("{head}{}", &filler[head.len()..]);
+    let (mut store, view) = fixture(&content, false);
+    let context = Context::default();
+    frame(&context, &mut store, view, Vec::new(), true);
+    frame(&context, &mut store, view, vec![preedit("한")], true);
+    let position = pos2(
+        SCREEN[0] / CENTER_DIVISOR,
+        LINE_HEIGHT + LINE_HEIGHT / CENTER_DIVISOR,
+    );
+    let (_, errors, _) = frame(
+        &context,
+        &mut store,
+        view,
+        vec![Event::PointerMoved(position), press(position, true)],
+        true,
+    );
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let (_, errors, _) = frame(
+        &context,
+        &mut store,
+        view,
+        vec![press(position, false)],
+        true,
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+    let end = "ab\ncd".len();
+    assert_eq!(selection(&store, view), (end, end));
+    assert!(store.views().get(view).unwrap().composition.is_none());
+    assert_eq!(text(&store, view).len(), content.len());
+}
+
+#[test]
+fn 조합_중인_글자는_같은_문서의_다른_보기와_저장_상태에_새지_않는다() {
+    let mut composing = Composing::new("abcd", &[(2, 2)], plain_presentation(false));
+    let document = composing
+        .store
+        .views()
+        .get(composing.view)
+        .unwrap()
+        .document;
+    let second = composing
+        .store
+        .attach_view(
+            ViewKey {
+                window: "aux".into(),
+                pane: PaneId::new(),
+                tab: TabId::new(),
+            },
+            document,
+        )
+        .unwrap();
+    composing.compose("한");
+    let snapshot = composing.store.documents().snapshot(document).unwrap();
+    assert_eq!(snapshot.rope.to_string(), "abcd");
+    assert!(!snapshot.dirty);
+    let other = press_keys(
+        &Context::default(),
+        &mut composing.store,
+        second,
+        &plain_presentation(false),
+        Vec::new(),
+    );
+    assert_eq!(body_rows(&other.shown), ["abcd"]);
+    composing.show(commit("한"));
+    composing.compose("글");
+    composing.show(commit("글"));
+    assert_eq!(composing.text(), "ab한글cd");
+    composing.store.undo(document).unwrap();
+    assert_eq!(composing.text(), "abcd");
+}
+
+#[test]
+fn 조합_글자는_앞_글자의_토큰_색을_잇고_기호_뒤에서는_기본색을_쓴다() {
+    let styles = token_styles();
+    let lines = token_document_lines();
+    let string = TOKEN_DOCUMENT.find('값').unwrap() + '값'.len_utf8();
+    let comment = TOKEN_DOCUMENT.find('\n').unwrap() + 1 + DOC_COMMENT_START;
+    let keyword = 1;
+    let after_keyword = TOKEN_DOCUMENT.find("s =").unwrap();
+    let line_end = TOKEN_DOCUMENT.find('\n').unwrap();
+    for (byte, color) in [
+        (string, TOKEN_STRING),
+        (comment, TOKEN_COMMENT),
+        (keyword, TOKEN_KEYWORD),
+        (after_keyword, TOKEN_DEFAULT),
+        (line_end, TOKEN_DEFAULT),
+        (0, TOKEN_DEFAULT),
+    ] {
+        let (mut store, view) = fixture(TOKEN_DOCUMENT, false);
+        let context = Context::default();
+        let highlight = Highlight {
+            surface: editor(),
+            presentation: EditorPresentation::default(),
+            tokens: Some(EditorTokens {
+                revision: 0,
+                lines: &lines,
+                styles: &styles,
+            }),
+        };
+        show_highlighted(&context, &mut store, view, &highlight, Vec::new());
+        place_caret(&mut store, view, byte);
+        let shown = show_highlighted(&context, &mut store, view, &highlight, vec![preedit("한")]);
+        let run = body_runs(&shown)
+            .into_iter()
+            .flatten()
+            .find(|run| run.text.contains('한'))
+            .unwrap();
+        assert_eq!(run.color, token_color(color), "{byte}");
+    }
+}
+
+#[test]
+fn 여러_줄_선택을_덮어쓴_조합의_뒤_글자는_그_줄의_토큰_색을_지킨다() {
+    let styles = token_styles();
+    let lines = line_tokens(&[
+        spans(&[(0, KEYWORD_STYLE_ID)]),
+        spans(&[(0, DEFAULT_STYLE_ID), (2, STRING_STYLE_ID)]),
+    ]);
+    let (mut store, view) = fixture("abcd\nefgh", false);
+    let context = Context::default();
+    let highlight = Highlight {
+        surface: editor(),
+        presentation: EditorPresentation::default(),
+        tokens: Some(EditorTokens {
+            revision: 0,
+            lines: &lines,
+            styles: &styles,
+        }),
+    };
+    show_highlighted(&context, &mut store, view, &highlight, Vec::new());
+    select_all_ranges(&mut store, view, &[(2, 6)]);
+    let shown = show_highlighted(&context, &mut store, view, &highlight, vec![preedit("한")]);
+    assert_eq!(
+        colored_rows(&shown),
+        [vec![
+            ("ab한".to_owned(), token_color(TOKEN_KEYWORD)),
+            ("f".to_owned(), token_color(TOKEN_DEFAULT)),
+            ("gh".to_owned(), token_color(TOKEN_STRING)),
+        ]]
+    );
+}
+
+#[test]
+fn 접기_단추는_원본_codicon_chevron을_상자_크기의_글꼴로_상자_가운데에_그린다() {
+    let rect = Rect::from_center_size(pos2(40.0, 30.0), Vec2::splat(FONT_SIZE * 1.4));
+    for (is_collapsed, glyph) in [(true, "\u{eab6}"), (false, "\u{eab4}")] {
+        let mut output = Context::default().run_ui(RawInput::default(), |ui| {
+            FoldControl {
+                rect,
+                is_collapsed,
+                color: Color32::RED,
+            }
+            .paint(ui);
+        });
+        output.textures_delta.clear();
+        let text = output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                Shape::Text(text) => Some(text),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(text.galley.text(), glyph);
+        let format = &text.galley.job.sections[0].format;
+        assert_eq!(format.font_id.size, rect.height());
+        assert_eq!(format.color, Color32::RED);
+        assert!(
+            (text.pos + text.galley.size() / CENTER_DIVISOR - rect.center()).length()
+                < WIDTH_TOLERANCE
+        );
+    }
+}
+
+#[test]
+fn 본문_글자의_baseline은_원본_css처럼_줄_상자_가운데에서_화면_화소로_반올림한_자리다() {
+    for pixels_per_point in [1.0, 2.0] {
+        for font_size in 10..=20 {
+            let (mut store, view) = fixture("xg", false);
+            let context = Context::default();
+            context.set_pixels_per_point(pixels_per_point);
+            let mut surface = editor();
+            update_editor_font_size(&mut surface.appearance, font_size);
+            present(&context, &surface, &mut store, view, Vec::new());
+            let shown = present(&context, &surface, &mut store, view, Vec::new());
+            let line_height = surface.appearance.line_height;
+            for clipped in &shown.shapes {
+                let Shape::Text(text) = &clipped.shape else {
+                    continue;
+                };
+                let glyph = &text.galley.rows[0].glyphs[0];
+                let half_leading = (line_height - glyph.font_height) / CENTER_DIVISOR;
+                let baseline = ((half_leading + glyph.font_ascent) * pixels_per_point).round()
+                    / pixels_per_point;
+                assert!(
+                    (text.pos.y + glyph.pos.y - baseline).abs() < 0.01,
+                    "{pixels_per_point} {font_size}: {} {baseline}",
+                    text.pos.y + glyph.pos.y
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn 큰_문서에서_조합과_전체_선택을_그리고_프레임에_걸린_시간을_기록한다() {
+    const TIMED_FRAMES: u32 = 60;
+    const LINE: &str = "let value = compute(first, second);";
+    const COMPOSED_LINE: &str = "let 한value = compute(first, second);";
+    let content = format!("{LINE}\n").repeat(ROWS);
+    for word_wrap in [false, true] {
+        let caret = SCROLL_LINE * (LINE.len() + 1) + "let ".len();
+        let mut composing =
+            Composing::new(&content, &[(caret, caret)], plain_presentation(word_wrap));
+        let mut time = |events: fn(u32) -> Vec<Event>| {
+            let started = std::time::Instant::now();
+            let mut last = None;
+            for frame in 0..TIMED_FRAMES {
+                last = Some(composing.show(events(frame)).shown);
+            }
+            (started.elapsed() / TIMED_FRAMES, last.unwrap())
+        };
+        let (idle, shown) = time(|_| Vec::new());
+        assert!(body_rows(&shown).iter().all(|row| row == LINE));
+        let (preedits, shown) = time(|frame| vec![preedit(["ㅎ", "하", "한"][frame as usize % 3])]);
+        let composed = body_rows(&shown);
+        assert_eq!(
+            composed.iter().filter(|row| *row == COMPOSED_LINE).count(),
+            1
+        );
+        assert!(shown.visible_rows.contains(&SCROLL_LINE));
+        let (held, shown) = time(|_| Vec::new());
+        assert_eq!(body_rows(&shown), composed);
+        let (_, shown) = time(|frame| {
+            if frame == 0 {
+                commit("한")
+            } else {
+                Vec::new()
+            }
+        });
+        assert_eq!(body_rows(&shown), composed);
+        let (selected, shown) = time(|frame| {
+            if frame == 0 {
+                vec![key(Key::A, true)]
+            } else {
+                Vec::new()
+            }
+        });
+        assert!(!filled(&shown.shapes, Color32::BLUE).is_empty());
+        let (replaced, shown) = time(|frame| vec![preedit(["ㅎ", "하", "한"][frame as usize % 3])]);
+        assert_eq!(body_rows(&shown), ["한"]);
+        println!(
+            "frame timing: wrap {word_wrap} idle {idle:?} preedit {preedits:?} held {held:?} select-all {selected:?} select-all preedit {replaced:?}"
+        );
+        assert_eq!(composing.text().len(), content.len() + "한".len());
+    }
+}
+
+#[test]
+fn 커서가_수천_개인_조합은_모든_커서에_글자를_그리고_프레임에_걸린_시간을_기록한다() {
+    const TIMED_FRAMES: u32 = 20;
+    const LINE: &str = "let value = compute(first, second);";
+    const CARETS: usize = 4_000;
+    let separate = format!("{LINE}\n").repeat(CARETS);
+    let shared = "ab".repeat(CARETS);
+    let separate_carets = (0..CARETS)
+        .map(|line| line * (LINE.len() + 1) + "let ".len())
+        .collect::<Vec<_>>();
+    let shared_carets = (0..CARETS).map(|pair| pair * 2 + 1).collect::<Vec<_>>();
+    for (name, content, carets, first_row) in [
+        (
+            "separate",
+            &separate,
+            separate_carets,
+            "let 한value = compute(first, second);".to_owned(),
+        ),
+        ("shared", &shared, shared_carets, "a한b".repeat(CARETS)),
+    ] {
+        let ranges = carets
+            .iter()
+            .map(|caret| (*caret, *caret))
+            .collect::<Vec<_>>();
+        let mut composing = Composing::new(content, &ranges, plain_presentation(false));
+        let mut time = |events: fn(u32) -> Vec<Event>| {
+            let started = std::time::Instant::now();
+            let mut last = None;
+            for frame in 0..TIMED_FRAMES {
+                last = Some(composing.show(events(frame)).shown);
+            }
+            (started.elapsed() / TIMED_FRAMES, last.unwrap())
+        };
+        let (idle, _) = time(|_| Vec::new());
+        let (preedits, shown) = time(|frame| vec![preedit(["하", "한"][frame as usize % 2])]);
+        let (held, held_shown) = time(|_| Vec::new());
+        println!(
+            "frame timing: {CARETS} {name} carets idle {idle:?} preedit {preedits:?} held {held:?}"
+        );
+        assert_eq!(body_rows(&shown)[0], first_row);
+        assert_eq!(body_rows(&held_shown), body_rows(&shown));
+        assert_eq!(composing.text().len(), content.len());
+    }
 }

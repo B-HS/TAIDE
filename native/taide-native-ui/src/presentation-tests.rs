@@ -160,7 +160,7 @@ fn disable_label_text_selection은_모든_테마_style의_label_선택을_끄고
     assert!(!context.global_style().interaction.selectable_labels);
 }
 
-const EDITOR_BASE_TOKENS: [(&str, &str); 11] = [
+const EDITOR_BASE_TOKENS: [(&str, &str); 12] = [
     ("editor.background", "#010203"),
     ("editor.foreground", "#111213"),
     ("editor.selection", "#212223"),
@@ -172,6 +172,7 @@ const EDITOR_BASE_TOKENS: [(&str, &str); 11] = [
     ("editor.whitespace", "#818283"),
     ("scrollbar.thumb", "#919293"),
     ("scrollbar.thumbHover", "#a1a2a3"),
+    ("app.shadow", "#b1b2b3"),
 ];
 
 fn editor_base_color(token: &str) -> Color32 {
@@ -209,8 +210,17 @@ fn 편집기_기본_색은_원본_monaco_theme_매핑의_토큰에서_읽는다(
     {
         let display = editor_display_colors(&theme).unwrap();
         assert_eq!(
-            [display.inactive_selection, display.active_line_number],
-            ["editor.inactiveSelection", "editor.lineNumberActive"].map(editor_base_color)
+            [
+                display.inactive_selection,
+                display.active_line_number,
+                display.shadow
+            ],
+            [
+                "editor.inactiveSelection",
+                "editor.lineNumberActive",
+                "app.shadow"
+            ]
+            .map(editor_base_color)
         );
     }
 }

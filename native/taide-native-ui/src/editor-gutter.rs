@@ -176,7 +176,7 @@ impl Gutter {
             painter.text(
                 pos2(lane_left, row.text_origin().y),
                 Align2::RIGHT_TOP,
-                (row.segment.line + 1).to_string(),
+                row.line_number.to_string(),
                 appearance.font.clone(),
                 line_number_color,
             );

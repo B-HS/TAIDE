@@ -1,7 +1,7 @@
 use egui::text::CCursor;
 use egui::{
     Align2, Area, Color32, Context, CornerRadius, FontId, Frame, Id, Order, Pos2, Rect, Sense,
-    Stroke, Ui, Vec2, pos2, vec2,
+    Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use taide_native_editor::completion::Command;
 use taide_native_editor::completion_preview_view::ViewData;
@@ -15,10 +15,18 @@ const HIDE_DELAY: f64 = 0.300;
 const ALWAYS_SHOW_KEY: &str = "taide-inline-suggest-always-show-toolbar";
 const STATE_KEY: &str = "inline-suggest-toolbar";
 const PADDING: f32 = 4.0;
-const ITEM_SPACING: f32 = 6.0;
+const LABEL_PADDING: f32 = 3.0;
+const LABEL_MARGIN: f32 = 2.0;
+const COUNT_MIN_WIDTH: f32 = 19.0;
+const KEYS_MARGIN: f32 = 4.0;
 const KEY_SPACING: f32 = 4.0;
+const KEY_PADDING: f32 = 3.0;
+const KEY_MIN_WIDTH: f32 = 12.0;
+const KEY_HEIGHT: f32 = 16.0;
+const KEY_RADIUS: u8 = 3;
+const SIDES: f32 = 2.0;
 const BORDER_WIDTH: f32 = 1.0;
-const CORNER_RADIUS: u8 = 3;
+const MENU_CORNER_RADIUS: u8 = 3;
 const ICON_SIZE: f32 = 16.0;
 const CHEVRON_RATIO: f32 = 0.2;
 const CHEVRON_HEIGHT_RATIO: f32 = 0.3;
@@ -30,7 +38,8 @@ const CHECK_WIDTH: f32 = 16.0;
 const MENU_ROW_PADDING: f32 = 4.0;
 const DISABLED_OPACITY: f32 = 0.4;
 const KEY_OPACITY: f32 = 0.6;
-const FONT_SIZE: f32 = 12.0;
+const FONT_SIZE: f32 = 11.0;
+const MENU_FONT_SIZE: f32 = 12.0;
 const KEY_FONT_SIZE: f32 = 8.0;
 
 pub const PREVIOUS: &str = "Previous";
@@ -40,12 +49,27 @@ pub const ACCEPT_WORD: &str = "Accept Word";
 pub const ACCEPT_LINE: &str = "Accept Line";
 pub const ALWAYS_SHOW_TOOLBAR: &str = "Always Show Toolbar";
 pub const MORE_ACTIONS: &str = "More Actions...";
-const ACCEPT_KEY: &str = "Tab";
-const ACCEPT_WORD_MAC_KEY: &str = "\u{2318}\u{2192}";
-const ACCEPT_WORD_KEY: &str = "Ctrl+RightArrow";
+const ACCEPT_KEYS: Shortcut = Shortcut {
+    keys: &["Tab"],
+    separator: "",
+};
+const ACCEPT_WORD_MAC_KEYS: Shortcut = Shortcut {
+    keys: &["\u{2318}", "\u{2192}"],
+    separator: "",
+};
+const ACCEPT_WORD_KEYS: Shortcut = Shortcut {
+    keys: &["Ctrl", "RightArrow"],
+    separator: "+",
+};
 /// The [`crate::error_boundary::paint_point_at`] name inside the shown toolbar's paint.
 #[cfg(any(test, feature = "inspection"))]
 pub const PAINT_POINT: &str = "editor.inlineSuggestToolbar";
+
+#[derive(Clone, Copy)]
+struct Shortcut {
+    keys: &'static [&'static str],
+    separator: &'static str,
+}
 
 /// What a click in the toolbar asks for, run after the paint stage finished: an inline
 /// suggestion command and whether to flip the window's "Always Show Toolbar" value.
@@ -207,27 +231,66 @@ fn chevron(ui: &mut Ui, id: Id, right: bool, enabled: bool, colors: Colors) -> b
     clicked
 }
 
-fn labeled(ui: &mut Ui, id: Id, label: &str, key: Option<&str>, colors: Colors) -> bool {
+fn labeled(ui: &mut Ui, id: Id, label: &str, shortcut: Shortcut, colors: Colors) -> bool {
     let font = FontId::proportional(FONT_SIZE);
     let key_font = FontId::proportional(KEY_FONT_SIZE);
     let label_width = text_width(ui, label, &font);
-    let key_width = key.map_or(0.0, |key| KEY_SPACING + text_width(ui, key, &key_font));
-    let (rect, clicked) = interact(ui, id, vec2(label_width + key_width, ICON_SIZE), true);
+    let separator_width = text_width(ui, shortcut.separator, &font);
+    let key_widths = shortcut
+        .keys
+        .iter()
+        .map(|key| {
+            (text_width(ui, key, &key_font) + (KEY_PADDING + BORDER_WIDTH) * SIDES)
+                .max(KEY_MIN_WIDTH)
+        })
+        .collect::<Vec<_>>();
+    let keys_left = LABEL_PADDING + label_width + KEYS_MARGIN + LABEL_PADDING;
+    let key_gap = KEY_SPACING + separator_width;
+    let keys_width =
+        key_widths.iter().sum::<f32>() + key_gap * shortcut.keys.len().saturating_sub(1) as f32;
+    let size = vec2(
+        keys_left + keys_width + LABEL_PADDING * SIDES,
+        KEY_HEIGHT + LABEL_PADDING * SIDES * SIDES,
+    );
+    let (rect, clicked) = interact(ui, id, size, true);
+    ui.add_space(LABEL_MARGIN);
     ui.painter().text(
-        rect.left_center(),
+        rect.left_center() + vec2(LABEL_PADDING, 0.0),
         Align2::LEFT_CENTER,
         label,
-        font,
+        font.clone(),
         colors.foreground,
     );
-    if let Some(key) = key {
-        ui.painter().text(
-            pos2(rect.left() + label_width + KEY_SPACING, rect.center().y),
-            Align2::LEFT_CENTER,
-            key,
-            key_font,
-            colors.foreground.gamma_multiply(KEY_OPACITY),
+    let color = colors.foreground.gamma_multiply(KEY_OPACITY);
+    let mut left = rect.left() + keys_left;
+    for (index, (key, width)) in shortcut.keys.iter().zip(key_widths).enumerate() {
+        if index > 0 {
+            ui.painter().text(
+                pos2(left - key_gap / SIDES, rect.center().y),
+                Align2::CENTER_CENTER,
+                shortcut.separator,
+                font.clone(),
+                color,
+            );
+        }
+        let key_rect = Rect::from_min_size(
+            pos2(left, rect.center().y - KEY_HEIGHT / SIDES),
+            vec2(width, KEY_HEIGHT),
         );
+        ui.painter().rect_stroke(
+            key_rect,
+            CornerRadius::same(KEY_RADIUS),
+            Stroke::new(BORDER_WIDTH, color),
+            StrokeKind::Inside,
+        );
+        ui.painter().text(
+            key_rect.center(),
+            Align2::CENTER_CENTER,
+            key,
+            key_font.clone(),
+            color,
+        );
+        left += width + key_gap;
     }
     clicked
 }
@@ -245,7 +308,7 @@ fn more(ui: &mut Ui, id: Id, colors: Colors) -> bool {
 }
 
 fn menu_row(ui: &mut Ui, id: Id, label: &str, checked: bool, width: f32, colors: Colors) -> bool {
-    let font = FontId::proportional(FONT_SIZE);
+    let font = FontId::proportional(MENU_FONT_SIZE);
     let (rect, clicked) = interact(ui, id, vec2(width, ICON_SIZE + MENU_ROW_PADDING), true);
     if checked {
         let center = pos2(rect.left() + CHECK_WIDTH / 2.0, rect.center().y);
@@ -270,11 +333,11 @@ fn menu_row(ui: &mut Ui, id: Id, label: &str, checked: bool, width: f32, colors:
     clicked
 }
 
-fn frame(colors: Colors) -> Frame {
+fn frame(colors: Colors, radius: u8) -> Frame {
     Frame::new()
         .fill(colors.background)
         .stroke(Stroke::new(BORDER_WIDTH, colors.border))
-        .corner_radius(CornerRadius::same(CORNER_RADIUS))
+        .corner_radius(CornerRadius::same(radius))
         .inner_margin(PADDING)
 }
 
@@ -373,40 +436,38 @@ pub(crate) fn show(ui: &Ui, body: Id, request: Request<'_>) -> Output {
         .pivot(pivot)
         .fixed_pos(position)
         .show(ui.ctx(), |ui| {
-            frame(colors).show(ui, |ui| {
+            frame(colors, 0).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = ITEM_SPACING;
+                    ui.spacing_mut().item_spacing.x = 0.0;
                     if chevron(ui, body.with(PREVIOUS), false, cycle, colors) {
                         command = Some(Command::ShowPreviousInline);
                     }
                     if let Some(count) = request.count {
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(format!("1/{count}"))
-                                    .size(FONT_SIZE)
-                                    .color(colors.foreground),
-                            )
-                            .selectable(false),
+                        let text = format!("1/{count}");
+                        let font = FontId::proportional(FONT_SIZE);
+                        let width = (text_width(ui, &text, &font) + LABEL_PADDING * SIDES)
+                            .max(COUNT_MIN_WIDTH);
+                        let (_, rect) = ui.allocate_space(vec2(width, ICON_SIZE));
+                        ui.painter().text(
+                            rect.center(),
+                            Align2::CENTER_CENTER,
+                            text,
+                            font,
+                            colors.foreground,
                         );
                     }
                     if chevron(ui, body.with(NEXT), true, cycle, colors) {
                         command = Some(Command::ShowNextInline);
                     }
-                    if labeled(ui, body.with(ACCEPT), ACCEPT, Some(ACCEPT_KEY), colors) {
+                    if labeled(ui, body.with(ACCEPT), ACCEPT, ACCEPT_KEYS, colors) {
                         command = Some(Command::CommitInline);
                     }
-                    let word_key = if is_mac {
-                        ACCEPT_WORD_MAC_KEY
+                    let word_keys = if is_mac {
+                        ACCEPT_WORD_MAC_KEYS
                     } else {
-                        ACCEPT_WORD_KEY
+                        ACCEPT_WORD_KEYS
                     };
-                    if labeled(
-                        ui,
-                        body.with(ACCEPT_WORD),
-                        ACCEPT_WORD,
-                        Some(word_key),
-                        colors,
-                    ) {
+                    if labeled(ui, body.with(ACCEPT_WORD), ACCEPT_WORD, word_keys, colors) {
                         command = Some(Command::AcceptNextWord);
                     }
                     toggle_menu = more(ui, body.with(MORE_ACTIONS), colors);
@@ -421,7 +482,7 @@ pub(crate) fn show(ui: &Ui, body: Id, request: Request<'_>) -> Output {
     }
     let mut toggle_always = false;
     if state.menu_open {
-        let font = FontId::proportional(FONT_SIZE);
+        let font = FontId::proportional(MENU_FONT_SIZE);
         let width = CHECK_WIDTH
             + [ACCEPT_LINE, ALWAYS_SHOW_TOOLBAR]
                 .into_iter()
@@ -432,7 +493,7 @@ pub(crate) fn show(ui: &Ui, body: Id, request: Request<'_>) -> Output {
             .pivot(Align2::RIGHT_TOP)
             .fixed_pos(toolbar.right_bottom())
             .show(ui.ctx(), |ui| {
-                frame(colors).show(ui, |ui| {
+                frame(colors, MENU_CORNER_RADIUS).show(ui, |ui| {
                     ui.vertical(|ui| {
                         if menu_row(
                             ui,

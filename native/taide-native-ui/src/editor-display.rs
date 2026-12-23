@@ -23,6 +23,7 @@ const ARROW_TRIANGLES: [[u32; 3]; 8] = [
     [3, 5, 6],
 ];
 const RULER_WIDTH: f32 = 1.0;
+const SCROLL_SHADOW_COVERAGE: [f32; 7] = [0.5, 0.369, 0.252, 0.159, 0.091, 0.048, 0.023];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EditorDisplayColors {
@@ -32,6 +33,7 @@ pub struct EditorDisplayColors {
     pub scrollbar_hover: Color32,
     pub inactive_selection: Color32,
     pub active_line_number: Color32,
+    pub shadow: Color32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,7 +141,13 @@ pub(crate) fn whitespace(
     appearance: &EditorAppearance,
     options: &EditorDisplayOptions,
 ) {
-    if options.render_whitespace == RenderWhitespace::None {
+    let has_selection = selections
+        .selections
+        .iter()
+        .any(|selection| selection.anchor != selection.head);
+    if options.render_whitespace == RenderWhitespace::None
+        || options.render_whitespace == RenderWhitespace::Selection && !has_selection
+    {
         return;
     }
     let source = document
@@ -156,6 +164,9 @@ pub(crate) fn whitespace(
     if marks.is_empty() {
         return;
     }
+    let marks = marks
+        .into_iter()
+        .filter(|mark| row.text.shows(mark.byte - row.segment.bytes.start));
     let width = painter
         .layout_no_wrap(" ".into(), appearance.font.clone(), appearance.foreground)
         .size()
@@ -179,6 +190,23 @@ pub(crate) fn whitespace(
             }
         }
     }
+}
+
+/// The shadow under the top edge of a scrolled editor: monaco's 6px `.scroll-decoration` with
+/// `box-shadow: 0 6px 6px -6px inset`, sampled at every pixel of its Gaussian.
+pub(crate) fn scroll_shadow(painter: &Painter, rect: Rect, color: Color32) {
+    let mut mesh = Mesh::default();
+    for (depth, coverage) in (0_u32..).zip(SCROLL_SHADOW_COVERAGE) {
+        let y = rect.top() + depth as f32;
+        let color = color.gamma_multiply(coverage);
+        mesh.colored_vertex(pos2(rect.left(), y), color);
+        mesh.colored_vertex(pos2(rect.right(), y), color);
+        if let Some(above) = depth.checked_sub(1).map(|depth| depth * 2) {
+            mesh.add_triangle(above, above + 1, above + 2);
+            mesh.add_triangle(above + 1, above + 2, above + 3);
+        }
+    }
+    painter.add(Shape::mesh(mesh));
 }
 
 pub(crate) fn rulers(

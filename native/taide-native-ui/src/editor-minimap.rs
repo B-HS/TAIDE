@@ -2,7 +2,7 @@ use egui::{
     Color32, ColorImage, Id, Pos2, Rect, Response, Sense, TextureHandle, TextureOptions, Ui, pos2,
 };
 use taide_model::file::FileSizeTier;
-use taide_native_editor::display_map::{DisplayMap, WrapSettings};
+use taide_native_editor::display_map::{ComposedText, DisplayMap, RowSegment, WrapSettings};
 use taide_native_editor::document::{DocumentId, DocumentSnapshot};
 use taide_native_editor::line_breaks::is_full_width_character;
 use taide_native_editor::line_tokens::TokenStyleTable;
@@ -27,7 +27,6 @@ const LUMA_WEIGHTS: [f64; 3] = [0.2126, 0.7152, 0.0722];
 const GLYPH_HEIGHT: usize = 2;
 const SLIDER_TRANSITION_SECONDS: f64 = 0.1;
 const POINTER_DRAG_RESET_DISTANCE: f32 = 140.0;
-const SHADOW_WIDTH: f32 = 6.0;
 const SECTION_HEADER_FONT_SIZE: f32 = 9.0;
 const SECTION_HEADER_BACKGROUND_HEIGHT_RATIO: f32 = 1.5;
 const SECTION_HEADER_BACKGROUND_OPACITY: f32 = 0.7;
@@ -43,7 +42,6 @@ pub struct EditorMinimapColors {
     pub slider: Color32,
     pub slider_hover: Color32,
     pub slider_active: Color32,
-    pub shadow: Color32,
 }
 
 pub(crate) struct ScrollExtent {
@@ -98,6 +96,7 @@ struct ImageKey {
     tab_size: u32,
     wrap: Option<WrapSettings>,
     hidden: Vec<std::ops::Range<usize>>,
+    compositions: Vec<ComposedText>,
     background: Color32,
     foreground: Color32,
     max_texture_side: usize,
@@ -326,7 +325,6 @@ pub(crate) struct MinimapFrame<'a> {
     pub(crate) marks: &'a [crate::editor_overview::ScrollMark],
     pub(crate) section_headers: &'a [taide_native_editor::section_headers::SectionHeader],
     pub(crate) hovered: bool,
-    pub(crate) horizontal_overflow: bool,
 }
 
 pub(crate) fn paint(ui: &Ui, state: &mut MinimapState, frame: MinimapFrame<'_>) {
@@ -346,6 +344,7 @@ pub(crate) fn paint(ui: &Ui, state: &mut MinimapState, frame: MinimapFrame<'_>) 
         tab_size: frame.tab_size,
         wrap: frame.display.wrap_settings().cloned(),
         hidden: frame.display.hidden_lines().to_vec(),
+        compositions: frame.display.compositions().to_vec(),
         background: frame.colors.background,
         foreground: frame.appearance.foreground,
         max_texture_side: ui.input(|input| input.max_texture_side).max(1),
@@ -394,7 +393,6 @@ pub(crate) fn paint(ui: &Ui, state: &mut MinimapState, frame: MinimapFrame<'_>) 
         state.styles = frame.tokens.map(|tokens| tokens.styles.clone());
     }
     let painter = ui.painter().with_clip_rect(frame.rect);
-    painter.rect_filled(frame.rect, 0.0, frame.colors.background);
     for tile in &state.textures {
         let pixel_ratio = frame.dimensions.pixel_ratio as f32;
         let texture = &tile.texture;
@@ -423,6 +421,11 @@ pub(crate) fn paint(ui: &Ui, state: &mut MinimapState, frame: MinimapFrame<'_>) 
     }
     for hidden in frame.display.hidden_lines() {
         if let Some(head) = hidden.start.checked_sub(1) {
+            let tails = frame.display.joined_tails(head);
+            let head = tails.last().map_or(head, |tail| tail.line);
+            if frame.display.hidden_lines_at(head + 1).is_none() {
+                continue;
+            }
             let end = taide_native_editor::editing::line_content_range(frame.document, head).end;
             paint_background(
                 &painter,
@@ -454,18 +457,6 @@ pub(crate) fn paint(ui: &Ui, state: &mut MinimapState, frame: MinimapFrame<'_>) 
         }
     }
     paint_section_headers(&painter, &frame);
-    if frame.horizontal_overflow {
-        let mut mesh = egui::Mesh::default();
-        let x1 = frame.rect.left() - SHADOW_WIDTH;
-        let x2 = frame.rect.left();
-        mesh.colored_vertex(pos2(x1, frame.rect.top()), Color32::TRANSPARENT);
-        mesh.colored_vertex(pos2(x2, frame.rect.top()), frame.colors.shadow);
-        mesh.colored_vertex(pos2(x1, frame.rect.bottom()), Color32::TRANSPARENT);
-        mesh.colored_vertex(pos2(x2, frame.rect.bottom()), frame.colors.shadow);
-        mesh.add_triangle(0, 1, 2);
-        mesh.add_triangle(1, 2, 3);
-        ui.painter().add(mesh);
-    }
     if frame.layout.slider_needed && state.opacity > 0.0 {
         let slider = slider_rect(frame.rect, frame.layout);
         let hovered = frame.hovered
@@ -497,6 +488,53 @@ fn slider_rect(rect: Rect, layout: &MinimapLayout) -> Rect {
     .intersect(rect)
 }
 
+struct ShownCharacter {
+    byte: usize,
+    character: char,
+    is_composed: bool,
+}
+
+fn shown_characters<'a>(
+    frame: &'a MinimapFrame<'_>,
+    row: usize,
+    segment: &RowSegment,
+) -> impl Iterator<Item = ShownCharacter> + 'a {
+    let composed = Some(frame.display)
+        .filter(|display| !display.compositions().is_empty())
+        .and_then(|display| display.row_projection(row))
+        .filter(|projection| projection.units.iter().any(|unit| unit.composed));
+    let source = if composed.is_some() {
+        segment.bytes.start..segment.bytes.start
+    } else {
+        segment.bytes.clone()
+    };
+    let source = frame.document.rope.byte_slice(source.clone()).chars().scan(
+        source.start,
+        |next, character| {
+            let byte = *next;
+            *next += character.len_utf8();
+            Some(ShownCharacter {
+                byte,
+                character,
+                is_composed: false,
+            })
+        },
+    );
+    let composed = composed.into_iter().flat_map(|projection| {
+        projection
+            .units
+            .iter()
+            .zip(projection.text.chars())
+            .filter(|(unit, _)| !unit.injected || unit.composed)
+            .map(|(unit, character)| ShownCharacter {
+                byte: unit.source_byte,
+                character,
+                is_composed: unit.composed,
+            })
+    });
+    source.chain(composed)
+}
+
 fn render_image(frame: &MinimapFrame<'_>) -> ColorImage {
     let size = [frame.dimensions.image_width, frame.dimensions.image_height];
     let mut image = ColorImage::filled(size, frame.colors.background);
@@ -510,12 +548,17 @@ fn render_image(frame: &MinimapFrame<'_>) -> ColorImage {
             break;
         }
         let segment = frame.display.segment(frame.document, row);
-        let line_start = frame.document.rope.line_to_byte(segment.line);
-        let spans = frame
-            .tokens
-            .map(|tokens| tokens.lines.spans(segment.line))
-            .unwrap_or_default();
+        let line_tokens = |line: usize| {
+            let spans = frame.tokens.map(|tokens| tokens.lines.spans(line));
+            (
+                frame.document.rope.line_to_byte(line),
+                spans.unwrap_or_default(),
+            )
+        };
+        let (mut line_start, mut spans) = line_tokens(segment.line);
+        let mut tails = frame.display.joined_tails(segment.line).iter().peekable();
         let mut span_index = 0;
+        let mut previous_foreground = None;
         let semantic_tokens = frame
             .semantic
             .map(|(layer, _)| {
@@ -527,8 +570,16 @@ fn render_image(frame: &MinimapFrame<'_>) -> ColorImage {
         let mut semantic_index = 0;
         let mut x = MINIMAP_GUTTER_WIDTH + segment.indent_columns as usize * scale;
         let mut visible_column = segment.indent_columns as usize;
-        let mut byte = segment.bytes.start;
-        for character in frame.document.rope.byte_slice(segment.bytes).chars() {
+        for shown in shown_characters(frame, row, &segment) {
+            let ShownCharacter {
+                byte,
+                character,
+                is_composed,
+            } = shown;
+            while !is_composed && let Some(tail) = tails.next_if(|tail| tail.start_byte <= byte) {
+                (line_start, spans) = line_tokens(tail.line);
+                span_index = 0;
+            }
             while span_index + 3 < spans.len()
                 && spans[span_index + 2] as usize <= byte - line_start
             {
@@ -545,7 +596,8 @@ fn render_image(frame: &MinimapFrame<'_>) -> ColorImage {
                 .zip(semantic_tokens.get(semantic_index))
                 .filter(|(_, token)| token.bytes.start <= byte)
                 .map(|((_, overlay), token)| overlay.style(token.target).foreground);
-            let foreground = semantic_foreground.unwrap_or_else(|| {
+            let foreground = previous_foreground.filter(|_| is_composed);
+            let foreground = foreground.or(semantic_foreground).unwrap_or_else(|| {
                 frame.tokens.map_or(
                     frame.appearance.foreground.to_srgba_unmultiplied(),
                     |tokens| {
@@ -560,7 +612,7 @@ fn render_image(frame: &MinimapFrame<'_>) -> ColorImage {
                     },
                 )
             });
-            byte += character.len_utf8();
+            previous_foreground = Some(foreground);
             let foreground_alpha = foreground[3];
             let foreground = [foreground[0], foreground[1], foreground[2]];
             let mut utf16 = [0; 2];
@@ -812,11 +864,8 @@ fn paint_range(
         let x_at = |byte: usize| {
             let mut column = segment.indent_columns as usize;
             let mut x = MINIMAP_GUTTER_WIDTH + column * frame.dimensions.scale;
-            for character in frame
-                .document
-                .rope
-                .byte_slice(segment.bytes.start..byte.clamp(segment.bytes.start, segment.bytes.end))
-                .chars()
+            for ShownCharacter { character, .. } in
+                shown_characters(frame, row, &segment).take_while(|shown| shown.byte < byte)
             {
                 if character == '\t' {
                     let width =

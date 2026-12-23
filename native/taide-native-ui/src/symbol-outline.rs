@@ -35,6 +35,7 @@ pub struct Appearance {
     pub selected: Color32,
     pub focused: Color32,
     pub hover: Color32,
+    pub breadcrumb_hover: Color32,
 }
 
 impl Appearance {
@@ -52,6 +53,7 @@ impl Appearance {
             selected: color("explorer.itemSelected")?,
             focused: color("explorer.itemFocused")?,
             hover: color("explorer.itemHover")?,
+            breadcrumb_hover: color("appSidebar.itemHover")?,
         })
     }
 }

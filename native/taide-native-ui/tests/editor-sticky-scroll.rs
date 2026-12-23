@@ -541,6 +541,25 @@ fn 고정_줄의_최대_높이와_마지막_밀림은_실제_화면과_clip에_�
     );
 }
 
+#[cfg(feature = "inspection")]
+#[test]
+fn 고정_줄의_글자는_편집기_배경과_본문에_덮이지_않고_화면에_보인다() {
+    let mut fixture = Fixture::new(
+        &document(),
+        &[StickyScope {
+            start_line: 0,
+            end_line: 30,
+        }],
+    );
+    scroll(&mut fixture, LINE_HEIGHT * 10.0);
+    let shown = fixture.show(0.0, vec![], Modifiers::NONE);
+    let sticky = shown.geometry.sticky_rect.unwrap();
+    assert_eq!(
+        taide_native_ui::button_audit::visible_texts(&shown.shapes, sticky),
+        ["outer"]
+    );
+}
+
 #[test]
 fn 접기_설정과_독립된_fallback과_옵션_종료는_이전_고정_포커스를_회수한다() {
     let mut fixture = Fixture::new(&document(), &[]);
@@ -1004,6 +1023,7 @@ fn 고정_줄의_문맥_메뉴는_기존_설정_토글을_한번_요청하고_�
 #[test]
 fn 접기_아이콘은_고정_줄_gutter에서_표시되고_마우스가_떠나면_사라진다() {
     const FADE_DONE: f64 = 0.6;
+    const STICKY_CODICON_SIZE: f32 = 16.0;
     let mut fixture = Fixture::new(&document(), &[]);
     fixture.presentation.options.sticky_model = None;
     fixture.presentation.options.folding = true;
@@ -1023,13 +1043,9 @@ fn 접기_아이콘은_고정_줄_gutter에서_표시되고_마우스가_떠나�
             .is_empty()
     );
     fixture.show(0.2, vec![Event::PointerMoved(gutter)], Modifiers::NONE);
-    assert_eq!(
-        fixture
-            .show(0.2 + FADE_DONE, vec![], Modifiers::NONE)
-            .controls
-            .len(),
-        1
-    );
+    let hovered = fixture.show(0.2 + FADE_DONE, vec![], Modifiers::NONE);
+    assert_eq!(hovered.controls.len(), 1);
+    assert!((hovered.controls[0].0.size() - Vec2::splat(STICKY_CODICON_SIZE)).length() < 0.01);
     assert_eq!(
         fixture
             .show(0.9, vec![Event::PointerMoved(text)], Modifiers::NONE)

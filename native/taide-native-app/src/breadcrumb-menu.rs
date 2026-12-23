@@ -1,13 +1,15 @@
-use eframe::egui::{self, FontId, Id, Key, Popup, Response, Sense, Ui, vec2};
+use eframe::egui::text::{LayoutJob, TextFormat};
+use eframe::egui::{self, Color32, FontFamily, FontId, Id, Key, Popup, Response, Sense, Ui, vec2};
 use taide_model::locale::ResolvedLocale;
 use taide_native_ui::ui_menu::{self, Item};
+use taide_native_ui::{font_families, line_text};
 
 use crate::symbol_outline::Appearance;
 
 const TEXT_SIZE: f32 = 12.0;
 const TRIGGER_PADDING: egui::Vec2 = vec2(4.0, 2.0);
 const TRIGGER_LINE_HEIGHT: f32 = 16.0;
-const RADIUS: u8 = 2;
+const RADIUS: f32 = taide_native_ui::ui_tokens::RADIUS_SM;
 const MENU_ROW_HEIGHT: f32 = ui_menu::HEIGHT;
 
 pub(crate) enum Target {
@@ -63,11 +65,20 @@ impl Menu {
         } else {
             appearance.muted
         };
-        let galley = ui.painter().layout_no_wrap(
+        let family = if emphasized {
+            font_families::medium(ui)
+        } else {
+            FontFamily::Proportional
+        };
+        let mut job = LayoutJob::single_section(
             label.replace(['\n', '\r'], " "),
-            FontId::proportional(TEXT_SIZE),
-            color,
+            TextFormat {
+                line_height: Some(TRIGGER_LINE_HEIGHT),
+                ..TextFormat::simple(FontId::new(TEXT_SIZE, family), Color32::PLACEHOLDER)
+            },
         );
+        job.wrap.max_width = f32::INFINITY;
+        let galley = ui.painter().layout_job(job);
         let (rect, _) = ui.allocate_exact_size(
             vec2(
                 galley.size().x + TRIGGER_PADDING.x * 2.0,
@@ -85,10 +96,12 @@ impl Menu {
             },
         );
         if interactive && trigger.hovered() {
-            ui.painter().rect_filled(rect, RADIUS, appearance.hover);
+            ui.painter()
+                .rect_filled(rect, RADIUS, appearance.breadcrumb_hover);
         }
-        ui.painter().galley(
-            rect.center() - galley.size() / 2.0,
+        line_text::paint(
+            ui.painter(),
+            rect.min + TRIGGER_PADDING,
             galley,
             if interactive && trigger.hovered() {
                 appearance.foreground

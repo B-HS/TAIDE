@@ -37,6 +37,7 @@ const RULER: Color32 = Color32::from_rgb(67, 88, 99);
 const CURSOR: Color32 = Color32::from_rgb(99, 11, 55);
 const INACTIVE_SELECTION: Color32 = Color32::from_rgb(17, 61, 103);
 const ACTIVE_LINE_NUMBER: Color32 = Color32::from_rgb(214, 181, 37);
+const SHADOW: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 102);
 const WHEEL: Vec2 = vec2(0.0, -80.0);
 const EPSILON: f32 = 0.001;
 
@@ -113,6 +114,7 @@ fn options() -> EditorPresentation {
                 scrollbar_hover: Color32::LIGHT_GRAY,
                 inactive_selection: INACTIVE_SELECTION,
                 active_line_number: ACTIVE_LINE_NUMBER,
+                shadow: SHADOW,
             }),
             ..Default::default()
         },
@@ -433,6 +435,50 @@ fn 공백_모드는_탭과_unicode의_실제_좌표와_끝_제외_선택을_보�
 }
 
 #[test]
+fn 조합이_덮은_글자의_공백_표식은_숨기고_남은_글자의_표식은_밀린_자리에_그린다() {
+    for (source, selection, shown_marks) in [
+        ("a b c", (1, 4), vec![]),
+        ("a b c", (2, 3), vec![1, 3]),
+        ("a b\nc d", (1, 5), vec![5]),
+    ] {
+        let (context, editor, mut store, view) = fixture(source, false);
+        let mut presentation = options();
+        presentation.options.render_whitespace = RenderWhitespace::All;
+        select(
+            &mut store,
+            view,
+            vec![Selection {
+                anchor: selection.0,
+                head: selection.1,
+            }],
+        );
+        show(
+            &context,
+            &editor,
+            &mut store,
+            view,
+            &presentation,
+            Frame::at(0.0),
+        );
+        let mut frame = Frame::at(0.1);
+        frame.events = vec![Event::Ime(ImeEvent::Preedit {
+            text: "한".into(),
+            active_range_chars: None,
+        })];
+        let shown = show(&context, &editor, &mut store, view, &presentation, frame);
+        let space_width = font_width(&context, " ");
+        let marks = markers(&shown);
+        assert_eq!(marks.len(), shown_marks.len(), "{source:?}");
+        for ((center, ..), byte) in marks.iter().zip(shown_marks) {
+            close(
+                center.x,
+                shown.geometry.caret_rect(byte).unwrap().left() + space_width / 2.0,
+            );
+        }
+    }
+}
+
+#[test]
 fn rulers는_문자_열과_스크롤에_맞춰_1px로_그려지고_옵션_변경으로_회수된다() {
     let (context, editor, mut store, view) = fixture(&"x".repeat(160), false);
     let mut presentation = options();
@@ -556,7 +602,7 @@ fn 캐럿은_스타일과_grapheme_탭_줄끝_선택_머리를_반영한다() {
 }
 
 #[test]
-fn 깜빡임은_이동으로_재시작하고_읽기_전용은_고정하며_포커스와_ime에서_숨긴다() {
+fn 깜빡임은_이동과_조합_글자마다_재시작하고_읽기_전용은_고정하며_포커스가_없으면_숨긴다() {
     let (context, editor, mut store, view) = fixture("abc", false);
     let mut presentation = options();
     presentation.options.cursor_blinking = CursorBlinking::Blink;
@@ -609,22 +655,34 @@ fn 깜빡임은_이동으로_재시작하고_읽기_전용은_고정하며_포�
         ))
         .is_empty()
     );
-    let mut ime = Frame::at(0.9);
-    ime.events = vec![Event::Ime(ImeEvent::Preedit {
-        text: "한".into(),
-        active_range_chars: None,
-    })];
-    assert!(
-        cursor(&show(
-            &context,
-            &editor,
-            &mut store,
-            view,
-            &presentation,
-            ime
-        ))
-        .is_empty()
-    );
+    for (time, text, is_shown) in [
+        (1.0, Some("ㅎ"), true),
+        (1.6, None, false),
+        (1.7, Some("하"), true),
+        (2.1, None, true),
+    ] {
+        let mut frame = Frame::at(time);
+        frame.events = text
+            .map(|text| {
+                Event::Ime(ImeEvent::Preedit {
+                    text: text.into(),
+                    active_range_chars: None,
+                })
+            })
+            .into_iter()
+            .collect();
+        let shown = show(&context, &editor, &mut store, view, &presentation, frame);
+        let carets = cursor(&shown);
+        assert_eq!(carets.len(), usize::from(is_shown), "{time}");
+        if let Some(caret) = carets.first() {
+            let composed_end = shown.geometry.caret_rect(1).unwrap().left();
+            assert!(
+                composed_end
+                    > shown.geometry.content_rect.left() + font_width(&context, "ab") - 1.0
+            );
+            close(caret.left(), composed_end - 1.0);
+        }
+    }
     let (context, editor, mut store, view) = fixture("abc", true);
     show(
         &context,
@@ -1982,6 +2040,52 @@ fn 괄호_색상은_실제_글자에_중첩을_적용하고_문자열과_설정_
 }
 
 #[test]
+fn 조합_중에도_남은_괄호는_중첩_색을_지키고_조합이_덮은_괄호는_그리지_않는다() {
+    for (selection, brackets) in [
+        (
+            (2, 2),
+            vec![('{', 0), ('[', 1), ('(', 2), (')', 2), (']', 1), ('}', 0)],
+        ),
+        ((1, 7), vec![('{', 0), ('}', 0)]),
+        ((3, 7), vec![('{', 0), ('[', 1), ('}', 0)]),
+    ] {
+        let (context, editor, mut store, view) = fixture("{[a(\n)]\n}", false);
+        let presentation = bracket_options();
+        show_brackets(&context, &editor, &mut store, view, &presentation, None);
+        select(
+            &mut store,
+            view,
+            vec![Selection {
+                anchor: selection.0,
+                head: selection.1,
+            }],
+        );
+        let mut frame = Frame::at(0.1);
+        frame.events = vec![Event::Ime(ImeEvent::Preedit {
+            text: "한".into(),
+            active_range_chars: None,
+        })];
+        let shown = show_brackets_frame(
+            &context,
+            &editor,
+            &mut store,
+            view,
+            &presentation,
+            None,
+            frame,
+        );
+        assert_eq!(
+            colored_brackets(&shown),
+            brackets
+                .into_iter()
+                .map(|(bracket, level)| (bracket, BRACKET_PALETTE[level]))
+                .collect::<Vec<_>>(),
+            "{selection:?}"
+        );
+    }
+}
+
+#[test]
 fn 괄호_안내선은_안쪽_활성_짝을_표시하고_들여쓰기와_중복되지_않는다() {
     let text = "outer {\n    [\n        x\n    ]\n}";
     let (context, editor, mut store, view) = fixture(text, false);
@@ -2690,6 +2794,119 @@ fn 진단_overview는_오른쪽_lane_실제_표시줄과_최소높이_읽기전�
         Frame::at(0.0),
     );
     assert!(filled_guides(&shown, OVERVIEW_ERROR).is_empty());
+}
+
+#[test]
+fn overview_ruler의_테두리는_원본_canvas처럼_왼쪽과_위쪽에_기기_화소_하나를_절반_농도로_그린다() {
+    const RULER_WIDTH: f32 = 14.0;
+    for ratio in [1.0, 2.0] {
+        let (context, editor, mut store, view) = fixture("line", false);
+        context.set_pixels_per_point(ratio);
+        let mut presentation = options();
+        presentation.options.overview_colors = Some(overview_colors());
+        let mut frame = |time| {
+            show(
+                &context,
+                &editor,
+                &mut store,
+                view,
+                &presentation,
+                Frame::at(time),
+            )
+        };
+        frame(0.0);
+        let shown = frame(0.1);
+        assert!(filled_guides(&shown, overview_colors().border).is_empty());
+        let lines = filled_guides(&shown, overview_colors().border.gamma_multiply(0.5))
+            .into_iter()
+            .map(|(rect, _)| rect)
+            .collect::<Vec<_>>();
+        let pixel = 1.0 / ratio;
+        let area = shown.geometry.rect;
+        let left = area.right() - RULER_WIDTH;
+        assert_eq!(
+            lines,
+            [
+                Rect::from_min_max(pos2(left, area.top()), pos2(left + pixel, area.bottom())),
+                Rect::from_min_max(
+                    pos2(left + pixel, area.top()),
+                    pos2(area.right(), area.top() + pixel)
+                ),
+            ],
+            "{ratio}"
+        );
+    }
+}
+
+#[test]
+fn 아래로_스크롤한_본문의_위쪽에만_원본_scroll_decoration_그림자가_본문_위에_보인다() {
+    const SHADOW_HEIGHT: f32 = 6.0;
+    let text = "line\n".repeat(100);
+    let (context, editor, mut store, view) = fixture(&text, false);
+    let presentation = options();
+    let shadow = |shown: &Shown| {
+        shown
+            .shapes
+            .iter()
+            .position(|clipped| match &clipped.shape {
+                Shape::Mesh(mesh) => {
+                    mesh.texture_id == egui::TextureId::default()
+                        && mesh.vertices.iter().any(|vertex| {
+                            vertex.color.a() > 0 && vertex.color == SHADOW.gamma_multiply(0.5)
+                        })
+                }
+                _ => false,
+            })
+    };
+    let shown = show(
+        &context,
+        &editor,
+        &mut store,
+        view,
+        &presentation,
+        Frame::at(0.0),
+    );
+    assert_eq!(shadow(&shown), None);
+    let state = store.views().get(view).unwrap().clone();
+    store
+        .set_view_state(
+            view,
+            state.selection,
+            taide_native_editor::view::ScrollPosition { x: 0.0, y: 1.0 },
+            state.folds,
+        )
+        .unwrap();
+    let shown = show(
+        &context,
+        &editor,
+        &mut store,
+        view,
+        &presentation,
+        Frame::at(0.1),
+    );
+    let index = shadow(&shown).expect("no shadow over a scrolled body");
+    let last_text = shown
+        .shapes
+        .iter()
+        .rposition(|clipped| matches!(clipped.shape, Shape::Text(_)))
+        .unwrap();
+    assert!(index > last_text);
+    let Shape::Mesh(mesh) = &shown.shapes[index].shape else {
+        unreachable!()
+    };
+    let area = shown.geometry.rect;
+    assert_eq!(
+        mesh.calc_bounds(),
+        Rect::from_min_size(area.min, vec2(area.width(), SHADOW_HEIGHT))
+    );
+    let mut rows = mesh
+        .vertices
+        .iter()
+        .map(|vertex| (vertex.pos.y - area.top(), vertex.color.a()))
+        .collect::<Vec<_>>();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.dedup();
+    assert!(rows.is_sorted_by(|a, b| a.0 < b.0 && a.1 > b.1), "{rows:?}");
 }
 
 #[test]

@@ -29,8 +29,7 @@ const BORDER_WIDTH: f32 = 1.0;
 const SHADOW_OFFSET: [i8; 2] = [0, 4];
 const SHADOW_BLUR: u8 = 2;
 const SHADOW_INSET: f32 = 2.0;
-const COLLAPSED_ROTATION: f32 = 0.0;
-const EXPANDED_ROTATION: f32 = std::f32::consts::FRAC_PI_2;
+const FOLD_ICON_SIZE: f32 = 16.0;
 const COLLAPSED_LAST_LINE_OFFSET: f32 = 1.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -577,6 +576,7 @@ pub(crate) fn paint(
             decorations: &decorations,
             gutter_backgrounds: &[],
             line_end_fills: &[],
+            current_line_right: frame.text_rect.right(),
             selection: appearance.selection,
             active_line_number: appearance.muted,
         };
@@ -584,9 +584,11 @@ pub(crate) fn paint(
             &row,
             &Carets {
                 selections: frame.selection,
+                selection_bands: &[],
                 head_rows: &[],
                 primary_row: 0,
                 primary_line: 0,
+                highlighted_lines: &[],
                 focused: false,
             },
         );
@@ -602,12 +604,8 @@ pub(crate) fn paint(
             paint(
                 ui,
                 FoldControl {
-                    rect: control,
-                    chevron_rotation: if collapsed {
-                        COLLAPSED_ROTATION
-                    } else {
-                        EXPANDED_ROTATION
-                    },
+                    rect: Rect::from_center_size(control.center(), Vec2::splat(FOLD_ICON_SIZE)),
+                    is_collapsed: collapsed,
                     color: if collapsed {
                         ui.visuals().weak_text_color()
                     } else {

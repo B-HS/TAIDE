@@ -1,11 +1,12 @@
 use egui::accesskit::Role;
-use egui::epaint::TextShape;
+use egui::epaint::{ClippedShape, TextShape};
 use egui::{Color32, FullOutput, Rect, Shape, TextureId, pos2};
 
 /// The pixel-snapping tolerance of every position compared here.
 pub const TOLERANCE: f32 = 0.5;
 const COLOR_TOLERANCE: i16 = 2;
 const ROW_NEIGHBOR_GAP: f32 = 12.0;
+const COVERED_SHARE: f32 = 0.5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -121,6 +122,67 @@ pub fn line_box_findings(output: &FullOutput, area: Rect) -> Vec<String> {
         visit(&clipped.shape, area, &mut found);
     }
     found
+}
+
+/// The texts of `painted` inside `area` that reach the screen. A text that an opaque shape drawn
+/// later covers for the most part stays in the shape list but is not in the result.
+pub fn visible_texts(painted: &[ClippedShape], area: Rect) -> Vec<String> {
+    let mut shapes = Vec::new();
+    for clipped in painted {
+        flatten(
+            &clipped.shape,
+            clipped.clip_rect.intersect(area),
+            &mut shapes,
+        );
+    }
+    shapes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (shape, clip))| {
+            let Shape::Text(text) = shape else {
+                return None;
+            };
+            let content = text_content(text).filter(|content| content.color.a() > 0)?;
+            let visible = content.rect.intersect(*clip);
+            let is_covered = |(shape, clip): &(&Shape, Rect)| {
+                opaque_bounds(shape).is_some_and(|bounds| {
+                    let covered = bounds.intersect(*clip).intersect(visible);
+                    covered.is_positive() && covered.area() >= visible.area() * COVERED_SHARE
+                })
+            };
+            (visible.is_positive() && !shapes[index + 1..].iter().any(is_covered))
+                .then(|| text.galley.text().to_owned())
+        })
+        .collect()
+}
+
+fn flatten<'a>(shape: &'a Shape, clip: Rect, shapes: &mut Vec<(&'a Shape, Rect)>) {
+    match shape {
+        Shape::Vec(inner) => {
+            for shape in inner {
+                flatten(shape, clip, shapes);
+            }
+        }
+        shape => shapes.push((shape, clip)),
+    }
+}
+
+fn opaque_bounds(shape: &Shape) -> Option<Rect> {
+    match shape {
+        Shape::Rect(rect)
+            if rect.fill.is_opaque() && rect.brush.is_none() && rect.blur_width == 0.0 =>
+        {
+            Some(rect.rect)
+        }
+        Shape::Mesh(mesh)
+            if mesh.texture_id == TextureId::default()
+                && !mesh.is_empty()
+                && mesh.vertices.iter().all(|vertex| vertex.color.is_opaque()) =>
+        {
+            Some(mesh.calc_bounds())
+        }
+        _ => None,
+    }
 }
 
 /// Every text line and icon raster painted with its center inside `area`.

@@ -362,6 +362,20 @@ fn 실제_app_파일_편집기는_gutter_막대와_blame_footer_overlay를_원�
         })
         .unwrap();
     assert!(overlay.pos.x > a1.x, "줄 끝 뒤에 그립니다");
+    let visible = taide_native_ui::button_audit::visible_texts(
+        &output.shapes,
+        application
+            .editor_state
+            .surface
+            .links
+            .geometry(view)
+            .unwrap()
+            .rect,
+    );
+    assert!(
+        visible.iter().any(|text| overlay_blame(text)),
+        "overlay가 다른 도형에 덮이지 않습니다: {visible:?}"
+    );
     assert!(
         overlay.galley.job.sections[0].format.italics,
         "overlay는 기울임입니다"

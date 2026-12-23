@@ -298,7 +298,6 @@ fn 필요한_스크롤바_띠와_minimap과_overview_띠는_화살표다() {
         slider: Color32::GRAY,
         slider_hover: Color32::LIGHT_GRAY,
         slider_active: Color32::WHITE,
-        shadow: Color32::TRANSPARENT,
     });
     presentation.options.overview_colors = Some(OverviewColors {
         error: Color32::RED,

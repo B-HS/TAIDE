@@ -16,11 +16,14 @@ pub struct Underline {
     pub color: [u8; 4],
 }
 
+/// How a range of text is drawn. `outline` is a 1px line around the outside of the range on each of
+/// its rows, like a CSS `outline`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct InlineStyle {
     pub foreground: Option<[u8; 4]>,
     pub background: Option<[u8; 4]>,
     pub underline: Option<Underline>,
+    pub outline: Option<[u8; 4]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

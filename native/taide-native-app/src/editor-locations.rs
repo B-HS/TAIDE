@@ -1889,9 +1889,17 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
             .highlights
             .as_ref()
             .and_then(|consumer| consumer.display(store, preview));
+        let snippet_layer = self.completion.as_ref().and_then(|consumer| {
+            consumer.state.borrow_mut().snippet_layer(
+                store,
+                preview,
+                consumer.context.global_style().visuals.dark_mode,
+            )
+        });
         let decorations = std::iter::once(&matches)
             .chain(find_decorations.iter())
             .chain(document_highlights.as_ref().map(|display| &display.layer))
+            .chain(snippet_layer.iter())
             .collect::<Vec<_>>();
         let tab = store
             .views()
