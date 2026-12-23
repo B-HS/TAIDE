@@ -1,8 +1,8 @@
-# HANDOFF — 2026-12-23 03:50 (정식 출시 전, 화면과 기능을 원본과 맞추는 중. 2차 lane 실행 대기)
+# HANDOFF — 2026-12-23 20:45 (정식 출시 전, 화면과 기능을 원본과 맞추는 중. 2차 lane 실행 중)
 
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"는 `docs/GUIDE.md`, 날짜별 기록은 `docs/PROCESS.md`("새 기기에서 이어감" 줄 아래)입니다.
 > 이전 HANDOFF 는 git 에 있습니다: `git show 14f35cd2:docs/HANDOFF.md`(2026-12-17 스냅샷에 갱신을 더한 것. 완료 표와 결정 표 전문).
-> 갱신(2026-12-23 03:50): 원래 기기(`/Users/hyunseokbyun/development/TAIDE`, 18코어, 메모리 128GiB)에서 1차 lane `fix-desktop-25`·`26`·`29` 를 병합했습니다(마지막 게이트 `gate-1223b`, `edb2c057`). 2차 lane 여섯 개는 준비만 됐고 돌고 있지 않습니다(auto 모드에서는 workflow 를 띄울 수 없어 사용자가 auto 모드를 벗어난 뒤 실행). 밤사이 메인이 실제 언어 서버와 셸로 눌러 보고 출시를 막는 결함을 더 찾았습니다(`docs/quality-assurance/2026-12-23-native-driver-smoke.md`). 아래 0.1절의 lane worktree 되살리기와 3.2절은 끝난 일입니다.
+> 갱신(2026-12-23 20:45): 원래 기기(`/Users/hyunseokbyun/development/TAIDE`, 18코어, 메모리 128GiB)에서 1차 lane `fix-desktop-25`·`26`·`29` 를 병합했습니다(마지막 게이트 `gate-1223b`, `edb2c057`). 2차 lane 여섯 개는 20:41에 네 갈래로 시작해 돌고 있습니다(실행 번호는 `docs/PROCESS.md`의 "2차 실행" 줄). 밤사이 메인이 실제 언어 서버와 셸로 눌러 보고 출시를 막는 결함을 더 찾았습니다(`docs/quality-assurance/2026-12-23-native-driver-smoke.md`). 아래 0.1절의 lane worktree 되살리기와 3.2절은 끝난 일입니다.
 
 ## 0. 새 세션이 가장 먼저 할 일
 
@@ -129,7 +129,7 @@ TAIDE 는 Rust(egui)로 만든 macOS 데스크톱 IDE 입니다. 2026-12-22 에 
 4. 원격의 `lane/fix-desktop-22`·`lane/fix-desktop-23` 을 지워도 되는지 사용자에게 묻고 지웁니다(두 lane 모두 병합됨).
 5. (진행 중) 주요 화면을 원본(`old-taide`)과 비교하고 고칩니다. 결과와 lane 배정은 `docs/quality-assurance/2026-12-22-native-screen-parity-audit.md`, 비교 도구는 `docs/utils/2026-12-22-native-screen-driver/README.md`, 진행은 `docs/PROCESS.md` 의 "주요 화면 원본 대조" 줄입니다.
     - (완료) 1차: `fix-desktop-25`(LSP 능력), `fix-desktop-26`(공통 부품), `fix-desktop-29`(큰 이미지·HWP), 편집기 재대조
-    - (실행 대기) 2차: 27 셸, 28 설정, 30 사이드바·Git, 31 터미널·미리보기 화면, 32 편집기 본문, 33 언어 기능 결함과 편집기 위젯. 사용자가 auto 모드를 벗어난 상태에서 `Workflow({scriptPath})` 로 `docs/utils/2026-12-13-native-fix-lanes/target/wave2-{a,b,c,d}.js` 네 개를 함께 띄움(a 32, b 33, c 28 → 27, d 31 → 30). `target/` 이 없으면 `2026-12-03-native-lane-script.ts` 로 lane script 를 만든 뒤 `2026-12-23-native-lane-chain.ts` 로 합침. 기준 브랜치 `wave2-base`(`edb2c057`, 로컬), worktree 는 `TAIDE-lanes/fix-desktop-<번호>`, 결과 확인은 `2026-12-04-native-lane-acceptance.sh <lane> wave2-base`
+    - (실행 중, 2026-12-23 20:41 시작) 2차: 27 셸, 28 설정, 30 사이드바·Git, 31 터미널·미리보기 화면, 32 편집기 본문, 33 언어 기능 결함과 편집기 위젯. 사용자가 auto 모드를 벗어난 상태에서 `Workflow({scriptPath})` 로 `docs/utils/2026-12-13-native-fix-lanes/target/wave2-{a,b,c,d}.js` 네 개를 함께 띄움(a 32, b 33, c 28 → 27, d 31 → 30). `target/` 이 없으면 `2026-12-03-native-lane-script.ts` 로 lane script 를 만든 뒤 `2026-12-23-native-lane-chain.ts` 로 합침. 기준 브랜치 `wave2-base`(`edb2c057`, 로컬), worktree 는 `TAIDE-lanes/fix-desktop-<번호>`, 결과 확인은 `2026-12-04-native-lane-acceptance.sh <lane> wave2-base`
     - 고친 뒤 같은 화면을 다시 찍어 비교하고, 끝나면 비교에 쓴 것(원본 실행용 worktree `old-taide-run` 과 target, `~/Library/Application Support/net.gumyo.taide.parity`, Vite 개발 서버)을 정리
 6. 출시 준비: `native/taide-native-app/Cargo.toml` 의 version(지금 0.1.0)과 lockfile 을 출시 버전으로 올리고, 노트 초안 `docs/release-notes/v0.5.0.md` 를 확정합니다. 버전 0.5.0 은 메인의 제안이고 사용자 확인 전입니다.
 7. 버전과 노트를 사용자에게 보여 주고 확인받은 뒤 태그를 올려 정식 release 를 공개합니다. 이어서 6절의 직접 확인 목록을 하나로 모아 넘깁니다.
