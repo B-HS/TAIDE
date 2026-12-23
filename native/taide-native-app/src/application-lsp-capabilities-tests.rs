@@ -380,7 +380,7 @@ fn 실제_app은_이름이_바뀌기_전_uri의_진단을_새_파일에_붙이�
         .store
         .retarget_file(&before, renamed.clone(), before.metadata.clone())
         .unwrap();
-    eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
+    application.poll_lsp();
     assert_eq!(
         application
             .store
