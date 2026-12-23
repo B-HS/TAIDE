@@ -1,6 +1,6 @@
 {
     "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-function-common-note.md",
-    "base": "wave3-base",
+    "base": "wave3b-base",
     "date": "2026-12-23",
     "lanes": [
         "fix-desktop-34",
@@ -20,7 +20,7 @@
         "specs": [],
         "remoteWebRule": "native 원격은 2026-12-14 사용자 결정으로 삭제됐습니다. 바로 뒤 문장의 remote-web wasm check 는 적용하지 않습니다.",
         "reviewScopeRule": "Cargo.toml·Cargo.lock 변경, 묶음 지시가 허용하지 않은 native/vendor 변경, 실제 App 경로를 지나지 않는 검사만으로 fixed 로 적은 것, 드라이버로 다시 눌러 본 기록이 없는 fixed, 전환이 끝난 뒤에도 계속 다시 그리는 곳(유휴 전력), 저장하지 않은 내용을 조용히 버리는 길이 남은 것, 종료를 막으면서 이유를 보이지 않는 것, 초점을 매 프레임 가져와 다른 입력 칸의 초점을 빼앗는 것, 저장한 파일의 바이트가 사용자가 고친 부분 밖에서 달라지는 것",
-        "exceptions": "원본 TS·Tauri 코드는 저장소에서 지워졌습니다. 이 lane 에서 원본이라고 하면 /Users/hyunseokbyun/development/TAIDE-lanes/old-taide(v0.3.0, 326d5a35 의 읽기 전용 worktree)의 src/ 와 src-tauri/ 를 뜻하고, 위 '작업 위치'와 '기준 문서'의 원본 경로 대신 그 경로를 읽습니다. 그 worktree 는 고치지 않습니다. 셸 명령에 파이프를 쓰지 않습니다. 수정 전 실패를 확인하려고 제품 코드를 임시로 되돌리지 않습니다. 실패 검사를 먼저 쓰고 실행한 뒤 고칩니다. 공통 배경의 '원본과 native 를 나란히 보는 도구'에 적힌 명령(드라이버 cargo build, shot.sh, compare.py)과 /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/fix-desktop-36/ 아래의 파일 쓰기, /Users/hyunseokbyun/development/TAIDE-lanes/parity/shots/ 의 PNG·JSON 읽기는 허용됩니다. 드라이버 crate 는 /Users/hyunseokbyun/development/TAIDE-lanes/parity/drivers/fix-desktop-36 에 이미 만들어 두었습니다. python3 은 compare.py 실행에만 씁니다. UI 검사의 --skip snippet_ 는 더 이상 쓰지 않습니다(이 검사들은 고정 fixture 를 쓰므로 worktree 에서도 돕니다. 이 필터 때문에 앞 lane 이 실패 2건을 놓쳤습니다). UI 전체 검사는 필터 없이 돌립니다. 지시문이 가리키는 문서가 worktree 에 없으면 /Users/hyunseokbyun/development/TAIDE/docs/ 아래의 같은 경로를 읽습니다(읽기만 함). /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-*/ 아래의 시나리오와 캡처는 읽기만 합니다.",
+        "exceptions": "원본 TS·Tauri 코드는 저장소에서 지워졌습니다. 이 lane 에서 원본이라고 하면 /Users/hyunseokbyun/development/TAIDE-lanes/old-taide(v0.3.0, 326d5a35 의 읽기 전용 worktree)의 src/ 와 src-tauri/ 를 뜻하고, 위 '작업 위치'와 '기준 문서'의 원본 경로 대신 그 경로를 읽습니다. 그 worktree 는 고치지 않습니다. 셸 명령에 파이프를 쓰지 않습니다. 수정 전 실패를 확인하려고 제품 코드를 임시로 되돌리지 않습니다. 실패 검사를 먼저 쓰고 실행한 뒤 고칩니다. 공통 배경의 '실제 앱을 창 없이 돌리는 도구'에 적힌 명령(드라이버 cargo build, shot.sh, 재시작을 볼 때의 드라이버 실행 파일 직접 실행)과 compare.py과 /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/fix-desktop-36/ 아래의 파일 쓰기, /Users/hyunseokbyun/development/TAIDE-lanes/parity/shots/ 의 PNG·JSON 읽기는 허용됩니다. 드라이버 crate 는 /Users/hyunseokbyun/development/TAIDE-lanes/parity/drivers/fix-desktop-36 에 이미 만들어 두었습니다. python3 은 compare.py 실행에만 씁니다. UI 검사의 --skip snippet_ 는 더 이상 쓰지 않습니다(이 검사들은 고정 fixture 를 쓰므로 worktree 에서도 돕니다. 이 필터 때문에 앞 lane 이 실패 2건을 놓쳤습니다). UI 전체 검사는 필터 없이 돌립니다. 지시문이 가리키는 문서가 worktree 에 없으면 /Users/hyunseokbyun/development/TAIDE/docs/ 아래의 같은 경로를 읽습니다(읽기만 함). /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-*/ 아래의 시나리오와 캡처는 읽기만 합니다.",
         "note": "\n# 이 lane(fix-desktop-36)의 범위\n문서의 수명(저장하지 않은 내용, 종료, 탭 교체)과 초점을 고칩니다.\n이 lane 이 고치는 파일: 앱의 domains/editor.rs, application.rs(초안 저장과 종료), editor-rename-controller.rs, domains/terminal_agent.rs(초점), domains/explorer_search.rs(경로 줄), native/taide-native-editor/src/{store,view}.rs, crates/taide-file/src/service.rs.\n",
         "bundles": [
             {
