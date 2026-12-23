@@ -1210,7 +1210,7 @@ fn side_by_side(tree: Option<&ShellSlotTree>) -> Option<(&ProjectId, &ProjectId)
     }
 }
 
-fn alpha_beta_side_by_side(name: &str) -> (Fixture, egui::Context, [ProjectId; 2]) {
+pub(super) fn alpha_beta_side_by_side(name: &str) -> (Fixture, egui::Context, [ProjectId; 2]) {
     let mut fixture = Fixture {
         directory: std::env::temp_dir().join(format!("taide-native-{name}-{}", ProjectId::new())),
         application: None,

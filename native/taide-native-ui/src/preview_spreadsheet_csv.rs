@@ -255,7 +255,10 @@ fn source(bytes: &[u8]) -> String {
             .map(|character| character.unwrap_or(char::REPLACEMENT_CHARACTER))
             .collect();
     }
-    bytes.iter().copied().map(char::from).collect()
+    std::str::from_utf8(bytes).map_or_else(
+        |_| bytes.iter().copied().map(char::from).collect(),
+        str::to_owned,
+    )
 }
 
 fn separator(text: &str) -> (char, &str) {

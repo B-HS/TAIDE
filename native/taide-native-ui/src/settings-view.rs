@@ -35,6 +35,8 @@ mod number_input;
 #[cfg(all(test, feature = "native-host"))]
 #[path = "settings-paint-probe.rs"]
 pub(crate) mod paint_probe;
+#[path = "settings-rows.rs"]
+mod rows;
 #[path = "settings-sections-view.rs"]
 pub mod sections_view;
 use input::PanelInput;
@@ -67,6 +69,7 @@ const LINE_HEIGHT: f32 = 16.0;
 const THEME_BREAKPOINT: f32 = 640.0;
 const THEME_COLUMNS_SMALL: usize = 2;
 const THEME_COLUMNS_LARGE: usize = 3;
+const THEME_MIN_WIDTH: f32 = 128.0;
 const THEME_HEIGHT: f32 = 50.0;
 const THEME_GROUP_GAP: f32 = 16.0;
 const ICON_BUTTON_SIZE: f32 = 24.0;
@@ -908,7 +911,6 @@ impl View {
                     scroll = scroll.vertical_scroll_offset(0.0);
                     self.reset_scroll = false;
                 }
-                ui.spacing_mut().scroll.fade.strength = 0.0;
                 let (salt, axis) = ("settings-scroll", Orientation::Vertical);
                 let _scroll = ui_scroll::show_viewport(ui, salt, axis, scroll, |ui, viewport| {
                     egui::Frame::NONE
@@ -1016,13 +1018,13 @@ impl View {
                                                 vertical: f32::from(CARD_PADDING),
                                                 horizontal: f32::from(CARD_PADDING),
                                             },
-                                            |ui| {
-                                                ui.set_min_width(
-                                                    (width
-                                                        - f32::from(CARD_PADDING) / HALF
-                                                        - BORDER_WIDTH / HALF)
-                                                        .max(0.0),
-                                                );
+                                            |card| {
+                                                let inner = (width
+                                                    - f32::from(CARD_PADDING) / HALF
+                                                    - BORDER_WIDTH / HALF)
+                                                    .max(0.0);
+                                                let mut column = rows::begin_column(card, inner);
+                                                let ui = &mut column;
                                                 ui.spacing_mut().item_spacing.y = CARD_GAP;
                                                 ui.scope(|ui| {
                                                     ui.spacing_mut().item_spacing.y =
@@ -1188,6 +1190,7 @@ impl View {
                                                         }
                                                     }
                                                 });
+                                                rows::end_column(card, &column, inner);
                                             },
                                         );
                                         if scroll == Some(section) {
@@ -1239,6 +1242,11 @@ impl View {
                 } else {
                     THEME_COLUMNS_SMALL
                 };
+                let widest_grid = ui.available_width() + PICKER_GAP;
+                let columns = (1..=columns)
+                    .rev()
+                    .find(|count| widest_grid >= (THEME_MIN_WIDTH + PICKER_GAP) * *count as f32)
+                    .unwrap_or(1);
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing.y = THEME_GROUP_GAP;
                     for (group, title) in THEME_GROUPS {
@@ -1429,43 +1437,41 @@ impl View {
         );
         ui.add_space(CUSTOM_THEMES_TOP_PADDING);
         ui.spacing_mut().item_spacing.y = CUSTOM_HEADER_GAP;
-        let header = egui::vec2(ui.available_width(), Size::Xs.height());
-        let layout = egui::Layout::left_to_right(Align::Center);
-        ui.allocate_ui_with_layout(header, layout, |ui| {
-            small(
-                ui,
+        let folder = message(locale, "settings.themesOpenFolder", &[]);
+        let create = message(locale, "themeEditor.createNew", &[]);
+        let buttons = vec![
+            outline_xs_spec(&folder, Some(Icon::FolderOpen), appearance, icons),
+            Spec::new(&create, Variant::Outline, Size::Xs),
+        ];
+        let responses = rows::text_and_buttons(
+            ui,
+            &[(
                 message(locale, "themeEditor.customThemes", &[]),
                 appearance.muted,
-            );
-            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = PICKER_GAP;
-                let label = message(locale, "themeEditor.createNew", &[]);
-                let spec = Spec::new(&label, Variant::Outline, Size::Xs);
-                let response = ui_button::show(ui, spec, &appearance.tokens);
-                #[cfg(any(test, feature = "inspection"))]
-                output
-                    .traces
-                    .push(Trace::capture("create-theme", &response));
-                if response.clicked() {
-                    output.open = Some((
-                        settings.theme_id.clone(),
-                        Mode::Create,
-                        message(locale, "themeEditor.duplicateNameTemplate", &[]),
-                    ));
-                }
-                let label = message(locale, "settings.themesOpenFolder", &[]);
-                let response = outline_xs(ui, &label, Some(Icon::FolderOpen), appearance, icons);
-                #[cfg(any(test, feature = "inspection"))]
-                output
-                    .traces
-                    .push(Trace::capture("themes-folder", &response));
-                if response.clicked() {
-                    output
-                        .folders
-                        .push(taide_model::system::AppDataPathKind::Themes);
-                }
-            });
-        });
+            )],
+            0.0,
+            (buttons, PICKER_GAP),
+            appearance,
+        );
+        #[cfg(any(test, feature = "inspection"))]
+        for (field, response) in ["themes-folder", "create-theme"]
+            .into_iter()
+            .zip(&responses)
+        {
+            output.traces.push(Trace::capture(field, response));
+        }
+        if responses[0].clicked() {
+            output
+                .folders
+                .push(taide_model::system::AppDataPathKind::Themes);
+        }
+        if responses[1].clicked() {
+            output.open = Some((
+                settings.theme_id.clone(),
+                Mode::Create,
+                message(locale, "themeEditor.duplicateNameTemplate", &[]),
+            ));
+        }
         let custom = match self.catalog.as_ref().map(|catalog| &catalog.themes) {
             None => {
                 small(
@@ -1654,7 +1660,8 @@ impl View {
             );
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing = egui::Vec2::splat(POSITION_GAP);
-                let width = (POSITION_WIDTH - POSITION_GAP * (POSITION_COLUMNS - 1) as f32)
+                let width = (POSITION_WIDTH.min(ui.available_width())
+                    - POSITION_GAP * (POSITION_COLUMNS - 1) as f32)
                     / POSITION_COLUMNS as f32;
                 for row in Position::ALL.chunks(POSITION_COLUMNS) {
                     ui.horizontal(|ui| {
@@ -1788,6 +1795,16 @@ impl View {
     }
 }
 
+fn outline_xs_spec<'a>(
+    label: &'a str,
+    icon: Option<Icon>,
+    appearance: &Appearance,
+    icons: &Icons,
+) -> Spec<'a> {
+    let image = icon.and_then(|icon| icons.image(icon, appearance.foreground));
+    Spec::new(label, Variant::Outline, Size::Xs).icon(image, icon.map(Icon::size))
+}
+
 fn outline_xs(
     ui: &mut Ui,
     label: &str,
@@ -1795,13 +1812,12 @@ fn outline_xs(
     appearance: &Appearance,
     icons: &Icons,
 ) -> egui::Response {
-    let image = icon.and_then(|icon| icons.image(icon, appearance.foreground));
-    let spec = Spec::new(label, Variant::Outline, Size::Xs).icon(image, icon.map(Icon::size));
+    let spec = rows::fitted(ui, outline_xs_spec(label, icon, appearance, icons));
     ui_button::show(ui, spec, &appearance.tokens)
 }
 
 fn outline_sm(ui: &mut Ui, label: &str, appearance: &Appearance) -> egui::Response {
-    let spec = Spec::new(label, Variant::Outline, Size::Sm);
+    let spec = rows::fitted(ui, Spec::new(label, Variant::Outline, Size::Sm));
     ui_button::show(ui, spec, &appearance.tokens)
 }
 
@@ -1812,8 +1828,7 @@ fn snippets(
     icons: &Icons,
     output: &mut Output,
 ) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = PICKER_GAP;
+    rows::wrapped(ui, PICKER_GAP, 0.0, |ui| {
         let label = message(locale, "settings.snippetsManage", &[]);
         let response = outline_sm(ui, &label, appearance);
         output.open_snippets = response.clicked();

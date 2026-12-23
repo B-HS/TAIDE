@@ -1,6 +1,7 @@
 use std::collections::HashSet;
+use std::sync::Arc;
 
-use egui::{FontFamily, Margin, RichText, Stroke, Ui};
+use egui::{FontFamily, Galley, Margin, RichText, Stroke, Ui};
 use taide_native_editor::documentation::{
     Alignment, Block, Inline, ListMarkerStyle, RichDocument, Span,
 };
@@ -242,6 +243,7 @@ fn block_widths(
                 let (min, max) = block_widths(ui, contents, appearance, provider);
                 (min + f32::from(QUOTE_INDENT), max + f32::from(QUOTE_INDENT))
             }
+            Block::Aligned { blocks, .. } => block_widths(ui, blocks, appearance, provider),
             Block::Details {
                 summary,
                 body,
@@ -415,6 +417,37 @@ fn table_widths(
         .collect()
 }
 
+fn text_align(alignment: Alignment, inherited: egui::Align) -> egui::Align {
+    match alignment {
+        Alignment::Default => inherited,
+        Alignment::Left => egui::Align::Min,
+        Alignment::Center => egui::Align::Center,
+        Alignment::Right => egui::Align::Max,
+    }
+}
+
+fn code_lines(mut galley: Arc<Galley>, align: egui::Align, width: f32) -> Arc<Galley> {
+    if align == egui::Align::Min {
+        return galley;
+    }
+    let placed = Arc::make_mut(&mut galley);
+    let mut bounds = egui::Rect::from_min_size(placed.rect.min, egui::Vec2::ZERO);
+    let mut mesh_bounds = egui::Rect::NOTHING;
+    let pixels_per_point = placed.pixels_per_point;
+    for row in &mut placed.rows {
+        let line_width = row.glyphs.last().map_or(0.0, |glyph| glyph.max_x());
+        let room = (width - line_width).max(0.0);
+        let offset = table::align_offset(align, room);
+        row.pos.x += (offset * pixels_per_point).floor() / pixels_per_point;
+        Arc::make_mut(&mut row.row).size.x = line_width;
+        bounds |= row.rect();
+        mesh_bounds |= row.visuals.mesh_bounds.translate(row.pos.to_vec2());
+    }
+    placed.rect = bounds;
+    placed.mesh_bounds = mesh_bounds;
+    galley
+}
+
 struct InlineText {
     size: f32,
     line_height: f32,
@@ -490,13 +523,26 @@ fn inline_contents(
         }
         return;
     }
-    if super::aligned::show(ui, contents, &appearance, colors, provider, size, weight) {
+    let has_code = contents
+        .iter()
+        .any(|value| matches!(value, Inline::Text(span) if span.style.code));
+    if !has_code && super::aligned::show(ui, contents, &appearance, colors, provider, size, weight)
+    {
         return;
     }
     if ui.layout().horizontal_align() != egui::Align::Min {
         let (_, preferred) = inline_widths(ui, contents, &appearance, provider, size, weight);
+        let available = ui.available_width();
+        let is_one_line =
+            preferred <= available && !contents.iter().any(|value| matches!(value, Inline::Break));
+        if has_code
+            && !is_one_line
+            && super::aligned::show(ui, contents, &appearance, colors, provider, size, weight)
+        {
+            return;
+        }
         ui.allocate_ui_with_layout(
-            egui::vec2(preferred.min(ui.available_width()), 0.0),
+            egui::vec2(preferred.min(available), 0.0),
             egui::Layout::top_down(egui::Align::Min),
             |ui| inlines(ui, contents, &appearance, colors, provider, preview_style()),
         );
@@ -688,6 +734,9 @@ fn first_baseline(ui: &Ui, contents: &[Block], appearance: &EditorAppearance, wi
             LINE_HEIGHT,
             f32::from(CODE_PADDING),
         ),
+        Some(Block::Aligned { blocks, .. }) => {
+            return first_baseline(ui, blocks, appearance, width);
+        }
         Some(Block::Quote(contents)) => {
             return first_baseline(
                 ui,
@@ -962,6 +1011,12 @@ fn flow_blocks_with_prefix(
                     },
                 );
             }
+            Block::Aligned { alignment, blocks } => {
+                let align = text_align(*alignment, ui.layout().horizontal_align());
+                ui.with_layout(egui::Layout::top_down(align), |ui| {
+                    flow_blocks(ui, blocks, appearance, colors, provider, true);
+                });
+            }
             Block::Quote(contents) => {
                 let output = egui::Frame::new()
                     .inner_margin(Margin {
@@ -969,6 +1024,9 @@ fn flow_blocks_with_prefix(
                         ..Margin::ZERO
                     })
                     .show(ui, |ui| {
+                        if ui.layout().horizontal_align() != egui::Align::Min {
+                            ui.set_min_width(ui.available_width());
+                        }
                         ui.multiply_opacity(QUOTE_OPACITY);
                         flow_blocks(ui, contents, appearance, colors, provider, true);
                     });
@@ -1145,24 +1203,31 @@ fn flow_blocks_with_prefix(
                                     return;
                                 }
                                 let text = text.strip_suffix(LINE_BREAK).unwrap_or(text);
-                                ui.add(
-                                    line_text::Label::new(
-                                        RichText::new(text)
-                                            .font(egui::FontId::new(
-                                                FONT_SIZE,
-                                                if style.bold {
-                                                    crate::font_families::code_bold(ui)
-                                                } else {
-                                                    FontFamily::Monospace
-                                                },
-                                            ))
-                                            .line_height(Some(LINE_HEIGHT))
-                                            .color(colors.foreground),
-                                    )
-                                    .selectable(false)
-                                    .halign(ui.layout().horizontal_align())
-                                    .extend(),
+                                let text = RichText::new(text)
+                                    .font(egui::FontId::new(
+                                        FONT_SIZE,
+                                        if style.bold {
+                                            crate::font_families::code_bold(ui)
+                                        } else {
+                                            FontFamily::Monospace
+                                        },
+                                    ))
+                                    .line_height(Some(LINE_HEIGHT))
+                                    .color(colors.foreground);
+                                let galley = egui::WidgetText::from(text).into_galley(
+                                    ui,
+                                    Some(egui::TextWrapMode::Extend),
+                                    f32::INFINITY,
+                                    egui::FontSelection::Default,
                                 );
+                                let galley = code_lines(
+                                    galley,
+                                    ui.layout().horizontal_align(),
+                                    ui.available_width(),
+                                );
+                                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                                    ui.add(line_text::Label::new(galley).selectable(false))
+                                });
                             },
                         );
                     });
@@ -1368,7 +1433,7 @@ fn summary_contents(summary: &[Inline], open: bool) -> Vec<Inline> {
 fn has_details(blocks: &[Block]) -> bool {
     blocks.iter().any(|block| match block {
         Block::Details { .. } => true,
-        Block::Quote(blocks) => has_details(blocks),
+        Block::Quote(blocks) | Block::Aligned { blocks, .. } => has_details(blocks),
         Block::List { items, .. } => items.iter().any(|item| has_details(&item.blocks)),
         Block::Table {
             layout: Some(layout),

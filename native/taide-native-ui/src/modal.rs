@@ -167,7 +167,7 @@ impl FocusReturn {
     pub fn release(&mut self, context: &egui::Context, should_return: bool) {
         self.returning = self.origin.take().filter(|_| should_return);
         if let Some(origin) = self.returning {
-            context.memory_mut(|memory| memory.request_focus(origin));
+            crate::ui_focus::restore(context, origin);
         }
     }
 
@@ -175,7 +175,7 @@ impl FocusReturn {
         let Some(origin) = self.returning.take() else {
             return;
         };
-        context.memory_mut(|memory| memory.request_focus(origin));
+        crate::ui_focus::restore(context, origin);
         context.request_repaint();
     }
 }

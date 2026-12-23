@@ -1262,7 +1262,7 @@ impl Menu {
     fn close(&self, ui: &Ui) {
         ui.close();
         if let Some(id) = self.restore {
-            ui.memory_mut(|memory| memory.request_focus(id));
+            crate::ui_focus::restore(ui.ctx(), id);
         }
     }
 }
@@ -1382,7 +1382,7 @@ fn content_from<R>(ui: &mut Ui, focus_first: bool, add: impl FnOnce(&mut Ui, &mu
     if ui.input(|input| input.key_pressed(Key::Escape))
         && let Some(id) = level.restore
     {
-        ui.memory_mut(|memory| memory.request_focus(id));
+        crate::ui_focus::restore(ui.ctx(), id);
     }
     let restore = level.restore;
     let inner = scope(ui, owner, &mut level, restore, true, add);

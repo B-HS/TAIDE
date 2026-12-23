@@ -1860,6 +1860,9 @@ impl NativeApplication {
 #[path = "../application-data-path-tests.rs"]
 mod data_path_tests;
 #[cfg(all(test, unix))]
+#[path = "../application-dialog-footer-tests.rs"]
+mod dialog_footer_tests;
+#[cfg(all(test, unix))]
 #[path = "../application-document-lifecycle-tests.rs"]
 mod document_lifecycle_tests;
 #[cfg(all(test, unix))]
@@ -1883,6 +1886,9 @@ mod modal_backdrop_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-notifications-tests.rs"]
 pub(in crate::application) mod notifications_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-pointer-focus-tests.rs"]
+mod pointer_focus_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-project-state-tests.rs"]
 mod project_state_tests;

@@ -1821,7 +1821,7 @@ impl NativeShell {
     ) {
         let (slot, project, path) = target;
         let zen = snapshot.shell.window_chrome.zen;
-        let slot_area = rect;
+        let press = Press::observe(ui, rect);
         let mut focus_ignored = None;
         if !zen
             && snapshot
@@ -2059,12 +2059,9 @@ impl NativeShell {
                 collapsed,
             }));
         }
-        let pointer_in_body = ui.input(|input| {
-            input.pointer.any_pressed()
-                && input.pointer.interact_pos().is_some_and(|position| {
-                    slot_area.contains(position)
-                        && !focus_ignored.is_some_and(|ignored: Rect| ignored.contains(position))
-                })
+        let pointer_in_body = press.is_some_and(|press| {
+            press.is_within(ui.ctx())
+                && !focus_ignored.is_some_and(|ignored: Rect| ignored.contains(press.position))
         });
         let widget_activated = !intents[start..].is_empty();
         if (pointer_in_body || widget_activated) && snapshot.shell.focused.as_ref() != Some(slot) {
@@ -2134,6 +2131,7 @@ impl NativeShell {
                     project: project.clone(),
                     slot: slot.cloned(),
                 };
+                let press = Press::observe(ui, rect);
                 let mut content = rect;
                 if !zen {
                     let bar = Rect::from_min_max(
@@ -2361,13 +2359,7 @@ impl NativeShell {
                         });
                     }
                 });
-                let focus_requested = ui.input(|input| {
-                    input.pointer.any_pressed()
-                        && input
-                            .pointer
-                            .interact_pos()
-                            .is_some_and(|position| rect.contains(position))
-                });
+                let focus_requested = press.is_some_and(|press| press.is_within(ui.ctx()));
                 if focus_requested && id != focused_pane {
                     intents.push(ShellIntent::Mutate(ShellMutation::FocusPane(id.clone())));
                 }
@@ -3706,6 +3698,43 @@ fn is_window_enlarged(ui: &Ui) -> bool {
         let viewport = input.viewport();
         viewport.fullscreen.unwrap_or(false) || viewport.maximized.unwrap_or(false)
     })
+}
+
+#[derive(Clone, Copy)]
+struct Press {
+    position: egui::Pos2,
+    overlay: Option<(egui::LayerId, usize)>,
+}
+
+impl Press {
+    fn observe(ui: &Ui, area: Rect) -> Option<Self> {
+        let position = ui.input(|input| {
+            input
+                .pointer
+                .any_pressed()
+                .then(|| input.pointer.interact_pos())
+                .flatten()
+        })?;
+        let has_modal = ui.memory(|memory| memory.top_modal_layer().is_some());
+        if has_modal || !area.contains(position) {
+            return None;
+        }
+        let overlay = ui
+            .ctx()
+            .layer_id_at(position)
+            .filter(|layer| *layer != ui.layer_id())
+            .map(|layer| (layer, painted_shapes(ui.ctx(), layer)));
+        Some(Self { position, overlay })
+    }
+
+    fn is_within(self, context: &egui::Context) -> bool {
+        self.overlay
+            .is_none_or(|(layer, before)| painted_shapes(context, layer) > before)
+    }
+}
+
+fn painted_shapes(context: &egui::Context, layer: egui::LayerId) -> usize {
+    context.graphics(|graphics| graphics.get(layer).map_or(0, |list| list.next_idx().0))
 }
 
 fn has_press(ui: &Ui) -> bool {

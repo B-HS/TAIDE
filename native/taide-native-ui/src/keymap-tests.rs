@@ -597,3 +597,186 @@ fn verify_local_editor_input(is_cancel: bool) {
         }
     }
 }
+
+const USER_KEYS_ON_ADDED_DEFAULTS: &str = r#"[{"actionId":"view.welcome","key":"j","mods":["mod"]},{"actionId":"monaco.editor.action.deleteLines","key":"m","mods":["mod","shift"]},{"actionId":"app.openSettingsFile","key":"s","mods":["mod","alt"]},{"actionId":"tab.moveToNewWindow","key":"n","mods":["mod"]},{"actionId":"save","key":"w","mods":["mod","shift"]}]"#;
+const DELETE_LINES: &str = "monaco.editor.action.deleteLines";
+
+fn chorded(name: &str, shift: bool, alt: bool) -> KeyEvent<'_> {
+    let mut event = key(name, true);
+    event.modifiers.shift = shift;
+    event.modifiers.alt = alt;
+    event
+}
+
+fn contexts() -> [Context; 3] {
+    [(false, false), (true, false), (false, true)]
+        .map(|(terminal, editor)| Context { terminal, editor })
+}
+
+#[test]
+fn 저장된_사용자_단축키는_native가_더한_기본_키보다_앞서고_편집기_동작은_편집기에서만_앞선다() {
+    let now = Instant::now();
+    let mut map = Keymap::new().unwrap();
+    let dispatched = |id: &str| Decision::Dispatch(id.into());
+    for context in contexts() {
+        for (event, id) in [
+            (chorded("j", false, false), "view.togglePanel"),
+            (chorded("m", true, false), "view.toggleProblems"),
+            (chorded("s", false, true), "file.saveAll"),
+            (chorded("n", false, false), "file.newUntitled"),
+            (chorded("w", true, false), "window.close"),
+        ] {
+            assert_eq!(map.decide(&event, context, true, now), dispatched(id));
+        }
+    }
+    map.update(Some(USER_KEYS_ON_ADDED_DEFAULTS));
+    for context in contexts() {
+        for (event, id) in [
+            (chorded("j", false, false), "view.welcome"),
+            (chorded("s", false, true), "app.openSettingsFile"),
+            (chorded("n", false, false), "tab.moveToNewWindow"),
+            (chorded("w", true, false), "save"),
+        ] {
+            assert_eq!(map.decide(&event, context, true, now), dispatched(id));
+        }
+        let delete = chorded("m", true, false);
+        let decision = map.decide(&delete, context, true, now);
+        if context.editor {
+            assert_eq!(decision, Decision::None);
+            assert_eq!(
+                map.decide_editor(&delete, true, now),
+                dispatched(DELETE_LINES)
+            );
+        } else {
+            assert_eq!(decision, dispatched("view.toggleProblems"));
+        }
+    }
+}
+
+#[test]
+fn 해제하거나_chord로_둔_사용자_항목은_native_기본_키를_막지_않고_사용자가_다시_정한_native_항목은_그대로_앱_키다()
+ {
+    let now = Instant::now();
+    let mut map = Keymap::new().unwrap();
+    let panel = Decision::Dispatch("view.togglePanel".into());
+    for overrides in [
+        r#"[{"actionId":"view.welcome","key":"","mods":[]}]"#,
+        r#"[{"actionId":"view.welcome","key":"j","mods":["mod"],"chord":{"key":"x","mods":["mod"]}}]"#,
+        r#"[{"actionId":"monaco.editor.action.goToLocation","key":"j","mods":["mod"]}]"#,
+        r#"[{"actionId":"view.welcome","key":"j","mods":["mod"]},{"actionId":"view.togglePanel","key":"j","mods":["mod"]}]"#,
+    ] {
+        map.update(Some(overrides));
+        for context in contexts() {
+            assert_eq!(
+                map.decide(&key("j", true), context, true, now),
+                panel,
+                "{overrides}"
+            );
+        }
+    }
+}
+
+#[test]
+fn native가_더한_chord도_사용자가_같은_키에_둔_앱_항목과_편집기_동작에_양보한다() {
+    let now = Instant::now();
+    let mut map = Keymap::new().unwrap();
+    let second = {
+        let mut event = key("Enter", true);
+        event.modifiers.meta = false;
+        event.modifiers.shift = true;
+        event
+    };
+    let editor = Context {
+        editor: true,
+        terminal: false,
+    };
+    let resolved = |map: &mut Keymap, context: Context| {
+        if context.editor {
+            assert_eq!(
+                map.decide_editor(&key("k", true), true, now),
+                Decision::EnterChord
+            );
+            return map.decide_editor(&second, true, now);
+        }
+        assert_eq!(
+            map.decide(&key("k", true), context, true, now),
+            Decision::EnterChord
+        );
+        map.decide(&second, context, true, now)
+    };
+    for context in [Context::default(), editor] {
+        assert_eq!(
+            resolved(&mut map, context),
+            Decision::ResolveChord("tab.togglePin".into())
+        );
+    }
+    map.update(Some(
+        r#"[{"actionId":"navigation.back","key":"k","mods":["mod"],"chord":{"key":"Enter","mods":["shift"]}},{"actionId":"monaco.editor.action.deleteLines","key":"k","mods":["mod"],"chord":{"key":"Enter","mods":["shift"]}}]"#,
+    ));
+    assert_eq!(
+        resolved(&mut map, Context::default()),
+        Decision::ResolveChord("navigation.back".into())
+    );
+    assert_eq!(
+        resolved(&mut map, editor),
+        Decision::ResolveChord(DELETE_LINES.into())
+    );
+}
+
+#[test]
+fn 사용자_단축키에_밀려난_native_명령은_단축키_편집기_목록에서_원본처럼_서로의_충돌로_나온다() {
+    let rows = catalog::rows(
+        &catalog::Overrides::parse(Some(USER_KEYS_ON_ADDED_DEFAULTS)),
+        true,
+    )
+    .unwrap();
+    let index = catalog::ConflictIndex::new(&rows, true);
+    let conflict = |id: &str| {
+        index
+            .find(rows.iter().find(|row| row.id == id).unwrap())
+            .map(|row| row.id.as_str())
+    };
+    for (added, user) in [
+        ("view.togglePanel", "view.welcome"),
+        ("view.toggleProblems", DELETE_LINES),
+        ("file.saveAll", "app.openSettingsFile"),
+        ("file.newUntitled", "tab.moveToNewWindow"),
+        ("window.close", "save"),
+    ] {
+        assert_eq!(conflict(added), Some(user));
+        assert_eq!(conflict(user), Some(added));
+    }
+}
+
+#[test]
+fn 편집기에서_사용자가_정한_chord의_첫_키와_둘째_키는_native가_더한_기본_키에_빼앗기지_않는다() {
+    let now = Instant::now();
+    let editor = Context {
+        editor: true,
+        terminal: false,
+    };
+    let mut map = Keymap::new().unwrap();
+    map.update(Some(
+        r#"[{"actionId":"focus-group-left","key":"j","mods":["mod"],"chord":{"key":"n","mods":["mod"]}}]"#,
+    ));
+    assert_eq!(
+        map.decide(&key("j", true), editor, true, now),
+        Decision::None
+    );
+    assert_eq!(
+        map.decide_editor(&key("j", true), true, now),
+        Decision::EnterChord
+    );
+    assert_eq!(
+        map.decide(&key("n", true), editor, true, now),
+        Decision::None
+    );
+    assert_eq!(
+        map.decide_editor(&key("n", true), true, now),
+        Decision::ResolveChord("focus-group-left".into())
+    );
+    assert_eq!(
+        map.decide(&key("n", true), editor, true, now),
+        Decision::Dispatch("file.newUntitled".into())
+    );
+}

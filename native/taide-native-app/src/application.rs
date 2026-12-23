@@ -268,6 +268,7 @@ impl NativeApplication {
     ) -> AppResult<Self> {
         let egui = context.egui_ctx.clone();
         egui.options_mut(|options| options.zoom_with_keyboard = false);
+        crate::pointer_settings::apply(&egui);
         let repaint_context = egui.clone();
         let repaint: Arc<dyn Fn() + Send + Sync> =
             Arc::new(move || repaint_context.request_repaint());

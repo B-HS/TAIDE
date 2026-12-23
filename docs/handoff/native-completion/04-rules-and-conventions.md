@@ -90,6 +90,10 @@ const AUXILIARY_SCREEN: [f32; 2] = [1000.0, 700.0];
 
 갱신(2026-12-23): 이모지는 앱의 `src/emoji-glyphs.rs`가 프레임 끝에서 모든 `Shape::Text`에 컬러 그림으로 얹습니다. 글을 그리는 쪽에서 따로 처리하지 않습니다. 이모지 글자의 glyph는 폭만 있고 비어 있습니다(QA `docs/quality-assurance/2026-12-23-native-lane-fix-desktop-34-display.md` 3절).
 
+갱신(2026-12-23, fix-desktop-38): 메뉴·대화상자처럼 잠시 가져간 초점을 돌려줄 때는 `memory.request_focus` 대신 `ui_focus::restore`를 씁니다. `request_focus`로 돌려주면 그 단추의 툴팁이 열립니다. 한글이 없는 일본어·중국어 대체 글꼴은 적재할 때 줄 간격 값을 빼므로 `line_text` 없이 그려도 영문과 화소 하나 안에서 맞습니다. 한글은 그대로라 `line_text` 규칙은 계속 지킵니다.
+
+갱신(2026-12-23, fix-desktop-38 screens): 설정 카드에 줄을 더할 때는 `UI/settings-rows.rs`의 `text_and_buttons`·`input_and_buttons`·`wrapped`·`control_width`를 씁니다. 오른쪽 정렬 배치에 단추를 직접 놓으면 좁은 창에서 왼쪽으로 넘쳐 글을 덮습니다. 카드 폭 검사는 `settings-narrow-tests.rs`에 있습니다.
+
 ### 1.5 테스트 이름은 한국어
 
 - 테스트 함수 이름은 한국어 snake_case 식별자입니다. Rust는 유니코드 식별자를 허용합니다.

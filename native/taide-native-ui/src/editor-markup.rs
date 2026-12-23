@@ -409,6 +409,7 @@ fn block_width(
                     + LIST_INDENT
                     + f32::from(CODE_PADDING) * 2.0
             }
+            Block::Aligned { blocks, .. } => block_width(ui, blocks, appearance, provider),
             Block::Details { summary, body, .. } => {
                 inline_width(ui, summary, appearance, appearance.font.size, false)
                     .max(block_width(ui, body, appearance, provider))
@@ -515,6 +516,9 @@ fn blocks(
                     is_preview: false,
                 },
             ),
+            Block::Aligned {
+                blocks: contents, ..
+            } => blocks(ui, contents, appearance, colors, provider),
             Block::Quote(contents) => {
                 egui::Frame::new()
                     .inner_margin(CODE_PADDING)
@@ -732,7 +736,7 @@ fn show_preview_span(
         return Vec::new();
     };
     text::paint_decorations(ui, origin, &galley, size, &[(characters, decoration)]);
-    code::rows(origin, &galley)
+    code::rows(origin, &galley, 0..usize::MAX)
 }
 
 fn follow_link(

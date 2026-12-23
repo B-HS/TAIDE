@@ -1189,3 +1189,204 @@ fn 탐색기_머리_제목과_행_이름과_git_배지는_원본_text_xs_16px_�
     failures.extend(crate::button_audit::line_box_findings(&frame.full, screen));
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+const HELD_FRAMES: usize = 80;
+const FAR_IN_ROW: f32 = 60.0;
+
+fn focus_rows() -> Vec<TreeRow> {
+    vec![
+        row("src", TreeEntryKind::Directory, 0),
+        row("main.rs", TreeEntryKind::File, 1),
+        row("notes.md", TreeEntryKind::File, 0),
+    ]
+}
+
+fn has_tree_focus(scene: &Scene<'_>) -> bool {
+    let tree = Id::new(("native-tree-focus", &scene.project));
+    scene.context.memory(|memory| memory.has_focus(tree))
+}
+
+fn key_events(key: egui::Key) -> Vec<Event> {
+    [true, false]
+        .map(|pressed| Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        })
+        .to_vec()
+}
+
+fn named_draft(scene: &Scene<'_>, explorer: &mut Explorer, name: &str) -> Vec<Action> {
+    scene.frame(explorer, Vec::new());
+    scene.frame(explorer, vec![Event::Text(name.into())]);
+    let committed = scene.frame(explorer, key_events(egui::Key::Enter));
+    for _ in 0..HELD_FRAMES {
+        scene.frame(explorer, Vec::new());
+    }
+    committed.output.actions
+}
+
+#[test]
+fn 폴더_만들기와_이름_바꾸기의_완료_응답은_입력이_갖고_있던_초점을_트리에_준다() {
+    let appearance = appearance();
+    let mut scene = Scene::new(&appearance, focus_rows());
+    let mut explorer = Explorer::default();
+    scene.frame(&mut explorer, Vec::new());
+    explorer.select_only(Some(scene.page.rows[0].path.clone()));
+    assert!(
+        explorer
+            .start_create(TreeEntryKind::Directory, &scene.page)
+            .is_none()
+    );
+    let actions = named_draft(&scene, &mut explorer, "made");
+    let [Action::Create(request)] = &actions[..] else {
+        panic!("{actions:?}");
+    };
+    assert!(
+        !has_tree_focus(&scene),
+        "the draft holds focus while pending"
+    );
+    scene.page = page(
+        focus_rows()
+            .into_iter()
+            .chain([row("made", TreeEntryKind::Directory, 1)])
+            .collect(),
+    );
+    explorer.create_finished(request, Ok(()));
+    scene.frame(&mut explorer, Vec::new());
+    assert!(has_tree_focus(&scene), "after creating a folder");
+    scene.frame(&mut explorer, Vec::new());
+    assert!(has_tree_focus(&scene), "focus stays on the tree");
+
+    let target = scene.page.rows[2].clone();
+    explorer.start_rename(&target);
+    let actions = named_draft(&scene, &mut explorer, "renamed.md");
+    let [Action::Rename(request)] = &actions[..] else {
+        panic!("{actions:?}");
+    };
+    explorer.rename_finished(request, Ok(()));
+    scene.frame(&mut explorer, Vec::new());
+    assert!(has_tree_focus(&scene), "after renaming");
+}
+
+#[test]
+fn 새_파일의_완료_응답과_그사이_다른_곳으로_옮긴_초점은_트리가_가져가지_않는다() {
+    let appearance = appearance();
+    let elsewhere = Id::new("synthetic-editor");
+    for (kind, is_moved) in [
+        (TreeEntryKind::File, false),
+        (TreeEntryKind::Directory, true),
+    ] {
+        let scene = Scene::new(&appearance, focus_rows());
+        let mut explorer = Explorer::default();
+        scene.frame(&mut explorer, Vec::new());
+        explorer.select_only(Some(scene.page.rows[0].path.clone()));
+        assert!(explorer.start_create(kind, &scene.page).is_none());
+        let actions = named_draft(&scene, &mut explorer, "made");
+        let [Action::Create(request)] = &actions[..] else {
+            panic!("{actions:?}");
+        };
+        if is_moved {
+            scene
+                .context
+                .memory_mut(|memory| memory.request_focus(elsewhere));
+        }
+        explorer.create_finished(request, Ok(()));
+        scene.frame(&mut explorer, Vec::new());
+        assert!(!has_tree_focus(&scene), "{kind:?} {is_moved}");
+    }
+}
+
+#[test]
+fn 트리_아래_빈_곳을_누르면_선택은_그대로_두고_트리가_초점을_받는다() {
+    let appearance = appearance();
+    let scene = Scene::new(&appearance, focus_rows());
+    let mut explorer = Explorer::default();
+    let laid_out = scene.frame(&mut explorer, Vec::new());
+    let blank = laid_out.output.blank.as_ref().unwrap().rect.center();
+    let selected = scene.page.rows[2].path.clone();
+    explorer.select_only(Some(selected.clone()));
+    for is_focused in [false, true] {
+        let tree = Id::new(("native-tree-focus", &scene.project));
+        scene.context.memory_mut(|memory| {
+            memory.surrender_focus(tree);
+            if is_focused {
+                memory.request_focus(tree);
+            }
+        });
+        for _ in 0..HELD_FRAMES {
+            scene.frame(&mut explorer, Vec::new());
+        }
+        let [moved, pressed, released] = &click_events(blank)[..] else {
+            unreachable!()
+        };
+        scene.frame(&mut explorer, vec![moved.clone(), pressed.clone()]);
+        assert!(
+            has_tree_focus(&scene),
+            "pressed, focused before: {is_focused}"
+        );
+        let output = scene.frame(&mut explorer, vec![released.clone()]);
+        assert!(output.output.actions.is_empty());
+        scene.frame(&mut explorer, Vec::new());
+        assert!(
+            has_tree_focus(&scene),
+            "released, focused before: {is_focused}"
+        );
+        assert_eq!(explorer.selected.as_ref(), Some(&selected));
+    }
+}
+
+#[test]
+fn 끌기가_없는_행은_원본_onclick처럼_멀리_움직이거나_오래_눌러도_같은_행에서_놓으면_한_번_눌린다() {
+    let appearance = appearance();
+    let mut failures = Vec::new();
+    for (index, travel, frames, is_same_row) in [
+        (0, 0.0, 1, true),
+        (0, FAR_IN_ROW, 1, true),
+        (2, FAR_IN_ROW, 1, true),
+        (2, 0.0, HELD_FRAMES, true),
+        (2, 0.0, 1, false),
+        (0, FAR_IN_ROW, HELD_FRAMES, false),
+    ] {
+        let scene = Scene::new(&appearance, focus_rows());
+        let mut explorer = Explorer::default();
+        let laid_out = scene.frame(&mut explorer, Vec::new());
+        let path = &scene.page.rows[index].path;
+        let from = laid_out.output.rows[path].rect.left_center() + vec2(FAR_IN_ROW, 0.0);
+        let to = if is_same_row {
+            from + vec2(travel, 0.0)
+        } else {
+            laid_out.output.rows[&scene.page.rows[1].path].rect.center() + vec2(travel, 0.0)
+        };
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let mut actions = Vec::new();
+        for events in [vec![Event::PointerMoved(from)], vec![button(from, true)]]
+            .into_iter()
+            .chain((0..frames).map(|_| vec![Event::PointerMoved(to)]))
+            .chain([vec![button(to, false)], Vec::new()])
+        {
+            actions.extend(scene.frame(&mut explorer, events).output.actions);
+        }
+        let expected = match (is_same_row, scene.page.rows[index].kind) {
+            (false, _) => Vec::new(),
+            (true, TreeEntryKind::Directory) => vec![Action::Toggle(path.clone())],
+            (true, TreeEntryKind::File) => vec![Action::Open {
+                path: path.clone(),
+                preview: false,
+            }],
+        };
+        if actions != expected {
+            failures.push(format!(
+                "row {index}, {travel}pt, {frames} frames, same row {is_same_row}: {actions:?}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

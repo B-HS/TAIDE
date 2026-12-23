@@ -80,6 +80,12 @@ pub enum Block {
         body: Vec<Block>,
         open: bool,
     },
+    /// The blocks of an element with an HTML `align` attribute or of a `<center>`. Everything in
+    /// `blocks` inherits `alignment` until a nested `Aligned` sets its own.
+    Aligned {
+        alignment: Alignment,
+        blocks: Vec<Block>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -276,7 +282,9 @@ impl PlainText {
                 Block::Heading { contents, .. } => {
                     self.separated(LINE_BREAKS, |text| text.inlines(contents));
                 }
-                Block::Quote(blocks) => self.separated(LINE_BREAKS, |text| text.blocks(blocks)),
+                Block::Quote(blocks) | Block::Aligned { blocks, .. } => {
+                    self.separated(LINE_BREAKS, |text| text.blocks(blocks));
+                }
                 Block::List { items, .. } => {
                     for item in items {
                         self.separated(LINE_BREAKS, |text| text.blocks(&item.blocks));

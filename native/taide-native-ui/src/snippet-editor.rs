@@ -113,7 +113,6 @@ impl Appearance {
         ui.visuals_mut().widgets.active.weak_bg_fill = self.active;
         ui.spacing_mut().item_spacing = egui::vec2(ROW_GAP, ROW_GAP);
         ui.spacing_mut().button_padding = egui::vec2(BUTTON_X, 0.0);
-        ui.spacing_mut().scroll.fade.strength = 0.0;
     }
 }
 

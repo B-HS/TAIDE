@@ -201,6 +201,8 @@ pub struct List<'a> {
     pub groups: &'a [Group],
     pub collapsed: &'a HashSet<String>,
     pub excluded: Option<&'a HashSet<String>>,
+    /// Whether this is the first time the results of a run are drawn, which starts at the top.
+    pub is_new_run: bool,
 }
 
 fn activated(ui: &Ui, response: &egui::Response) -> bool {
@@ -283,11 +285,15 @@ where
     ui.spacing_mut().item_spacing.y = 0.0;
     let list_top = ui.max_rect().top();
     let pixel_rounding = list_top.round_to_pixels(ui.pixels_per_point()) - list_top;
+    let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+    if list.is_new_run {
+        area = area.vertical_scroll_offset(0.0);
+    }
     crate::ui_scroll::show_viewport(
         ui,
         id,
         crate::ui_scroll::Orientation::Vertical,
-        egui::ScrollArea::vertical().auto_shrink([false, false]),
+        area,
         |ui, viewport| -> AppResult<()> {
             ui.set_height(total);
             let start = tops

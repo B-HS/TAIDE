@@ -203,6 +203,10 @@ pub const NATIVE_ADDITIONS: [NativeAddition; 14] = [
     },
 ];
 
+fn is_native_addition(id: &str) -> bool {
+    NATIVE_ADDITIONS.iter().any(|addition| addition.id == id)
+}
+
 fn is_mac_only_default(id: &str) -> bool {
     NATIVE_ADDITIONS
         .iter()
@@ -275,6 +279,20 @@ impl Stage {
                 shift: self.shift,
                 alt: self.alt,
             }
+    }
+
+    fn matches_in_editor(&self, event: &KeyEvent<'_>, is_mac: bool) -> bool {
+        let mut event = KeyEvent {
+            key: event.key,
+            code: event.code,
+            modifiers: event.modifiers,
+            repeat: event.repeat,
+            composing: event.composing,
+        };
+        if !is_mac {
+            std::mem::swap(&mut event.modifiers.meta, &mut event.modifiers.control);
+        }
+        self.matches(&event, true)
     }
 
     fn same_keys(&self, other: &Stage) -> bool {
@@ -962,6 +980,36 @@ impl Keymap {
         is_mac || self.rebound.contains(&entry.id) || !is_mac_only_default(&entry.id)
     }
 
+    fn yields_to_user_keys(&self, entry: &Entry) -> bool {
+        is_native_addition(&entry.id) && !self.rebound.contains(&entry.id)
+    }
+
+    fn runs_in_editor(&self, id: &str, is_mac: bool) -> bool {
+        self.commands
+            .command(id)
+            .map(|command| {
+                command.is_registered(is_mac)
+                    && matches!(command.execution, command_registry::Execution::Native(_))
+            })
+            .unwrap_or_else(|| command_registry::keymap_run(id).is_some())
+    }
+
+    fn is_saved_editor_key(&self, event: &KeyEvent<'_>, is_mac: bool, now: Instant) -> bool {
+        self.editor_pending
+            .as_ref()
+            .is_some_and(|pending| now.saturating_duration_since(pending.started) <= CHORD_TIMEOUT)
+            || self.editor_bindings.iter().any(|binding| {
+                binding.overridden
+                    && self.runs_in_editor(&binding.entry.id, is_mac)
+                    && binding.entry.first.matches_in_editor(event, is_mac)
+            })
+            || self.entries.iter().any(|entry| {
+                self.rebound.contains(&entry.id)
+                    && is_editor_chord(entry)
+                    && entry.first.matches_in_editor(event, is_mac)
+            })
+    }
+
     pub fn decide(
         &mut self,
         event: &KeyEvent<'_>,
@@ -1010,20 +1058,39 @@ impl Keymap {
                 })
                 .unwrap_or(Decision::NoMatch);
         }
-        let candidates = self
+        let matching = self
             .entries
             .iter()
             .enumerate()
             .filter(|(_, entry)| {
-                !context.editor
-                    && entry.second.is_some()
-                    && entry.enabled(context)
+                entry.enabled(context)
                     && self.has_platform_key(entry, is_mac)
                     && entry.first.matches(event, is_mac)
             })
-            .map(|(index, _)| index)
             .collect::<Vec<_>>();
+        let chords = |is_yielding: bool| {
+            matching
+                .iter()
+                .filter(|(_, entry)| {
+                    !context.editor
+                        && entry.second.is_some()
+                        && self.yields_to_user_keys(entry) == is_yielding
+                })
+                .map(|(index, _)| *index)
+                .collect::<Vec<_>>()
+        };
+        let single = |is_yielding: bool| {
+            matching
+                .iter()
+                .find(|(_, entry)| {
+                    entry.second.is_none() && self.yields_to_user_keys(entry) == is_yielding
+                })
+                .map(|(_, entry)| entry.id.clone())
+        };
+        let (saved, added) = (single(false), single(true));
+        let (mut candidates, added_candidates) = (chords(false), chords(true));
         if !candidates.is_empty() {
+            candidates.extend(added_candidates);
             self.pending = Some(Pending {
                 candidates,
                 started: now,
@@ -1044,23 +1111,26 @@ impl Keymap {
             self.editor_deferral = Some(now);
             return Decision::ObserveEditorPrefix;
         }
-        self.entries
-            .iter()
-            .find(|entry| {
-                entry.second.is_none()
-                    && entry.enabled(context)
-                    && self.has_platform_key(entry, is_mac)
-                    && entry.first.matches(event, is_mac)
-            })
-            .map(|entry| entry.id.as_str())
-            .or_else(|| {
-                self.command_bindings
-                    .iter()
-                    .find(|binding| binding.matches(event, is_mac))
-                    .map(|binding| binding.id.as_str())
-            })
-            .map(|id| Decision::Dispatch(id.to_owned()))
-            .unwrap_or(Decision::None)
+        let saved = saved.or_else(|| {
+            self.command_bindings
+                .iter()
+                .find(|binding| binding.matches(event, is_mac))
+                .map(|binding| binding.id.clone())
+        });
+        if let Some(id) = saved {
+            return Decision::Dispatch(id);
+        }
+        if context.editor && self.is_saved_editor_key(event, is_mac, now) {
+            return Decision::None;
+        }
+        if !added_candidates.is_empty() {
+            self.pending = Some(Pending {
+                candidates: added_candidates,
+                started: now,
+            });
+            return Decision::EnterChord;
+        }
+        added.map_or(Decision::None, Decision::Dispatch)
     }
 
     pub fn decide_egui(
@@ -1169,13 +1239,6 @@ impl Keymap {
         {
             return Decision::Ignore;
         }
-        let supported_group = |entry: &Entry| {
-            is_editor_group(&entry.id)
-                && entry
-                    .second
-                    .as_ref()
-                    .is_some_and(|second| editor_key(&entry.first.key) && editor_key(&second.key))
-        };
         let platform = if is_mac {
             "mac"
         } else if is_linux {
@@ -1194,32 +1257,19 @@ impl Keymap {
                     .as_deref()
                     .is_none_or(|target| target == platform)
             })
-            .filter(|binding| {
-                self.commands
-                    .command(&binding.entry.id)
-                    .map(|command| {
-                        command.is_registered(is_mac)
-                            && matches!(command.execution, command_registry::Execution::Native(_))
-                    })
-                    .unwrap_or_else(|| command_registry::keymap_run(&binding.entry.id).is_some())
-            })
+            .filter(|binding| self.runs_in_editor(&binding.entry.id, is_mac))
             .map(|binding| &binding.entry);
-        let entries = editor_entries
-            .chain(self.entries.iter().filter(|entry| supported_group(entry)))
+        let (added_groups, groups) = self
+            .entries
+            .iter()
+            .filter(|entry| is_editor_chord(entry))
+            .partition::<Vec<_>, _>(|entry| self.yields_to_user_keys(entry));
+        let entries = added_groups
+            .into_iter()
+            .chain(editor_entries)
+            .chain(groups)
             .collect::<Vec<_>>();
-        let matches = |stage: &Stage| {
-            let mut event = KeyEvent {
-                key: event.key,
-                code: event.code,
-                modifiers: event.modifiers,
-                repeat: event.repeat,
-                composing: event.composing,
-            };
-            if !is_mac {
-                std::mem::swap(&mut event.modifiers.meta, &mut event.modifiers.control);
-            }
-            stage.matches(&event, true)
-        };
+        let matches = |stage: &Stage| stage.matches_in_editor(event, is_mac);
         if let Some(pending) = self.editor_pending.take() {
             return entries
                 .iter()
@@ -1292,6 +1342,14 @@ fn editor_bindings(parsed: &Value) -> AppResult<Vec<EditorBinding>> {
             })
         })
         .collect()
+}
+
+fn is_editor_chord(entry: &Entry) -> bool {
+    is_editor_group(&entry.id)
+        && entry
+            .second
+            .as_ref()
+            .is_some_and(|second| editor_key(&entry.first.key) && editor_key(&second.key))
 }
 
 fn editor_key(key: &str) -> bool {

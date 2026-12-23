@@ -25,10 +25,11 @@ pub(super) fn numeric(
     draft.sync(stored);
     ui.push_id(field.label(), |ui| {
         let width = ui.available_width();
+        let input_width = rows::control_width(width, WIDTH);
         input_row(ui, width, |ui| {
             let name = code_view::left_label(
                 ui,
-                (width - WIDTH - CONTROL_GAP).max(0.0),
+                (width - input_width - CONTROL_GAP).max(0.0),
                 field.label(),
                 locale,
                 appearance,
@@ -37,7 +38,7 @@ pub(super) fn numeric(
             step_with_arrows(ui, id, field, draft);
             let response = panel_input(
                 ui,
-                WIDTH,
+                input_width,
                 PanelInput {
                     align: Align::Max,
                     trailing: SPIN_BUTTON_WIDTH,

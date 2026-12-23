@@ -389,11 +389,12 @@ pub(crate) fn labeled_text(
     draft.sync(stored.clone());
     ui.push_id(label_key, |ui| {
         let width = ui.available_width();
+        let input_width = rows::control_width(width, TEXT_WIDTH);
         input_row(ui, width, |ui| {
             ui.spacing_mut().item_spacing.x = CONTROL_GAP;
             let name = left_label(
                 ui,
-                (width - TEXT_WIDTH - CONTROL_GAP).max(0.0),
+                (width - input_width - CONTROL_GAP).max(0.0),
                 label_key,
                 locale,
                 appearance,
@@ -401,7 +402,7 @@ pub(crate) fn labeled_text(
             let id = ui.make_persistent_id((label_key, &stored));
             let response = panel_input(
                 ui,
-                TEXT_WIDTH,
+                input_width,
                 PanelInput {
                     placeholder: &placeholder,
                     ..PanelInput::new(id, &mut draft.text)
@@ -916,7 +917,6 @@ impl Picker {
                             }
                             let mut list_id = None;
                             let mut option_ids = Vec::new();
-                            ui.spacing_mut().scroll.fade.strength = 0.0;
                             egui::ScrollArea::vertical()
                                 .id_salt((label_key, "options"))
                                 .max_height(COMBO_HEIGHT)
@@ -1242,27 +1242,25 @@ impl FontPicker {
         ui.push_id(field.label(), |ui| {
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing.y = PICKER_GAP;
-                let row = egui::vec2(ui.available_width(), SWITCH_HEIGHT);
-                let layout = egui::Layout::left_to_right(Align::Center);
+                let label = message(locale, field.label(), &[]);
+                let filter_label = message(locale, FONT_FILTER, &[]);
+                let filter_width = rows::text_width(ui, &filter_label) + SWITCH_WIDTH + PICKER_GAP;
+                let beside = rows::width_beside(ui, [label.as_str()], filter_width);
+                let filter_width = filter_width.min(ui.available_width());
+                let label_width = beside.unwrap_or_else(|| ui.available_width());
+                let label_height = small_height(ui, &label, appearance.foreground, label_width);
+                let row = egui::vec2(ui.available_width(), label_height.max(SWITCH_HEIGHT));
+                let layout = if beside.is_some() {
+                    egui::Layout::left_to_right(Align::Center)
+                } else {
+                    egui::Layout::top_down(Align::Min)
+                };
                 ui.allocate_ui_with_layout(row, layout, |ui| {
-                    let filter_label = message(locale, FONT_FILTER, &[]);
-                    let filter_width =
-                        ui.fonts_mut(|fonts| {
-                            fonts.layout_no_wrap(
-                                filter_label.clone(),
-                                FontId::proportional(TEXT_SIZE),
-                                appearance.muted,
-                            )
-                        })
-                        .size()
-                        .x + SWITCH_WIDTH
-                            + PICKER_GAP;
-                    let label_width = (row.x - filter_width - CONTROL_GAP).max(0.0);
-                    truncated(
-                        ui,
-                        egui::vec2(label_width, LINE_HEIGHT),
-                        xs_text(message(locale, field.label(), &[]), appearance.foreground),
-                    );
+                    let name = egui::vec2(label_width, label_height);
+                    ui.allocate_ui_with_layout(name, egui::Layout::top_down(Align::Min), |ui| {
+                        ui.set_min_width(label_width);
+                        small(ui, label, appearance.foreground);
+                    });
                     ui.allocate_ui_with_layout(
                         egui::vec2(filter_width, SWITCH_HEIGHT),
                         egui::Layout::top_down(Align::Min),
@@ -1427,20 +1425,21 @@ pub(super) fn option_row<T: Clone + PartialEq>(
 ) -> Option<T> {
     ui.push_id(label_key, |ui| {
         let row = egui::vec2(ui.available_width(), COMBO_TRIGGER_HEIGHT);
+        let option_width = rows::control_width(row.x, OPTION_WIDTH);
         let layout = egui::Layout::left_to_right(Align::Center);
         ui.allocate_ui_with_layout(row, layout, |ui| {
             let name = left_label(
                 ui,
-                (row.x - OPTION_WIDTH - CONTROL_GAP).max(0.0),
+                (row.x - option_width - CONTROL_GAP).max(0.0),
                 label_key,
                 locale,
                 appearance,
             );
             ui.allocate_ui_with_layout(
-                egui::vec2(OPTION_WIDTH, COMBO_TRIGGER_HEIGHT),
+                egui::vec2(option_width, COMBO_TRIGGER_HEIGHT),
                 egui::Layout::top_down(Align::Min),
                 |ui| {
-                    ui.set_width(OPTION_WIDTH);
+                    ui.set_width(option_width);
                     picker.show(
                         ui,
                         PickerRequest {

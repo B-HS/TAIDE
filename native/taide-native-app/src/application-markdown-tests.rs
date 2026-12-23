@@ -1,5 +1,5 @@
 use super::inlay_hints_tests::{
-    body_view, fixture_with_view_state, key, paint, text_contains, wait,
+    Fixture, body_view, fixture_with_view_state, key, paint, text_contains, wait,
 };
 use super::*;
 
@@ -357,6 +357,8 @@ fn 실제_markdown_표_미리보기는_table_row_머리_셀_데이터_셀_접근
 fn 실제_markdown_표_셀은_문단_목록_코드와_중첩_표를_분리해_표시한다() {
     const CONTENT: &str = "<table><caption><p><code>first caption</code><code>second code</code><code><strong>styled</strong> plain</code></p><p>second caption</p><p><a href='https://example.com/caption'><img src='./cell.png' width='80' height='40'></a></p><ol start='9883'><li>caption list item</li></ol><ul><li><input disabled type='checkbox'>caption task words wrap across several lines and use the entire list item width</li></ul><pre><code>caption code\nlonger caption code</code></pre></caption><tr><td><p>first paragraph</p><p>second paragraph</p><ol><li>list item</li></ol><pre><code>let cell = 1;\nnext line</code></pre><blockquote><p>linked paragraph<a href='https://example.com'>safe link</a><img src='./cell.png' width='80' height='40'></p></blockquote><table><tr><td>nested table</td></tr></table></td><td>neighbor</td></tr></table>";
     const CELL_IMAGE_SIZE: egui::Vec2 = egui::vec2(80.0, 40.0);
+    const CAPTION_CODES: &str = "first captionsecond codestyled plain";
+    const CODE_PADDING: f32 = 4.0;
     let mut fixture = fixture_with_view_state(
         "--native-inlay-hints",
         false,
@@ -430,11 +432,28 @@ fn 실제_markdown_표_셀은_문단_목록_코드와_중첩_표를_분리해_�
         },
     );
     let output = paint(application, context, Vec::new());
+    let caption_codes = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == CAPTION_CODES => Some(
+                text.galley
+                    .job
+                    .sections
+                    .iter()
+                    .map(|section| section.leading_space)
+                    .collect::<Vec<_>>(),
+            ),
+            _ => None,
+        })
+        .expect("the caption codes");
+    assert_eq!(
+        caption_codes,
+        [CODE_PADDING, 2.0 * CODE_PADDING, 2.0 * CODE_PADDING, 0.0],
+        "each code element keeps its own padding"
+    );
     for label in [
-        "first caption",
-        "second code",
-        "styled",
-        " plain",
+        CAPTION_CODES,
         "second caption",
         "9883.",
         "caption list item",
@@ -1626,4 +1645,256 @@ fn 실제_markdown_중첩_code_raw_input_details는_원본_상자와_접힘을_�
     assert_eq!(std::fs::read_to_string(&path).unwrap(), CONTENT);
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+fn open_align_preview(fixture: &mut Fixture, content: &str) -> PaneId {
+    let path = PathBuf::from(&fixture.path).with_file_name("align.md");
+    let mut png = png::Encoder::new(
+        std::fs::File::create(path.with_file_name("badge.png")).unwrap(),
+        IMAGE_SIZE[0],
+        IMAGE_SIZE[1],
+    );
+    png.set_color(png::ColorType::Rgba);
+    png.set_depth(png::BitDepth::Eight);
+    png.write_header()
+        .unwrap()
+        .write_image_data(IMAGE_PIXELS)
+        .unwrap();
+    std::fs::write(&path, content).unwrap();
+    let path = path.to_str().unwrap().to_owned();
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    assert!(application.submit(HostCommand::Editor(
+        crate::domains::editor::Command::OpenFileTab {
+            project: fixture.project.clone(),
+            pane: None,
+            path: path.clone(),
+            preview: false,
+        }
+    )));
+    wait(application, context, "align live view", |application| {
+        application.files.get(&path).is_some_and(|document| {
+            application
+                .store
+                .views()
+                .for_document(document.id)
+                .next()
+                .is_some()
+        })
+    });
+    let document = application.files[&path].id;
+    let pane = application
+        .store
+        .views()
+        .for_document(document)
+        .next()
+        .unwrap()
+        .key
+        .pane
+        .clone();
+    paint(application, context, Vec::new());
+    toggle_preview(application, context, &pane);
+    pane
+}
+
+#[test]
+fn 실제_markdown_미리보기는_html_align을_제목_문단_div와_그_안의_그림에_적용하고_안쪽_align이_이긴다()
+ {
+    const CONTENT: &str = "<h1 align=\"center\">heading center</h1>\n\n<h2 align=\"RIGHT\">heading right</h2>\n\n<p align=\"center\">\n  paragraph center\n</p>\n\n<p align=\"right\">paragraph right</p>\n\n<p align=\"center\">\n  <img src=\"./badge.png\" width=\"80\" height=\"40\" alt=\"logo\">\n</p>\n\n<p align=\"right\"><a href=\"https://example.com\"><img src=\"./badge.png\" width=\"80\" height=\"40\" alt=\"badge\"></a></p>\n\n<div align=\"center\">\n\n### nested heading\n\n**bold** center [link](./other.md)\n\n![inside](./badge.png)\n\n<p align=\"left\">inner left</p>\n\n<div align=\"right\">inner right</div>\n\n</div>\n\n<center>center tag</center>\n\nplain paragraph\n";
+    const IMAGE_WIDTH: f32 = 80.0;
+    const TOLERANCE: f32 = 1.0;
+    let mut fixture = fixture_with_view_state(
+        "--native-inlay-hints",
+        false,
+        |_, _, _| true,
+        None,
+        "original rust",
+    );
+    let pane = open_align_preview(&mut fixture, CONTENT);
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    wait(application, context, "badges loaded", |application| {
+        application
+            .editor_state
+            .editor_markdown
+            .image_rects(context.viewport_id(), &pane)
+            .len()
+            == 3
+    });
+    let output = paint(application, context, Vec::new());
+    let preview = application
+        .editor_state
+        .editor_markdown
+        .geometry(context.viewport_id(), &pane)
+        .2
+        .unwrap();
+    let glyphs = |label: &str| {
+        output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text)
+                    if text.galley.job.text.trim() == label && text.pos.x >= preview.left() =>
+                {
+                    let inked = text
+                        .galley
+                        .rows
+                        .iter()
+                        .flat_map(|row| {
+                            row.glyphs
+                                .iter()
+                                .filter(|glyph| !glyph.chr.is_whitespace())
+                                .map(|glyph| glyph.logical_rect().translate(row.pos.to_vec2()))
+                        })
+                        .fold(egui::Rect::NOTHING, egui::Rect::union);
+                    Some(inked.translate(text.pos.to_vec2()))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{label} is not in the preview"))
+    };
+    let left = glyphs("plain paragraph").left();
+    let right = glyphs("paragraph right").right();
+    let middle = (left + right) / 2.0;
+    assert!(
+        right - left > preview.width() / 2.0 && preview.right() - right <= left - preview.left(),
+        "{left}..{right} of {preview:?}"
+    );
+    let mut found = Vec::new();
+    let mut check = |label: &str, actual: f32, wanted: f32| {
+        if (actual - wanted).abs() > TOLERANCE {
+            found.push(format!("{label}: {actual} instead of {wanted}"));
+        }
+    };
+    for label in [
+        "heading center",
+        "paragraph center",
+        "nested heading",
+        "bold center link",
+        "center tag",
+    ] {
+        check(label, glyphs(label).center().x, middle);
+    }
+    for label in ["heading right", "inner right"] {
+        check(label, glyphs(label).right(), right);
+    }
+    check("inner left", glyphs("inner left").left(), left);
+    let mut images = application
+        .editor_state
+        .editor_markdown
+        .image_rects(context.viewport_id(), &pane)
+        .to_vec();
+    images.sort_by(|a, b| a.top().total_cmp(&b.top()));
+    for image in &images[..2] {
+        assert_eq!(image.width(), IMAGE_WIDTH);
+    }
+    check("logo", images[0].center().x, middle);
+    check("badge", images[1].right(), right);
+    check("inside", images[2].center().x, middle);
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn 실제_markdown_미리보기는_가운데와_오른쪽_정렬_안의_긴_명령을_첫_글자부터_보이고_코드가_든_문단을_줄마다_정렬한다()
+ {
+    const COMMAND: &str = "curl -fsSL https://example.com/taide/install.sh | sh -s -- --channel stable --prefix /usr/local --with-command-line-tool --with-shell-completions --yes --verbose";
+    const CODE_PADDING: f32 = 12.0;
+    const CODE_SIDE_PADDING: f32 = 4.0;
+    const PARAGRAPH: &str = "Install the command line tool with <code>taide install</code> first, then open any folder with <code>taide open</code> and look at every changed file in the window that comes up, or read the guide.";
+    for (align, factor) in [("center", 0.5), ("right", 1.0)] {
+        let mut fixture = fixture_with_view_state(
+            "--native-inlay-hints",
+            false,
+            |_, _, _| true,
+            None,
+            "original rust",
+        );
+        let content = format!(
+            "above\n\n<div align=\"{align}\">\n\n```sh\n{COMMAND}\n```\n\n</div>\n\n<p align=\"{align}\">end mark</p>\n\n<p align=\"{align}\">{PARAGRAPH}</p>\n\nbelow\n"
+        );
+        let pane = open_align_preview(&mut fixture, &content);
+        let application = fixture.application.as_mut().unwrap();
+        let context = &fixture.context;
+        let preview = |application: &NativeApplication| {
+            application
+                .editor_state
+                .editor_markdown
+                .geometry(context.viewport_id(), &pane)
+                .2
+        };
+        wait(application, context, "aligned code", |application| {
+            preview(application).is_some()
+        });
+        let left = preview(application).unwrap().left();
+        let mut output = paint(application, context, Vec::new());
+        for _ in 0..SETTLE_FRAMES {
+            output = paint(application, context, Vec::new());
+        }
+        let texts = output
+            .shapes
+            .iter()
+            .filter(|shape| shape.clip_rect.left() >= left)
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text),
+                _ => None,
+            })
+            .map(|text| {
+                let glyphs = text
+                    .galley
+                    .rows
+                    .iter()
+                    .flat_map(|row| {
+                        row.glyphs
+                            .iter()
+                            .filter(|glyph| !glyph.chr.is_whitespace())
+                            .map(|glyph| {
+                                glyph
+                                    .logical_rect()
+                                    .translate(text.pos.to_vec2() + row.pos.to_vec2())
+                            })
+                    })
+                    .collect::<Vec<_>>();
+                (text.galley.job.text.trim().to_owned(), glyphs)
+            })
+            .collect::<Vec<_>>();
+        let bounds = |label: &str| {
+            texts
+                .iter()
+                .find(|(text, _)| text == label)
+                .unwrap_or_else(|| panic!("{label} is not in the preview"))
+                .1
+                .iter()
+                .copied()
+                .fold(egui::Rect::NOTHING, egui::Rect::union)
+        };
+        let (above, end, below) = (bounds("above"), bounds("end mark"), bounds("below"));
+        let command = bounds(COMMAND).left();
+        assert!(
+            (command - above.left() - CODE_PADDING).abs() <= 1.0,
+            "{align}: the command starts at {command}, the page at {}",
+            above.left()
+        );
+        let mut lines: Vec<egui::Rect> = Vec::new();
+        for glyph in texts
+            .iter()
+            .flat_map(|(_, glyphs)| glyphs)
+            .filter(|glyph| (end.bottom()..below.top()).contains(&glyph.center().y))
+        {
+            match lines
+                .iter_mut()
+                .find(|line| line.y_range().contains(glyph.center().y))
+            {
+                Some(line) => *line = line.union(*glyph),
+                None => lines.push(*glyph),
+            }
+        }
+        assert!(lines.len() > 1, "{align}: {lines:?}");
+        let anchor = |line: egui::Rect| line.left() + line.width() * factor;
+        for line in lines {
+            assert!(
+                (anchor(line) - anchor(end)).abs() <= CODE_SIDE_PADDING,
+                "{align}: {line:?} beside {end:?}"
+            );
+        }
+    }
 }

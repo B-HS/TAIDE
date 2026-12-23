@@ -1807,3 +1807,84 @@ fn 긴_범위_경로는_원본_truncate처럼_칩_폭을_채운_뒤_줄임표로
         "{line:?} in {available}"
     );
 }
+
+const LONG_RESULT: u32 = 60;
+const RESULTS_WHEEL: f32 = -600.0;
+const RESULTS_POINTER_FRACTION: f32 = 0.75;
+const SCROLL_SETTLE_SECONDS: f64 = 0.4;
+
+fn scroll_results(harness: &mut Harness) {
+    let position = pos2(
+        harness.screen.x / 2.0,
+        harness.screen.y * RESULTS_POINTER_FRACTION,
+    );
+    harness.frame(vec![Event::PointerMoved(position)]);
+    harness.frame(vec![Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, RESULTS_WHEEL),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    }]);
+    harness.wait(SCROLL_SETTLE_SECONDS);
+}
+
+fn list_offset(harness: &Harness, path: &str) -> Option<f32> {
+    let name = path.rsplit('/').next().unwrap();
+    let (header, ..) = harness.node(&format!("{name} {path} {LONG_RESULT}"))?;
+    Some(header.top() - results_top(harness))
+}
+
+fn row_top(harness: &Harness, line: u32) -> Option<f32> {
+    harness
+        .node(&format!("{line} a needle"))
+        .map(|(rect, ..)| rect.top())
+}
+
+#[test]
+fn 새로_실행한_검색은_목록_맨_위부터_보이고_결과를_이어_받는_동안에는_옮긴_스크롤을_그대로_둔다() {
+    const LAST_LINE: u32 = LONG_RESULT;
+    let mut harness = Harness::new(false);
+    harness.typed("needle");
+    show_results(&mut harness, &[("/repo/first.txt", LONG_RESULT)]);
+    harness.frame(Vec::new());
+    let top = list_offset(&harness, "/repo/first.txt").expect("the first header");
+    scroll_results(&mut harness);
+    assert_eq!(list_offset(&harness, "/repo/first.txt"), None);
+
+    show_results(&mut harness, &[("/repo/second.txt", LONG_RESULT)]);
+    harness.frame(Vec::new());
+    assert_eq!(list_offset(&harness, "/repo/second.txt"), Some(top));
+    harness.wait(SCROLL_SETTLE_SECONDS);
+    assert_eq!(list_offset(&harness, "/repo/second.txt"), Some(top));
+
+    scroll_results(&mut harness);
+    show_results(&mut harness, &[]);
+    harness.wait(SCROLL_SETTLE_SECONDS);
+    harness.enter();
+    let generation = harness.runs.last().unwrap().generation;
+    let session = harness.panel.session.clone();
+    let batch = |path: &str| SearchFileMatches {
+        path: path.into(),
+        matches: (1..=LONG_RESULT).map(found).collect(),
+    };
+    harness
+        .streams
+        .push(&session, generation, batch("/repo/third.txt"));
+    harness.wait(RESULT_FLUSH_INTERVAL * 2.0);
+    assert_eq!(list_offset(&harness, "/repo/third.txt"), Some(top));
+    scroll_results(&mut harness);
+    let scrolled = row_top(&harness, LAST_LINE / 2 + LAST_LINE / 4).expect("a scrolled row");
+    harness
+        .streams
+        .push(&session, generation, batch("/repo/fourth.txt"));
+    harness.wait(RESULT_FLUSH_INTERVAL * 2.0);
+    harness
+        .panel
+        .finish(&harness.streams, generation, Ok(LONG_RESULT * 2));
+    harness.wait(SCROLL_SETTLE_SECONDS);
+    assert_eq!(list_offset(&harness, "/repo/third.txt"), None);
+    assert_eq!(
+        row_top(&harness, LAST_LINE / 2 + LAST_LINE / 4),
+        Some(scrolled)
+    );
+}
