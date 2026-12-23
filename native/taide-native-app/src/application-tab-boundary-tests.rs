@@ -14,7 +14,7 @@ use taide_native_ui::shell::{
 const DEADLINE: Duration = Duration::from_secs(10);
 const SETTLE_FRAMES: usize = 4;
 const FIND_SLIDE_FRAMES: usize = 20;
-const SCREEN: egui::Vec2 = egui::vec2(1400.0, 1800.0);
+const SCREEN: egui::Vec2 = egui::vec2(1400.0, 3600.0);
 const RIGHT_FILE: &str = "right.txt";
 const RIGHT_TEXT: &str = "right body\n";
 const LEFT_TITLE: &str = "left-tab";

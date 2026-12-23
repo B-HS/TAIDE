@@ -12,7 +12,7 @@
 
 - 증상: `the explorer's new file was never created`(CI), `the explorer tree never took keyboard focus`(로컬). 12개 동시 72회 중 2회 재현.
 - 원인: 제품의 결함입니다. 편집기는 문서를 다 읽은 프레임에 초점을 한 번 요청합니다(`domains/editor.rs` 의 `self.focused` 비교). 앱을 켠 직후 문서가 늦게 열리면, 사용자가 이미 사이드바나 새 파일 이름 칸에 둔 초점을 가져가 이어서 친 글자가 편집기로 갑니다.
-- 처리: 초점을 주는 자리를 하나로 모으는 `fix-desktop-36`(documents 묶음)이 맡습니다. 병합한 뒤 같은 반복 실행으로 다시 확인하고 이 문서에 결과를 적습니다.
+- 고친 것: `fix-desktop-36` 이 초점을 주는 자리를 하나로 모았습니다(`native/taide-native-app/src/tab-focus.rs`). 탭이 보인 뒤 늦게 열린 편집기는, 사용자가 칸 밖의 글 입력을 쓰고 있으면 초점을 가져오지 않습니다. 병합한 뒤(`8e01710f`) 24개 동시 240회 반복이 모두 통과했습니다.
 
 ## 3. `실제_app은_이름이_바뀌기_전_uri의_진단을_새_파일에_붙이지_않는다` (앱)
 
