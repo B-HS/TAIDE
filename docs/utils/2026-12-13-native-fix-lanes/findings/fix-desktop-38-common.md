@@ -129,9 +129,8 @@
 
 ### m38-scroll-fade. 스크롤되는 목록의 위아래(좌우) 끝에서 글자가 흐려짐
 
-- 어디서 나왔나: `docs/quality-assurance/2026-12-23-native-lane-fix-desktop-28-settings.md` 8절. egui 의 기본 `spacing.scroll.fade` 가 스크롤 영역의 끝을 배경색으로 덮습니다. 원본에는 없습니다. `fix-desktop-28` 은 설정 화면과 세 편집기에서만 `scroll.fade.strength = 0.0` 으로 껐습니다.
-- 할 일: 앱의 공용 style 을 정하는 한 자리에서 끄고, 화면마다 따로 끈 줄은 지웁니다. 원본이 끝을 흐리게 하는 자리(CSS mask 나 gradient)가 있는지 old-taide 에서 rg 로 찾아, 있으면 그 자리는 원본대로 둡니다. 편집기 본문의 스크롤 그림자는 Monaco 의 것이라 그대로 둡니다.
-- 확인: 탐색기, 검색 결과, Git 목록, 명령 팔레트, 메뉴의 스크롤 중간 상태를 드라이버로 찍습니다.
+- `fix-desktop-30` 이 앱 시작에서 `disable_scroll_fade`(앱의 presentation.rs, application.rs)로 전체를 껐습니다. 기준 커밋에 들어 있습니다.
+- 할 일: `fix-desktop-28` 이 화면마다 따로 끈 줄(`scroll.fade.strength = 0.0`)이 이제 필요 없는지 rg 로 찾아 지우고, 명령 팔레트·메뉴·탐색기의 스크롤 중간 상태를 드라이버로 한 번 찍어 흐려지지 않는 것을 확인합니다.
 
 ### m38-terminal-ime-rect. 터미널에서 한자·일본어 후보 창이 커서가 아니라 터미널 전체를 기준으로 뜸
 

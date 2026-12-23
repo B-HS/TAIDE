@@ -67,3 +67,18 @@
 - 원인(점검자): /Users/hyunseokbyun/development/TAIDE/native/taide-native-app/src/editor-symbols.rs:167 의 observe 가 revision 이 바뀌면 entry.model = None 으로 지우고 400ms 뒤에야 다시 요청함. model()(308행)도 현재 revision 을 설명하는 모델만 돌려주므로 이전 목록을 쓸 길이 없음.
 - 고치는 방법(점검자 제안): 같은 문서와 언어에서 revision 만 바뀐 경우 이전 모델을 보관하고, 아웃라인과 경로 표시줄에는 새 응답이 올 때까지 그 모델을 줌. 이동할 위치는 편집분을 반영하거나 현재 문서 길이로 자름.
 - 재현 확인자의 근거: 재현했습니다. symbols.ts에서 공백 한 자를 치면 바로 아웃라인이 "이 파일에 심볼이 없습니다"가 되고 경로 표시줄의 Circle > scale > next가 사라집니다(audit-search/shots/verify-o1-t0.png). 잠시 뒤에는 다시 채워지고, 135ms 간격으로 8자를 친 직후에도 비어 있습니다(verify-o1-typing.png). 원본 document-symbol-session-waiters.ts의 loadDocumentSymbolsForPath는 400ms debounce 뒤 새 응답이 올 때만 onLoaded를 불러 그동안 이전 목록이 남습니다(outline-panel-container.tsx:41, 57, breadcrumbs-bar.tsx:76, 175). native는 editor-symbols.rs:163-176에서 revision이 바뀌면 model을 None으로 지웁니다. 중복 기록은 없습니다.
+
+## 메인이 더한 항목
+
+앞 lane 이 "다른 묶음"으로 넘긴 것입니다. 위 항목과 같은 방법으로 고치고 idStatus 에 적습니다.
+
+### m37-minimap-scrollbar-drag. minimap 이 켜진 편집기(기본값)에서 세로 스크롤 막대를 끌 수 없음
+
+- 어디서 나왔나: `docs/quality-assurance/2026-12-23-native-lane-fix-desktop-30-git.md` 12절 "다른 묶음에 넘기는 것". 편집기의 입력 범위(`ui.interact`, editor_surface.rs 의 `uncovered_right`)가 minimap 왼쪽에서 끝나, 맨 오른쪽 14px 의 스크롤 막대 띠는 누를 수도 끌 수도 없고 포인터를 올려도 막대가 나타나지 않습니다. minimap 을 끄면 끌립니다. 원본은 minimap 이 있어도 끌 수 있습니다.
+- 할 일: 스크롤 막대 띠를 minimap 과 따로 입력으로 받습니다. minimap 위의 누름과 끌기(슬라이더)는 그대로이고, 띠를 누르는 것이 본문의 커서를 옮기면 안 됩니다. hover 때 나타남, 빈 자리 누르면 그 위치로 이동, 끄는 중 창 밖으로 나감을 Monaco(verticalScrollbar.js, abstractScrollbar.js)와 같게 합니다. minimap 을 끈 편집기와 diff 의 동작은 바뀌지 않아야 합니다.
+- 확인: 드라이버로 기본 설정에서 띠를 끌어 스크롤되는 것을 찍습니다.
+
+### m37-reveal-width. 긴 줄의 오른쪽 결과로 이동하면 minimap 밑에 놓일 수 있음
+
+- 어디서 나왔나: 같은 문서. `NativeEditor::reveal`(찾기, 줄로 이동)이 가로 스크롤을 정할 때 minimap 과 overview ruler 의 폭을 빼지 않습니다. 코드로만 확인했습니다.
+- 할 일: 재현해 보고 맞으면 입력 때의 가로 따라가기(`horizontal_view`)와 같은 폭을 씁니다. 재현되지 않으면 refuted 로 적습니다.
