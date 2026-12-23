@@ -347,6 +347,8 @@ impl NativeApplication {
         let mut terminal_views = crate::terminal_surface::Views::default();
         terminal_views.set_palette(&terminal_appearance)?;
         egui.add_plugin(crate::terminal_surface::ImmediateInput::default());
+        #[cfg(target_os = "macos")]
+        egui.add_plugin(crate::emoji_glyphs::Sprites::default());
         let terminals = Arc::new(crate::terminal_tabs::Tabs::new(
             services.clone(),
             crate::terminal_host::Limits {

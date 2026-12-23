@@ -92,15 +92,16 @@ fn 실행중_history_확대는_기존_줄을_유지하고_새_상한까지_쌓�
 }
 
 #[test]
-fn 예산을_넘는_history는_거절하고_core를_그대로_둔다() {
+fn 예산을_넘는_history도_받아들이고_쌓인_줄을_그대로_둔다() {
     let mut terminal = core();
     print_lines(&mut terminal, "line", PRINTED_LINES);
-    let before = terminal.grid().unwrap().history_size();
-    assert!(terminal.set_history(OVER_BUDGET_HISTORY).is_err());
-    assert_eq!(terminal.history(), HISTORY);
-    assert_eq!(terminal.grid().unwrap().history_size(), before);
-    terminal.advance(b"after\r\n").unwrap();
-    assert!(all_text(&terminal).contains("after"));
+    let before = all_text(&terminal);
+    assert!(terminal.set_history(OVER_BUDGET_HISTORY).unwrap());
+    assert_eq!(terminal.history(), OVER_BUDGET_HISTORY);
+    assert_eq!(all_text(&terminal), before);
+    print_lines(&mut terminal, "after", HISTORY * 2);
+    assert!(all_text(&terminal).starts_with(&before.trim_end().to_string()));
+    assert!(all_text(&terminal).contains(&format!("after-{}", HISTORY * 2 - 1)));
 }
 
 #[test]
@@ -132,7 +133,7 @@ fn 잘린_줄의_osc133_블록은_command_blocks에서_빠진다() {
 }
 
 #[test]
-fn shared_history는_같은값_실패상태_거절값을_다시_적용하지_않는다() {
+fn shared_history는_같은값과_실패상태에서_다시_적용하지_않고_큰값도_받아들인다() {
     let terminal = SharedTerminal::new(
         Size {
             columns: COLUMNS,
@@ -150,9 +151,9 @@ fn shared_history는_같은값_실패상태_거절값을_다시_적용하지_않
     assert!(!terminal.configure_history(HISTORY).unwrap());
     assert!(terminal.configure_history(SHRUNK_HISTORY).unwrap());
     assert_eq!(history(), SHRUNK_HISTORY);
-    assert!(terminal.configure_history(OVER_BUDGET_HISTORY).is_err());
+    assert!(terminal.configure_history(OVER_BUDGET_HISTORY).unwrap());
     assert!(!terminal.configure_history(OVER_BUDGET_HISTORY).unwrap());
-    assert_eq!(history(), SHRUNK_HISTORY);
+    assert_eq!(history(), OVER_BUDGET_HISTORY);
     assert!(terminal.configure_history(GROWN_HISTORY).unwrap());
     assert_eq!(history(), GROWN_HISTORY);
     terminal.fail_and_stop(Failure::Delivery).unwrap();

@@ -84,7 +84,11 @@ fn 실제_core의_정규화는_grid와_같은_parser에서_순서_문자경계_�
         .advance_outcome(&vec![b'x'; Limits::default().feed_bytes])
         .unwrap();
     overflow.advance_outcome(b"y").unwrap();
-    assert!(overflow.flush_sync_outcome().is_err());
-    assert!(overflow.grid().is_err());
-    assert!(overflow.advance_outcome(b"must-not-resume").is_err());
+    let flushed = overflow.flush_sync_outcome().unwrap();
+    assert!(flushed.text.len() < Limits::default().feed_bytes);
+    assert!(flushed.text.ends_with("xy"));
+    assert!(flushed.overlap.is_empty());
+    let resumed = overflow.advance_outcome(b"resumed").unwrap();
+    assert_eq!(resumed.text, "resumed");
+    assert!(resumed.overlap.ends_with("xy"));
 }

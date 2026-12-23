@@ -4,7 +4,7 @@
 
 root inline 크기, Vec/VecDeque/String capacity, Box allocation과 중첩 field, Arc allocation layout/중복 참조, HashMap/HashSet의 공개 capacity에 해당하는 entry payload를 합산합니다. Arc counter/header layout은 설치된 Rust alloc source의 두 atomic counter와 data alignment를 기준으로 합니다. borrow된 reference/Cow payload는 소유 비용을 더하지 않습니다.
 
-field 방문은 명시적 work queue이며 primitive-only vector는 element별 방문을 생략합니다. RefCell/Mutex/RwLock의 guard가 필요한 subtree는 guard 수명 안에서만 순회합니다. mutable borrow·잠금·poison·byte/visit cap·내부 allocation 실패는 오류로 반환하며 unsafe·강제 잠금 해제는 사용하지 않습니다. custom RetainedBytes 구현은 방문하는 field와 공유 allocation identity의 정확성을 보장해야 합니다.
+field 방문은 명시적 work queue이며 primitive-only vector는 element별 방문을 생략합니다. `None`처럼 소유한 것이 없는 값(`is_vacant`)은 큐에 넣지 않고 방문 수에도 넣지 않습니다. RefCell/Mutex/RwLock의 guard가 필요한 subtree는 guard 수명 안에서만 순회합니다. mutable borrow·잠금·poison·byte/visit cap·내부 allocation 실패는 오류로 반환하며 unsafe·강제 잠금 해제는 사용하지 않습니다. custom RetainedBytes 구현은 방문하는 field와 공유 allocation identity의 정확성을 보장해야 합니다.
 
 ## 사용
 

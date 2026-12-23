@@ -2981,3 +2981,140 @@ fn 실제_app_터미널_끌기는_위쪽_가장자리_밖에_머무는_동안_�
     let area = selected_area(application, &output, last_row);
     assert!(area.top() <= top.center().y, "{area:?} {top:?}");
 }
+
+const FLOOD_LINES: usize = 12_000;
+const FLOOD_LINE: &str = "build log line";
+const FLOOD_DONE: &str = "flood-done";
+const FLOOD_ANSWER: &str = "same shell answers";
+const LARGEST_SCROLLBACK: u32 = 100_000;
+const EUC_KR_LINE: &[u8] = b"\xb7\xce\xb1\xd7 \xc7\xd1 \xc1\xd9\n";
+
+fn flood_shell(directory: &std::path::Path) -> String {
+    let log = directory.join("euc-kr.log");
+    std::fs::write(&log, EUC_KR_LINE.repeat(FLOOD_LINES)).unwrap();
+    let path = directory.join("flood-shell");
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\nstty -echo\ncat '{}'\nhead -c {FLOOD_LINES} /dev/zero | tr '\\0' '\\7'\nseq -f '{FLOOD_LINE} %.0f' {FLOOD_LINES}\nprintf '{FLOOD_DONE}\\n'\nexec /bin/cat\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(EXECUTABLE_MODE)).unwrap();
+    path.to_str().unwrap().into()
+}
+
+fn launch_flooded(
+    name: &str,
+    scrollback: Option<u32>,
+) -> (Terminals, Arc<crate::terminal_host::Session>) {
+    let mut terminals = launch_terminals(name, 1);
+    let shell = flood_shell(&terminals.fixture.directory);
+    let application = terminals.fixture.application.as_mut().unwrap();
+    {
+        let mut settings = application.services.state.settings.write();
+        settings.shell_override = Some(shell);
+        if let Some(lines) = scrollback {
+            settings.terminal_scrollback = lines;
+        }
+    }
+    let (project, tab) = (&terminals.project, &terminals.tabs[0]);
+    step_until(
+        application,
+        &terminals.context,
+        "flooded terminal",
+        |application, _| {
+            session(application, project, tab)
+                .is_some_and(|session| screen_text(&session).contains(FLOOD_DONE))
+        },
+    );
+    let session = session(application, project, tab).unwrap();
+    (terminals, session)
+}
+
+#[test]
+fn 실제_app_터미널은_긴_출력과_euc_kr과_몰린_벨_뒤에도_설정한_줄을_남기고_같은_셸로_답한다() {
+    use taide_native_terminal::GridDimensions;
+    for scrollback in [None, Some(LARGEST_SCROLLBACK)] {
+        let (mut terminals, first) = launch_flooded("terminal-flood", scrollback);
+        let application = terminals.fixture.application.as_mut().unwrap();
+        let configured = application
+            .services
+            .state
+            .settings
+            .read()
+            .terminal_scrollback as usize;
+        let (history, kept) = first
+            .snapshot(|snapshot| {
+                (
+                    snapshot.core.history(),
+                    snapshot.core.grid().unwrap().history_size(),
+                )
+            })
+            .unwrap();
+        assert_eq!(history, configured);
+        assert!(kept <= configured && kept >= configured.min(FLOOD_LINES));
+        type_line(&first, &application.services, &format!("{FLOOD_ANSWER}\n"));
+        step_until(
+            application,
+            &terminals.context,
+            "answer after the flood",
+            |_, _| screen_text(&first).contains(FLOOD_ANSWER),
+        );
+        assert_eq!(first.failure(), None);
+        assert_eq!(
+            first.snapshot(|snapshot| snapshot.phase).unwrap(),
+            taide_native_terminal::session::Phase::Running
+        );
+        assert_eq!(
+            session(application, &terminals.project, &terminals.tabs[0])
+                .unwrap()
+                .id(),
+            first.id()
+        );
+    }
+}
+
+#[test]
+fn 실제_app_터미널_전체_선택_복사는_되돌려보기를_가득_채운_글을_모두_담는다() {
+    let (mut terminals, first) = launch_flooded("terminal-copy-all", None);
+    let application = terminals.fixture.application.as_mut().unwrap();
+    let context = &terminals.context;
+    step_until(application, context, "terminal focus", |application, _| {
+        wants_option_as_alt(application, egui::ViewportId::ROOT)
+    });
+    step(
+        application,
+        context,
+        super::inlay_hints_tests::key(
+            egui::Key::A,
+            egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND,
+        ),
+    );
+    let output = step(application, context, vec![egui::Event::Copy]);
+    let copied = output
+        .platform_output
+        .commands
+        .iter()
+        .find_map(|command| match command {
+            egui::OutputCommand::CopyText(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .expect("the whole scrollback reaches the clipboard");
+    let kept = first
+        .snapshot(|snapshot| {
+            use taide_native_terminal::GridDimensions;
+            snapshot.core.grid().unwrap().history_size()
+        })
+        .unwrap();
+    assert!(copied.lines().count() >= kept);
+    assert!(copied.contains(&format!(
+        "\n{FLOOD_LINE} {}\n{FLOOD_LINE} {FLOOD_LINES}\n{FLOOD_DONE}",
+        FLOOD_LINES - 1
+    )));
+}
+
+#[cfg(target_os = "macos")]
+#[path = "application-terminal-display-tests.rs"]
+mod display_tests;

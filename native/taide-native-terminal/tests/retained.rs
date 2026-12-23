@@ -21,7 +21,7 @@ const HISTORY: usize = 8;
 const STRING_CAPACITY: usize = 8192;
 const TITLE_BYTES: usize = 2048;
 const STACK_DEPTH: usize = 4096;
-const HANDOFF_MARGIN: usize = 1024;
+const VISITS: usize = 1_000_000;
 const SYNC_BUFFER_BYTES: usize = 2 * 1024 * 1024;
 const PRIVATE_MARKER: &str = "synthetic-private-marker";
 
@@ -49,7 +49,7 @@ fn report<T: RetainedBytes>(value: &T) -> taide_native_retained::Report {
         value,
         RetainedLimits {
             bytes: Limits::default().retained_bytes,
-            visits: Limits::default().retained_visits,
+            visits: VISITS,
         },
     )
     .unwrap()
@@ -238,30 +238,8 @@ fn 실제_graph는_cache_shared_parser_query와_retained_실패를_계산한다(
         .contains("synthetic-private")
     );
 
-    assert!(
-        TerminalCore::new(
-            size,
-            HISTORY,
-            Limits {
-                retained_bytes: baseline.bytes - 1,
-                ..Limits::default()
-            }
-        )
-        .is_err()
-    );
-    assert!(
-        TerminalCore::new(
-            size,
-            HISTORY,
-            Limits {
-                retained_visits: 1,
-                ..Limits::default()
-            }
-        )
-        .is_err()
-    );
     let limited = Limits {
-        retained_bytes: baseline.bytes + HANDOFF_MARGIN,
+        retained_bytes: baseline.bytes - 1,
         ..Limits::default()
     };
     let mut growing = TerminalCore::new(size, HISTORY, limited).unwrap();
@@ -269,20 +247,24 @@ fn 실제_graph는_cache_shared_parser_query와_retained_실패를_계산한다(
         "\x1b]8;id=synthetic;https://example.invalid/{}\x07x",
         "s".repeat(TITLE_BYTES)
     );
-    assert!(growing.advance_outcome(large_link.as_bytes()).is_err());
-    assert!(growing.grid().is_err());
-    assert!(growing.advance(b"later").is_err());
-    assert!(growing.retained().unwrap().bytes < baseline.bytes);
+    growing.advance_outcome(large_link.as_bytes()).unwrap();
+    growing.advance(b"later\r\n1\r\n2\r\n3\r\n4").unwrap();
+    assert_eq!(growing.history(), HISTORY);
+    assert_eq!(growing.grid().unwrap().history_size(), 0);
     let mut resized = TerminalCore::new(size, HISTORY, limited).unwrap();
-    assert!(
-        resized
-            .resize(Size {
-                columns: COLUMNS,
-                rows: CACHE_ROWS
-            })
-            .is_err()
+    resized
+        .resize(Size {
+            columns: COLUMNS,
+            rows: CACHE_ROWS,
+        })
+        .unwrap();
+    assert_eq!(
+        resized.grid().unwrap().screen_lines(),
+        usize::from(CACHE_ROWS)
     );
+    resized.retire();
     assert!(resized.content().is_err());
+    assert!(resized.retained().unwrap().bytes < baseline.bytes);
     let mut query_limit = TerminalCore::new(
         size,
         HISTORY,
@@ -292,6 +274,6 @@ fn 실제_graph는_cache_shared_parser_query와_retained_실패를_계산한다(
         },
     )
     .unwrap();
-    assert!(query_limit.advance(b"\x1b]4;1;?\x07").is_err());
-    assert!(query_limit.grid().is_err());
+    assert!(query_limit.advance(b"\x1b]4;1;?\x07").unwrap().is_empty());
+    assert!(query_limit.grid().is_ok());
 }

@@ -88,6 +88,8 @@ const AUXILIARY_SCREEN: [f32; 2] = [1000.0, 700.0];
 
 갱신(2026-12-23): `line_text`로 그리는 글에 `TextFormat`의 `underline`·`strikethrough`를 주지 않습니다. epaint가 줄 상자 바닥에 긋고 글자와 함께 더 내려가므로, 마크다운 미리보기처럼 baseline에서 직접 긋습니다(`UI/editor-markup-text.rs` `paint_decorations`).
 
+갱신(2026-12-23): 이모지는 앱의 `src/emoji-glyphs.rs`가 프레임 끝에서 모든 `Shape::Text`에 컬러 그림으로 얹습니다. 글을 그리는 쪽에서 따로 처리하지 않습니다. 이모지 글자의 glyph는 폭만 있고 비어 있습니다(QA `docs/quality-assurance/2026-12-23-native-lane-fix-desktop-34-display.md` 3절).
+
 ### 1.5 테스트 이름은 한국어
 
 - 테스트 함수 이름은 한국어 snake_case 식별자입니다. Rust는 유니코드 식별자를 허용합니다.

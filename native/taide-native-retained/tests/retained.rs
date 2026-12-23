@@ -221,6 +221,39 @@ fn work_queue는_깊은_owned_tree를_작은_stack에서_읽고_scalar_vector를
     thread.join().unwrap();
 }
 
+#[derive(RetainedBytes)]
+struct Sparse {
+    character: char,
+    extra: Option<Arc<String>>,
+    pair: (u32, Option<String>),
+    slots: [Option<String>; 2],
+}
+
+#[test]
+fn 소유한_것이_없는_값은_방문하지_않고_채워진_값만_방문한다() {
+    let sparse = |extra: Option<Arc<String>>| Sparse {
+        character: 'a',
+        extra,
+        pair: (0, None),
+        slots: [None, None],
+    };
+    let mut cells = (0..DEPTH).map(|_| sparse(None)).collect::<Vec<_>>();
+    let empty = measure(&cells, limits()).unwrap();
+    assert_eq!(empty.visits, 1);
+    assert_eq!(
+        empty.bytes,
+        size_of_val(&cells) + cells.capacity() * size_of::<Sparse>()
+    );
+    assert!(cells.iter().all(|cell| cell.character == 'a'));
+    cells[PREFIX] = sparse(Some(Arc::new(String::with_capacity(CAPACITY))));
+    cells[CAPACITY].pair.1 = Some(String::with_capacity(CAPACITY));
+    cells[DEPTH - 1].slots[1] = Some(String::with_capacity(CAPACITY));
+    let filled = measure(&cells, limits()).unwrap();
+    assert_eq!(filled.shared_allocations, 1);
+    assert!(filled.bytes >= empty.bytes + CAPACITY * 3);
+    assert!(filled.visits > 1 && filled.visits < PREFIX);
+}
+
 struct Overflow;
 impl RetainedBytes for Overflow {
     fn visit<'value>(&'value self, visitor: &mut Visitor<'value, '_>) -> Result<(), Error> {

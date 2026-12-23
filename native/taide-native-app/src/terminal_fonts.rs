@@ -116,7 +116,7 @@ impl Loader {
         if !tasks.spawn_transient("native-terminal-font-request", async move {
             let result = supervisor
                 .run_blocking_result("native-terminal-font-load", move || {
-                    prepare_requested(&source(), &requested)
+                    prepare_shown(&source(), &requested)
                 })
                 .await;
             drop(sender.send(result));
@@ -149,7 +149,18 @@ impl Loader {
 }
 
 pub(crate) fn load(families: &Families) -> AppResult<Prepared> {
-    prepare_requested(&crate::system_fonts::database(), families)
+    prepare_shown(&crate::system_fonts::database(), families)
+}
+
+fn prepare_shown(database: &Database, families: &Families) -> AppResult<Prepared> {
+    let prepared = prepare_requested(database, families)?;
+    #[cfg(target_os = "macos")]
+    let prepared = {
+        let mut prepared = prepared;
+        crate::emoji_glyphs::install(&mut prepared.definitions);
+        prepared
+    };
+    Ok(prepared)
 }
 
 pub(crate) fn named(database: &Database, name: &str, weight: Weight) -> Option<ID> {
@@ -321,6 +332,14 @@ pub(crate) fn styled_family(is_bold: bool, is_italic: bool) -> FontFamily {
         (true, true) => FontFamily::Name(BOLD_ITALIC_FAMILY.into()),
         (false, false) => family(),
     }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn is_terminal(shown: &FontFamily) -> bool {
+    *shown == family()
+        || STYLES
+            .into_iter()
+            .any(|(is_bold, is_italic)| *shown == styled_family(is_bold, is_italic))
 }
 
 fn styled_face(

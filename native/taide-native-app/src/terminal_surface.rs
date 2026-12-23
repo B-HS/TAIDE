@@ -54,6 +54,7 @@ const MEASURED_CHARACTER: char = 'W';
 const MIN_COLUMNS: u16 = 3;
 const MIN_ROWS: u16 = 2;
 const INPUT_BYTES: usize = 64 * 1024;
+const SELECTION_BYTES: usize = 64 * 1024 * 1024;
 const INPUT_RECEIPTS: usize = 64;
 const QUEUED_INPUT_BYTES: usize = INPUT_RECEIPTS * (INPUT_BYTES + size_of::<PendingInput>());
 const FOCUS_REPORT_BYTES: usize = INPUT_BYTES;
@@ -1312,7 +1313,7 @@ fn terminal_context_menu(
             reconcile_view(state.core, view)?;
             view.selection
                 .as_ref()
-                .map(|selection| state.core.selection_text(selection, INPUT_BYTES))
+                .map(|selection| state.core.selection_text(selection, SELECTION_BYTES))
                 .transpose()
                 .map(|text| text.flatten().is_some_and(|text| !text.is_empty()))
         })??;
@@ -1577,7 +1578,7 @@ fn apply_menu_effect(
                 reconcile_view(state.core, view)?;
                 view.selection
                     .as_ref()
-                    .map(|selection| state.core.selection_text(selection, INPUT_BYTES))
+                    .map(|selection| state.core.selection_text(selection, SELECTION_BYTES))
                     .transpose()
                     .map(Option::flatten)
             })?? {
@@ -4201,7 +4202,7 @@ fn handle_input(
             let Some(selection) = &view.selection else {
                 return Ok(None);
             };
-            snapshot.core.selection_text(selection, INPUT_BYTES)
+            snapshot.core.selection_text(selection, SELECTION_BYTES)
         }) {
             Ok(Ok(Some(text))) => ui.ctx().copy_text(text),
             Ok(Ok(None)) => {}

@@ -175,7 +175,7 @@ fn 단일_core는_grid_mode_damage_분할_효과_상한과_명시적_폐기를_�
     );
     assert_eq!(whole.grid().unwrap().columns(), usize::from(NARROW_COLUMNS));
     assert!(TerminalCore::new(Size { columns: 1, ..size }, HISTORY, limits).is_err());
-    assert!(TerminalCore::new(size, usize::MAX, limits).is_err());
+    assert!(TerminalCore::new(size, usize::MAX, limits).is_ok());
     let mut count_limit = TerminalCore::new(
         size,
         HISTORY,
@@ -185,9 +185,16 @@ fn 단일_core는_grid_mode_damage_분할_효과_상한과_명시적_폐기를_�
         },
     )
     .unwrap();
-    assert!(count_limit.advance(b"\x07\x07").is_err());
-    assert!(count_limit.content().is_err());
-    assert!(count_limit.advance(b"later").is_err());
+    assert_eq!(
+        effects(
+            count_limit
+                .advance(b"\x1b]2;old\x07\x07\x1b]2;new\x07")
+                .unwrap()
+        ),
+        ["title:new"]
+    );
+    count_limit.advance(b"later").unwrap();
+    assert_eq!(count_limit.grid().unwrap()[Line(0)][Column(0)].c, 'l');
     let mut byte_limit = TerminalCore::new(
         size,
         HISTORY,
@@ -197,8 +204,8 @@ fn 단일_core는_grid_mode_damage_분할_효과_상한과_명시적_폐기를_�
         },
     )
     .unwrap();
-    assert!(byte_limit.advance(b"\x1b]2;ab\x07").is_err());
-    assert!(byte_limit.grid().is_err());
+    assert!(byte_limit.advance(b"\x1b]2;ab\x07kept").unwrap().is_empty());
+    assert_eq!(byte_limit.grid().unwrap()[Line(0)][Column(0)].c, 'k');
     let mut sync = TerminalCore::new(size, HISTORY, limits).unwrap();
     assert!(
         sync.advance(b"\x1b[?2026h\x1b]2;sync\x07synced")
