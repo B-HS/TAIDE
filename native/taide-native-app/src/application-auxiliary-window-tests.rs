@@ -287,11 +287,12 @@ fn 실제_app_보조_창은_viewport로_복원되어_자기_셸과_키맵과_닫
     assert!(!root_texts.iter().any(|text| text == "other.txt"));
     if application.shell.has_title_bar {
         let separator = presentation::message(&application.locale, "window.titleSeparator", &[]);
-        let title = format!("notes.txt {separator} alpha");
+        let texts = viewports.borrow().texts(first);
         assert!(
-            viewports.borrow().shows(first, &title),
-            "{:?}",
-            viewports.borrow().texts(first)
+            texts
+                .windows(3)
+                .any(|texts| *texts == ["notes.txt", separator.as_str(), "alpha"]),
+            "{texts:?}"
         );
     }
 

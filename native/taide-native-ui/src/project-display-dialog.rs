@@ -457,7 +457,11 @@ impl ProjectDisplayDialog {
                 .lane
                 .map_or(colors.muted, |lane| colors.rail.lanes[lane]);
             paint_project_glyph(ui, &painter, rect, &preview, color, icon);
-            ui.add(small_text(&self.name, colors.foreground).truncate());
+            ui.add(
+                small_text(&self.name, colors.foreground)
+                    .truncate()
+                    .show_tooltip_when_elided(false),
+            );
         });
     }
 }

@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use egui::{Color32, Rect};
 
-use super::{Lucide, paint};
+use super::{Lucide, paint, raster};
 
 const ICON_SIDE: f32 = 16.0;
 const SCREEN_SIDE: f32 = 400.0;
@@ -201,4 +201,23 @@ fn 화면이_함께_쓰는_아이콘은_원본_lucide_react의_도형을_그대�
             "{icon:?}"
         );
     }
+}
+
+const ONE_PIXEL_STROKE_SIDE: u32 = 12;
+const X_ARM: f32 = 12.0 * std::f32::consts::SQRT_2 / 2.0;
+const X_AREA: f32 = 2.0 * X_ARM + std::f32::consts::FRAC_PI_4 * 2.0 - 1.0;
+const AREA_TOLERANCE: f32 = 0.06;
+
+#[test]
+fn 한_화소_굵기의_선도_원본_화면처럼_덮은_넓이만큼_칠한다() {
+    let pixmap = raster(Lucide::X, ONE_PIXEL_STROKE_SIDE).unwrap();
+    let covered = pixmap
+        .pixels()
+        .iter()
+        .map(|pixel| f32::from(pixel.alpha()) / f32::from(u8::MAX))
+        .sum::<f32>();
+    assert!(
+        (covered / X_AREA - 1.0).abs() <= AREA_TOLERANCE,
+        "size-3 X covers {covered} pixels instead of {X_AREA}"
+    );
 }

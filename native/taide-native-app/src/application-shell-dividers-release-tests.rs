@@ -1,5 +1,6 @@
 use super::shell_dividers_tests::{
-    Axis, Painted, Surface, leftmost, release_cases, release_findings, tall_dividers,
+    Axis, Painted, Surface, is_divider_color, leftmost, release_cases, release_findings,
+    tall_dividers,
 };
 use super::shell_layout_tests::{TwoSlots, two_slots};
 use crate::application::NativeApplication;
@@ -26,7 +27,7 @@ pub(in crate::application) fn row_divider(
         .iter()
         .filter_map(|clipped| match &clipped.shape {
             egui::Shape::Rect(shape)
-                if colors.contains(&shape.fill)
+                if is_divider_color(shape.fill, colors)
                     && shape.rect.height() <= RESIZE_HIT_SIZE
                     && (shape.rect.left() - span.min).abs() <= SAME_SPAN
                     && (shape.rect.right() - span.max).abs() <= SAME_SPAN =>

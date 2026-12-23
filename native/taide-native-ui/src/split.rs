@@ -1,10 +1,15 @@
-use egui::{CursorIcon, Id, InteractOptions, PointerButton, Rect, Response, Sense, Ui, pos2};
+use egui::{
+    Color32, CursorIcon, Id, InteractOptions, PointerButton, Rect, Response, Sense, Ui, pos2,
+};
 use taide_model::layout::SplitDir;
 
 pub const MIN_PANE_SIZE: f32 = 120.0;
 pub const RESIZE_HIT_SIZE: f32 = 8.0;
 pub const PERCENT_TOTAL: f32 = 100.0;
 pub const KEYBOARD_RESIZE_STEP: f32 = 8.0;
+/// How far an arrow key moves a separator (react-resizable-panels `onDocumentKeyDown`), in percent
+/// of the panels it divides.
+pub const KEYBOARD_RESIZE_PERCENT: f32 = 5.0;
 const DIVIDER_POINTER_SALT: &str = "divider-pointer";
 
 /// The original `PaneSeparator` cursor (`pane-separator.tsx` 18): `col-resize` between panes side
@@ -34,6 +39,17 @@ pub fn is_divider_ring(response: &Response, line: Rect) -> bool {
         || response
             .hover_pos()
             .is_some_and(|pointer| line.contains(pointer))
+}
+
+/// The color of a divider's `line` this frame: `border`, or `ring` while [`is_divider_ring`],
+/// changing over the 150ms of `pane-separator.tsx` 18's `transition-colors`.
+pub fn divider_color(response: &Response, line: Rect, border: Color32, ring: Color32) -> Color32 {
+    let target = if is_divider_ring(response, line) {
+        ring
+    } else {
+        border
+    };
+    crate::button_color_motion::animate_by_id(&response.ctx, response.id, target)
 }
 
 /// Senses pointer hover and drags over `hit` for the divider whose keyboard handle is `handle`,
@@ -140,7 +156,11 @@ pub fn child_rects(rect: Rect, dir: SplitDir, sizes: &[f32], thickness: f32) -> 
         .collect()
 }
 
-pub fn resized_pair(
+/// `adjustLayoutByDelta` (react-resizable-panels) for panels that have a minimum size alone: moving
+/// `divider` by `delta` points from the layout `sizes` grows the panel on one side of it and
+/// shrinks the ones on the other side, the nearest first, each down to [`MIN_PANE_SIZE`].
+/// `content_extent` is the length the panels share, their dividers left out.
+pub fn resized_layout(
     sizes: &[f32],
     divider: usize,
     delta: f32,
@@ -154,11 +174,20 @@ pub fn resized_pair(
         return None;
     }
     let mut result = normalized_sizes(sizes, sizes.len());
-    let pair_total = result[divider] + result[divider + 1];
-    let minimum = (MIN_PANE_SIZE / content_extent * PERCENT_TOTAL).min(pair_total / 2.0);
-    let left = (result[divider] + delta / content_extent * PERCENT_TOTAL)
-        .clamp(minimum, pair_total - minimum);
-    result[divider] = left;
-    result[divider + 1] = pair_total - left;
+    let minimum = MIN_PANE_SIZE / content_extent * PERCENT_TOTAL;
+    let (grown, shrunk): (usize, Vec<usize>) = if delta > 0.0 {
+        (divider, (divider + 1..result.len()).collect())
+    } else {
+        (divider + 1, (0..=divider).rev().collect())
+    };
+    let mut remaining = (delta / content_extent * PERCENT_TOTAL).abs();
+    let mut moved = 0.0;
+    for index in shrunk {
+        let taken = (result[index] - minimum).clamp(0.0, remaining);
+        result[index] -= taken;
+        remaining -= taken;
+        moved += taken;
+    }
+    result[grown] += moved;
     Some(result)
 }

@@ -20,11 +20,13 @@ fn colors() -> ShellColors {
         background: COLOR,
         foreground: COLOR,
         sidebar: SIDEBAR,
+        explorer: COLOR,
         muted: MUTED,
         section_header: COLOR,
         border: COLOR,
         focus_border: COLOR,
         tab_border: COLOR,
+        tab_bar: COLOR,
         active_tab: COLOR,
         inactive_tab: COLOR,
         active_indicator: COLOR,
@@ -799,4 +801,34 @@ fn 고른_색_단추는_원본_ring_offset_1처럼_강조색_고리_안쪽에_�
         1,
         "only the pressed swatch has the ring"
     );
+}
+
+#[test]
+fn 줄어든_미리보기_이름에는_원본_truncate처럼_도움말이_뜨지_않는다() {
+    const LONG_NAME_REPEAT: usize = 40;
+    const HOVER_FRAMES: usize = 90;
+    let mut harness = Harness::new();
+    let mut alpha = project(ProjectDisplay::default());
+    alpha.name = "long-name-".repeat(LONG_NAME_REPEAT);
+    harness.open(&alpha);
+    let shown = |output: &egui::FullOutput| {
+        output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == alpha.name => {
+                    Some(text.galley.rect.translate(text.pos.to_vec2()))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let resting = shown(&harness.settle());
+    assert_eq!(resting.len(), 1, "{resting:?}");
+    harness.frame(vec![egui::Event::PointerMoved(resting[0].center())]);
+    let hovered = (0..HOVER_FRAMES)
+        .map(|_| harness.frame(Vec::new()).1)
+        .last()
+        .unwrap();
+    assert_eq!(shown(&hovered).len(), resting.len());
 }

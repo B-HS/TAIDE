@@ -1,8 +1,8 @@
 use egui::{Color32, Context, Id, Shape};
 
 const REDUCED_MOTION_KEY: &str = "css-reduced-motion";
-const EASE_X: [f64; 2] = [0.25, 0.25];
-const EASE_Y: [f64; 2] = [0.1, 1.0];
+pub(crate) const EASE_X: [f64; 2] = [0.25, 0.25];
+pub(crate) const EASE_Y: [f64; 2] = [0.1, 1.0];
 const BEZIER_ITERATIONS: usize = 48;
 
 fn reduced_motion_id() -> Id {

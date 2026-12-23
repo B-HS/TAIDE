@@ -176,7 +176,7 @@ fn launch_diff(workspace: &mut Workspace) -> egui::Context {
 #[test]
 fn 실제_app_작업트리와_staged_diff_탭은_두_편집기로_그리고_lane_누름으로_hunk를_stage_unstage한다()
 {
-    let mut workspace = Workspace::new("diff-stage", &["alpha"]);
+    let mut workspace = Workspace::new("diff-stage", &["diff-project"]);
     let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
     fixture::repository(&root, &empty, &[("a.txt", COMMITTED)]);
     std::fs::write(root.join("a.txt"), EDITED).unwrap();
@@ -282,7 +282,7 @@ fn 실제_app_작업트리와_staged_diff_탭은_두_편집기로_그리고_lane
 #[test]
 fn 실제_app_diff_탭은_파일_저장_이벤트로_다시_읽고_alt_백슬래시로_inline을_왕복하며_다시_보면_좌우로_돌아온다()
  {
-    let mut workspace = Workspace::new("diff-inline", &["alpha"]);
+    let mut workspace = Workspace::new("diff-inline", &["diff-project"]);
     let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
     fixture::repository(&root, &empty, &[("a.txt", COMMITTED), ("b.txt", OTHER)]);
     std::fs::write(root.join("a.txt"), EDITED).unwrap();
@@ -353,7 +353,7 @@ fn 실제_app_diff_탭은_파일_저장_이벤트로_다시_읽고_alt_백슬래
 
 #[test]
 fn 실제_app_파일_비교_탭은_두_파일을_stage_막대_없이_보이고_읽기_실패는_오류_문구를_보인다() {
-    let mut workspace = Workspace::new("diff-compare", &["alpha"]);
+    let mut workspace = Workspace::new("diff-compare", &["diff-project"]);
     let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
     fixture::repository(&root, &empty, &[("a.txt", COMMITTED), ("b.txt", OTHER)]);
     let context = launch_diff(&mut workspace);
@@ -394,7 +394,7 @@ fn 실제_app_파일_비교_탭은_두_파일을_stage_막대_없이_보이고_�
 
 #[test]
 fn 실제_app_탐색기_비교_메뉴는_선택한_파일과_대상_파일의_preview_비교_탭을_연다() {
-    let mut workspace = Workspace::new("diff-explorer", &["alpha"]);
+    let mut workspace = Workspace::new("diff-explorer", &["diff-project"]);
     let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
     fixture::repository(&root, &empty, &[("a.txt", COMMITTED), ("b.txt", OTHER)]);
     let context = launch_diff(&mut workspace);
@@ -530,7 +530,7 @@ fn 실제_app_파일_탭_메뉴의_변경_열기는_focus_pane에_preview_diff_�
 
 #[test]
 fn 실제_app_diff_탭은_응답_전_첫_그림에서_내용과_오류_없이_빈_배경만_그린다() {
-    let mut workspace = Workspace::new("diff-loading", &["alpha"]);
+    let mut workspace = Workspace::new("diff-loading", &["diff-project"]);
     let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
     fixture::repository(&root, &empty, &[("a.txt", COMMITTED)]);
     std::fs::write(root.join("a.txt"), EDITED).unwrap();

@@ -545,6 +545,7 @@ fn 눌린_항목의_보기는_활성화_뒤에만_흐려지고_클릭을_막는�
         RailItemView {
             offset: ITEM_SIZE + ITEM_GAP,
             is_dragging: true,
+            is_landing: false,
             suppresses_click: true,
         }
     );
@@ -564,6 +565,7 @@ fn 눌린_항목의_보기는_활성화_뒤에만_흐려지고_클릭을_막는�
         RailItemView {
             offset: 0.0,
             is_dragging: false,
+            is_landing: false,
             suppresses_click: true,
         }
     );

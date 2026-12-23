@@ -1027,7 +1027,8 @@ fn slot_header_name(output: &egui::FullOutput, name: &str) -> egui::Rect {
         .filter_map(|clipped| match &clipped.shape {
             egui::Shape::Text(shape)
                 if shape.galley.text() == name
-                    && shape.pos.x >= taide_native_ui::shell::PROJECT_RAIL_WIDTH =>
+                    && shape.pos.x >= taide_native_ui::shell::PROJECT_RAIL_WIDTH
+                    && shape.pos.y >= taide_native_ui::shell::TITLE_HEIGHT =>
             {
                 Some(shape.visual_bounding_rect())
             }

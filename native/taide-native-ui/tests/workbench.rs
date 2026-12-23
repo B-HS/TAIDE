@@ -29,7 +29,7 @@ use taide_native_ui::shell::{
     WelcomeShortcutRow, WindowScope, egui_tooltip,
 };
 use taide_native_ui::snapshot::{ShellSnapshot, project_group_sections};
-use taide_native_ui::split::{MIN_PANE_SIZE, child_rects, normalized_sizes, resized_pair};
+use taide_native_ui::split::{MIN_PANE_SIZE, child_rects, normalized_sizes, resized_layout};
 use taide_native_ui::surfaces::editor::{EditorArea, EditorSurfaces};
 use taide_native_ui::surfaces::explorer_search::ExplorerSearchSurfaces;
 use taide_native_ui::surfaces::git::GitSurfaces;
@@ -39,6 +39,8 @@ use taide_native_ui::tab_drag;
 use taide_native_ui::ui_tokens::css_shadow;
 use taide_runtime::{AppState, EventSink, theme_actions};
 
+#[path = "workbench/shell-parity.rs"]
+mod shell_parity;
 #[path = "workbench/shell-tabs-rail.rs"]
 mod shell_tabs_rail;
 
@@ -107,6 +109,8 @@ const AUTO_SCROLL_HOLD_FRAMES: usize = 6;
 const TAB_TRAILING_EDGE_PROBE: f32 =
     TAB_ICON_SIDE + TAB_ICON_GAP + ORIGINAL_TAB_PADDING_X_PX + CSS_BORDER_WIDTH / 2.0;
 const PANEL_SETTLE_FRAMES: usize = 2;
+const SORTING_SETTLE_FRAMES: usize = 14;
+const DIVIDER_COLOR_SETTLE_FRAMES: usize = 12;
 const DISCARDED_FRAME_PASSES: u64 = 2;
 const PANEL_SEPARATOR_WIDTH: f32 = 1.0;
 const SYNTHETIC_BRANCH: &str = "synthetic/title-branch";
@@ -446,11 +450,13 @@ fn shell(scope: WindowScope) -> NativeShell {
             background: COLOR,
             foreground: COLOR,
             sidebar: COLOR,
+            explorer: COLOR,
             muted: COLOR,
             section_header: COLOR,
             border: COLOR,
             focus_border: COLOR,
             tab_border: COLOR,
+            tab_bar: COLOR,
             active_tab: COLOR,
             inactive_tab: COLOR,
             active_indicator: COLOR,
@@ -1098,11 +1104,11 @@ fn 분할_좌표와_resize는_퍼센트_보존과_최소크기를_유지한다()
         assert!(rect.contains_rect(regions[1]));
         assert!(!regions[0].intersects(regions[1]));
     }
-    let resized = resized_pair(&[50.0, 50.0], 0, RESIZE_DELTA, WINDOW_SIZE[0]).unwrap();
+    let resized = resized_layout(&[50.0, 50.0], 0, RESIZE_DELTA, WINDOW_SIZE[0]).unwrap();
     assert_eq!(resized.iter().sum::<f32>(), 100.0);
-    let clamped = resized_pair(&resized, 0, -WINDOW_SIZE[0], WINDOW_SIZE[0]).unwrap();
+    let clamped = resized_layout(&resized, 0, -WINDOW_SIZE[0], WINDOW_SIZE[0]).unwrap();
     assert_eq!(clamped[0] / 100.0 * WINDOW_SIZE[0], MIN_PANE_SIZE);
-    assert!(resized_pair(&resized, 1, RESIZE_DELTA, WINDOW_SIZE[0]).is_none());
+    assert!(resized_layout(&resized, 1, RESIZE_DELTA, WINDOW_SIZE[0]).is_none());
 }
 
 struct CssVariables {
@@ -2299,7 +2305,7 @@ fn welcome_탭의_폴더_파일_터미널_버튼은_그_프로젝트와_pane으�
 #[test]
 fn welcome_단축키_카드는_원본_여백과_제목_아이콘_간격과_2열_grid_간격으로_그린다() {
     const CARD_INSET: f32 = 17.0;
-    const TITLE_ROW: f32 = 14.0;
+    const TITLE_ROW: f32 = 16.0;
     const TITLE_TEXT_INSET: f32 = 37.0;
     const HEADER_GAP: f32 = 16.0;
     const COLUMN_GAP: f32 = 16.0;
@@ -2421,7 +2427,7 @@ const WELCOME_TITLE_GAP: f32 = 4.0;
 const WELCOME_GROUP_GAP: f32 = 8.0;
 const WELCOME_TITLE_FONT_SIZE: f32 = 24.0;
 const WELCOME_TITLE_LINE_HEIGHT: f32 = 32.0;
-const WELCOME_TITLE_LETTER_SPACING: f32 = -0.6;
+const WELCOME_TITLE_LETTER_SPACING: f32 = -1.62;
 const WELCOME_BODY_LINE_HEIGHT: f32 = 19.5;
 const WELCOME_TEXT_XS: f32 = 12.0;
 const WELCOME_TEXT_XS_LINE_HEIGHT: f32 = 16.0;
@@ -3594,7 +3600,7 @@ impl MenuDriver {
         title: &str,
     ) -> egui::FullOutput {
         let (_, _, output) = self.step(scope, snapshot, Vec::new());
-        let (_, tab) = text_shape(&output, title).unwrap_or_else(|| panic!("{title}"));
+        let tab = tab_title_rect(&output, title);
         let _ = self.step(
             scope,
             snapshot,
@@ -4110,6 +4116,10 @@ fn title_frame(
     (surfaces, output)
 }
 
+fn has_title(output: &egui::FullOutput, text: &str) -> bool {
+    text_shape(output, text).is_some_and(|(_, rect)| rect.bottom() <= TITLE_HEIGHT)
+}
+
 #[test]
 fn 제목줄은_branch를_아이콘과_보이고_창폭이_좁으면_branch와_프로젝트를_차례로_숨긴다() {
     const WIDE: f32 = 1100.0;
@@ -4123,7 +4133,6 @@ fn 제목줄은_branch를_아이콘과_보이고_창폭이_좁으면_branch와_�
     );
     let (mut snapshot, project, _) = single_slot_snapshot(vec![source]);
     let name = snapshot.projects[0].name.clone();
-    let combined = format!("lib.rs window.titleSeparator {name}");
     let layout = snapshot.layouts.get_mut(&project).unwrap();
     let root = layout.root.clone();
     layout.auxiliary_windows.push(AuxWindowLayout {
@@ -4142,7 +4151,9 @@ fn 제목줄은_branch를_아이콘과_보이고_창폭이_좁으면_branch와_�
         let context = egui::Context::default();
         let (wide, output) = title_frame(&context, scope.clone(), &snapshot, WIDE);
         let (_, title) =
-            text_shape(&output, &combined).unwrap_or_else(|| panic!("{:?}", texts_of(&output)));
+            text_shape(&output, "lib.rs").unwrap_or_else(|| panic!("{:?}", texts_of(&output)));
+        let (_, secondary) =
+            text_shape(&output, &name).unwrap_or_else(|| panic!("{:?}", texts_of(&output)));
         let (_, branch) = text_shape(&output, SYNTHETIC_BRANCH)
             .unwrap_or_else(|| panic!("{:?}", texts_of(&output)));
         let [(icon, color)] = wide.title_branch_icons.as_slice() else {
@@ -4153,7 +4164,8 @@ fn 제목줄은_branch를_아이콘과_보이고_창폭이_좁으면_branch와_�
             icon.size(),
             vec2(TITLE_BRANCH_ICON_SIDE, TITLE_BRANCH_ICON_SIDE)
         );
-        assert!(title.right() <= icon.left(), "{title:?} {icon:?}");
+        assert!(title.right() <= secondary.left(), "{title:?} {secondary:?}");
+        assert!(secondary.right() <= icon.left(), "{secondary:?} {icon:?}");
         assert!(icon.right() <= branch.left(), "{icon:?} {branch:?}");
         assert!(
             icon.top() >= 0.0 && icon.bottom() <= TITLE_HEIGHT,
@@ -4168,7 +4180,7 @@ fn 제목줄은_branch를_아이콘과_보이고_창폭이_좁으면_branch와_�
 
         let (medium, output) = title_frame(&context, scope.clone(), &snapshot, MEDIUM);
         assert!(
-            text_shape(&output, &combined).is_some(),
+            has_title(&output, &name) && has_title(&output, "window.titleSeparator"),
             "{:?}",
             texts_of(&output)
         );
@@ -4177,7 +4189,10 @@ fn 제목줄은_branch를_아이콘과_보이고_창폭이_좁으면_branch와_�
 
         let (narrow, output) = title_frame(&context, scope, &snapshot, NARROW);
         let texts = texts_of(&output);
-        assert!(!texts.iter().any(|text| text == &combined), "{texts:?}");
+        assert!(
+            !has_title(&output, &name) && !has_title(&output, "window.titleSeparator"),
+            "{texts:?}"
+        );
         let (_, title) = text_shape(&output, "lib.rs").unwrap_or_else(|| panic!("{texts:?}"));
         assert!(title.bottom() <= TITLE_HEIGHT, "{title:?}");
         assert!(text_shape(&output, SYNTHETIC_BRANCH).is_none());
@@ -4858,6 +4873,20 @@ fn text_shape<'a>(
             }
             _ => None,
         })
+}
+
+fn tab_title_rect(output: &egui::FullOutput, title: &str) -> Rect {
+    flat_shapes(output)
+        .into_iter()
+        .find_map(|shape| match shape {
+            egui::Shape::Text(shape)
+                if shape.galley.text() == title && shape.pos.y >= TITLE_HEIGHT =>
+            {
+                Some(shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{title}"))
 }
 
 fn rail_agent(
@@ -6028,9 +6057,9 @@ fn rail_step(
     (surfaces, output)
 }
 
-/// Presses at `from`, moves through `path` a frame at a time, sends `before_release`, then
-/// releases where the path ends. Returns every frame's intents, the paint of the last move and
-/// whether the drag was active then.
+/// Presses at `from`, moves through `path` a frame at a time, holds until the entries it pushes
+/// aside stop moving, sends `before_release`, then releases where the path ends. Returns every
+/// frame's intents, the paint of the last held frame and whether the drag was active then.
 fn drag_pointer(
     context: &egui::Context,
     snapshot: &ShellSnapshot,
@@ -6046,19 +6075,19 @@ fn drag_pointer(
         primary_button(from, true),
         &mut intents,
     );
-    let held = path
-        .iter()
-        .map(|point| {
-            rail_step(
-                context,
-                snapshot,
-                time,
-                vec![egui::Event::PointerMoved(*point)],
-                &mut intents,
-            )
-        })
+    for point in path {
+        rail_step(
+            context,
+            snapshot,
+            time,
+            vec![egui::Event::PointerMoved(*point)],
+            &mut intents,
+        );
+    }
+    let held = (0..SORTING_SETTLE_FRAMES)
+        .map(|_| rail_step(context, snapshot, time, Vec::new(), &mut intents))
         .last()
-        .expect("a drag moves the pointer");
+        .expect("the entries settle");
     let was_dragging = is_dragging(context);
     if !before_release.is_empty() {
         rail_step(context, snapshot, time, before_release, &mut intents);
@@ -7112,8 +7141,15 @@ fn 보조창_셸은_제목줄과_보기전용_탐색기와_편집기만_그리�
     assert!(open.status_projects.is_empty());
     assert!(open.rail_icons.is_empty());
     assert!(open.problems.is_empty());
-    let title = format!("{} window.titleSeparator {}", tab.title, project.name);
-    assert!(texts.contains(&title), "{texts:?}");
+    assert!(
+        texts.windows(3).any(|texts| texts
+            == [
+                tab.title.as_str(),
+                "window.titleSeparator",
+                project.name.as_str()
+            ]),
+        "{texts:?}"
+    );
 
     let (collapsed, _) = run(false);
     assert!(collapsed.auxiliary_explorers.is_empty());
@@ -8963,7 +8999,7 @@ fn 슬롯_분할선은_끄는_동안_크기만_바꾸고_놓을때와_화살표�
         is_split_of(
             sizes,
             EQUAL_HALF_PERCENT + RESIZE_DELTA / extent * PERCENT_TOTAL
-                - taide_native_ui::split::KEYBOARD_RESIZE_STEP / extent * PERCENT_TOTAL
+                - ORIGINAL_SEPARATOR_KEYBOARD_PERCENT
         ),
         "the arrow continues from the released sizes the snapshot has not caught up with: \
          {sizes:?}"
@@ -9125,6 +9161,12 @@ fn divider_findings(
         time += FRAME_SECONDS;
         frame(&context, &shell, snapshot, time, events).1
     };
+    let settled = |step: &mut dyn FnMut(Vec<egui::Event>) -> egui::FullOutput| {
+        (0..DIVIDER_COLOR_SETTLE_FRAMES)
+            .map(|_| step(Vec::new()))
+            .last()
+            .expect("the color settles")
+    };
     let axis = |rect: Rect| match dir {
         SplitDir::Horizontal => rect.center().x,
         SplitDir::Vertical => rect.center().y,
@@ -9153,7 +9195,7 @@ fn divider_findings(
             "{label} {position:?} in {target:?}"
         );
         step(vec![egui::Event::PointerMoved(position)]);
-        let hovered = step(Vec::new());
+        let hovered = settled(&mut step);
         let cursor = hovered.platform_output.cursor_icon;
         if cursor != expected {
             findings.push(format!("{label} hover cursor {cursor:?}"));
@@ -9170,7 +9212,7 @@ fn divider_findings(
     };
     step(primary_button(start, true));
     step(vec![egui::Event::PointerMoved(leave)]);
-    let held = step(Vec::new());
+    let held = settled(&mut step);
     if is_dragging(&context) || tab_drag::is_dragging(&context) {
         findings.push("grip press also drags the neighbor's header or tab".to_owned());
     }
@@ -9188,7 +9230,8 @@ fn divider_findings(
     if line != [DIVIDER_RING] {
         findings.push(format!("dragged outside line {line:?}"));
     }
-    let released = step(primary_button(leave, false));
+    step(primary_button(leave, false));
+    let released = settled(&mut step);
     let after = step(Vec::new());
     for (label, output) in [
         ("released outside", &released),
@@ -9558,9 +9601,9 @@ fn 탐색기_분리선은_초점에서_화살표_5퍼센트와_home_접기_end_�
             .sidebar_collapsed = collapsed;
     };
     let is_width = |explorer: Option<Rect>, width: f32| {
-        explorer.is_some_and(|rect| (rect.width() - width).abs() <= GEOMETRY_EPSILON)
+        explorer.is_some_and(|rect| (rect.width() - width).abs() <= PIXEL_SNAP_TOLERANCE)
     };
-    let extent = WINDOW_SIZE[0] - PROJECT_RAIL_WIDTH;
+    let extent = WINDOW_SIZE[0] - PROJECT_RAIL_WIDTH - SPLIT_THICKNESS;
     let key_step = extent * ORIGINAL_SEPARATOR_KEYBOARD_PERCENT / PERCENT_TOTAL;
     let maximum = extent * ORIGINAL_EXPLORER_MAX_FRACTION;
     assert!(

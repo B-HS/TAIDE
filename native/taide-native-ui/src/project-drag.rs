@@ -3,6 +3,7 @@ use taide_model::ids::{ProjectGroupId, ProjectId, ShellSlotId};
 use taide_model::layout::DropEdge;
 use taide_model::project::ShellSlotEdge;
 
+use crate::drag_motion::{Clock, Landing, Offsets};
 use crate::snapshot::{ShellSnapshot, slot_project};
 
 /// `DRAG_ACTIVATION_DISTANCE_PX` (`use-project-drag.ts` 22): the pointer must travel strictly
@@ -56,11 +57,13 @@ pub enum DropRequest {
     },
 }
 
-/// How one rail entry draws this frame while a drag is pending or running.
+/// How one rail entry draws this frame while a drag is pending or running, or its preview is
+/// landing.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RailItemView {
     pub offset: f32,
     pub is_dragging: bool,
+    pub is_landing: bool,
     pub suppresses_click: bool,
 }
 
@@ -120,6 +123,33 @@ struct Press {
 struct Memory {
     press: Option<Press>,
     frame: Frame,
+    offsets: Offsets<RailItem>,
+    overlay: Option<Rect>,
+    landing: Option<Landing<Press>>,
+    dropped_order: Option<RailOrder>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RailOrder {
+    projects: Vec<ProjectId>,
+    groups: Vec<ProjectGroupId>,
+}
+
+impl RailOrder {
+    fn of(snapshot: &ShellSnapshot) -> Self {
+        Self {
+            projects: snapshot
+                .projects
+                .iter()
+                .map(|project| project.id.clone())
+                .collect(),
+            groups: snapshot
+                .groups
+                .iter()
+                .map(|group| group.id.clone())
+                .collect(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -477,6 +507,7 @@ impl Press {
                 0.0
             },
             is_dragging: is_active && is_source && matches!(item, RailItem::Project(_)),
+            is_landing: false,
             suppresses_click: is_source && self.phase != Phase::Pending,
         }
     }
@@ -498,11 +529,30 @@ fn advance(press: &mut Option<Press>, frame: &Frame, input: PointerInput) {
 }
 
 /// Advances a held press against the previous frame's layout, so this frame already draws the
-/// entries where the current pointer puts them, then starts a fresh layout record.
-pub(crate) fn begin_frame(context: &Context) {
+/// entries where the current pointer puts them, then starts a fresh layout record. Once
+/// `snapshot` has the order a drop asked for, the entries draw on their own places at once: they
+/// were already there, so sorting them again would move them twice.
+pub(crate) fn begin_frame(context: &Context, snapshot: &ShellSnapshot) {
     let input = PointerInput::read(context);
+    let clock = Clock::read(context);
     with_memory(context, |memory| {
-        let Memory { press, frame } = memory;
+        let Memory {
+            press,
+            frame,
+            offsets,
+            landing,
+            dropped_order,
+            ..
+        } = memory;
+        landing.take_if(|landing| landing.is_over(clock));
+        if dropped_order
+            .take_if(|order| landing.is_none() || *order != RailOrder::of(snapshot))
+            .is_some()
+            && let Some(landing) = landing
+        {
+            landing.press.over = None;
+            offsets.clear();
+        }
         if input.is_down {
             if let Some(current) = press.as_mut() {
                 current.layout = frame.items.clone();
@@ -575,6 +625,7 @@ pub(crate) fn rail_item(
 ) -> RailItemView {
     let origin = press_origin(ui, response);
     let content = ui.ctx().content_rect();
+    let clock = Clock::read(ui.ctx());
     let visible = response.rect.intersect(ui.clip_rect());
     with_memory(ui.ctx(), |memory| {
         memory.frame.items.push(Placed {
@@ -595,63 +646,154 @@ pub(crate) fn rail_item(
                 layout: memory.frame.items.clone(),
             });
         }
-        memory
-            .press
+        let Memory {
+            press,
+            offsets,
+            landing,
+            ..
+        } = memory;
+        let mut view = press
             .as_ref()
             .map(|press| press.view(&item))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let is_active = press
+            .as_ref()
+            .is_some_and(|press| press.phase == Phase::Active);
+        if let Some(landing) = landing.as_ref().filter(|_| !is_active) {
+            view.offset = landing.press.sorting_offset(&item);
+            view.is_landing = landing.has_preview() && landing.press.item == item;
+        }
+        view.offset = offsets.sample(&item, view.offset, clock);
+        view
     })
 }
 
+fn landing_overlay(
+    landing: &mut Option<Landing<Press>>,
+    frame: &Frame,
+    clock: Clock,
+) -> Option<(ProjectId, Rect)> {
+    let current = landing.as_ref()?;
+    let RailItem::Project(project) = &current.press.item else {
+        return None;
+    };
+    let Some(placed) = frame
+        .items
+        .iter()
+        .find(|placed| placed.item == current.press.item && placed.visible.is_positive())
+    else {
+        *landing = None;
+        return None;
+    };
+    let to = placed.rect.min + vec2(0.0, current.press.sorting_offset(&placed.item));
+    let preview = current.preview(to, clock)?;
+    Some((project.clone(), preview))
+}
+
+fn settle(
+    memory: &mut Memory,
+    snapshot: &ShellSnapshot,
+    input: PointerInput,
+    clock: Clock,
+) -> DragFeedback {
+    let Memory {
+        press,
+        frame,
+        overlay,
+        landing,
+        dropped_order,
+        ..
+    } = memory;
+    if !input.is_down {
+        let last = overlay.take();
+        let released = press
+            .take()
+            .filter(|current| current.phase == Phase::Active);
+        let request = released.and_then(|mut current| {
+            current.over = match input.pointer {
+                Some(pointer) => current.target(frame, pointer),
+                None => current.over,
+            }
+            .filter(|_| !input.cancels(current.content));
+            let request = resolve_drop(&current.item, current.over.as_ref(), snapshot);
+            let request = match &current.source {
+                Some(source) => resolve_header_drop(source, request),
+                None => request,
+            };
+            if request.is_none() {
+                current.over = None;
+            }
+            let from = last.filter(|_| current.source.is_none());
+            *landing = Landing::new(current, from, clock);
+            *dropped_order = Some(RailOrder::of(snapshot));
+            request
+        });
+        return DragFeedback {
+            overlay: landing_overlay(landing, frame, clock),
+            slot_preview: None,
+            request,
+        };
+    }
+    advance(press, frame, input);
+    let active = press
+        .as_ref()
+        .filter(|current| current.phase == Phase::Active)
+        .zip(input.pointer);
+    let Some((current, pointer)) = active else {
+        if let Some(current) = press
+            .as_ref()
+            .filter(|current| current.phase == Phase::Cancelled)
+            && let Some(last) = overlay.take()
+        {
+            let from = current.source.is_none().then_some(last);
+            let cancelled = Press {
+                over: None,
+                ..current.clone()
+            };
+            *landing = Landing::new(cancelled, from, clock);
+        }
+        return DragFeedback {
+            overlay: landing_overlay(landing, frame, clock),
+            ..DragFeedback::default()
+        };
+    };
+    *landing = None;
+    let dragged = match &current.item {
+        RailItem::Project(project) => Some((project.clone(), current.dragged(pointer))),
+        RailItem::Group(_) => None,
+    };
+    *overlay = dragged.as_ref().map(|(_, rect)| *rect);
+    DragFeedback {
+        overlay: dragged,
+        slot_preview: match &current.over {
+            Some(DropTarget::Slot { slot, edge }) => frame
+                .slots
+                .iter()
+                .find(|(candidate, _)| candidate == slot)
+                .map(|(_, body)| slot_drop_preview(*body, *edge)),
+            _ => None,
+        },
+        request: None,
+    }
+}
+
 /// Settles the press once every entry and slot of the frame was laid out: the request a release
-/// makes (`handleDragEnd`), or the preview tile and slot preview while the drag runs.
+/// makes (`handleDragEnd`), or the preview tile and slot preview while the drag runs and the tile
+/// on its way back to the rail once it ended.
 pub(crate) fn end_frame(context: &Context, snapshot: &ShellSnapshot) -> DragFeedback {
     let input = PointerInput::read(context);
-    with_memory(context, |memory| {
-        let Memory { press, frame } = memory;
-        if !input.is_down {
-            let request = press
-                .take()
-                .filter(|current| current.phase == Phase::Active && !input.cancels(current.content))
-                .and_then(|current| {
-                    let over = match input.pointer {
-                        Some(pointer) => current.target(frame, pointer),
-                        None => current.over,
-                    };
-                    let request = resolve_drop(&current.item, over.as_ref(), snapshot);
-                    match &current.source {
-                        Some(source) => resolve_header_drop(source, request),
-                        None => request,
-                    }
-                });
-            return DragFeedback {
-                request,
-                ..DragFeedback::default()
-            };
-        }
-        advance(press, frame, input);
-        let (Some(current), Some(pointer)) = (press.as_ref(), input.pointer) else {
-            return DragFeedback::default();
-        };
-        if current.phase != Phase::Active {
-            return DragFeedback::default();
-        }
-        DragFeedback {
-            overlay: match &current.item {
-                RailItem::Project(project) => Some((project.clone(), current.dragged(pointer))),
-                RailItem::Group(_) => None,
-            },
-            slot_preview: match &current.over {
-                Some(DropTarget::Slot { slot, edge }) => frame
-                    .slots
-                    .iter()
-                    .find(|(candidate, _)| candidate == slot)
-                    .map(|(_, body)| slot_drop_preview(*body, *edge)),
-                _ => None,
-            },
-            request: None,
-        }
-    })
+    let clock = Clock::read(context);
+    let (feedback, is_moving) = with_memory(context, |memory| {
+        let feedback = settle(memory, snapshot, input, clock);
+        (
+            feedback,
+            memory.landing.is_some() || memory.offsets.is_moving(clock),
+        )
+    });
+    if is_moving {
+        context.request_repaint();
+    }
+    feedback
 }
 
 /// Whether a rail drag is past its activation distance; a host hides native overlays such as web

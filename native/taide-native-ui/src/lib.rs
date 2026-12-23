@@ -35,6 +35,8 @@ pub mod delete_dialog;
 pub mod diff_view;
 #[cfg(feature = "native-host")]
 pub mod document_admission;
+#[path = "drag-motion.rs"]
+mod drag_motion;
 #[path = "editor-ai-edit.rs"]
 pub mod editor_ai_edit;
 #[path = "editor-brackets.rs"]

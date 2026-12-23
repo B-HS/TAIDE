@@ -6,6 +6,9 @@ use egui::{Color32, ColorImage, Context, Id, Image, Painter, Rect, TextureHandle
 use resvg::{tiny_skia, usvg};
 
 const VIEWBOX: f32 = 24.0;
+const STROKE_WIDTH: f32 = 2.0;
+const HAIRLINE_WIDTH: f32 = 1.0;
+const HAIRLINE_OVERSAMPLING: u32 = 4;
 const MAX_RASTER_SIDE: f32 = 1024.0;
 const CACHE_KEY: &str = "taide-lucide-icons";
 
@@ -200,21 +203,7 @@ pub fn texture(context: &Context, icon: Lucide, size: f32) -> Option<egui::Textu
     if let Some(texture) = cache.textures.get(&(icon, side)) {
         return Some(texture.id());
     }
-    let options = usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_string: Box::new(|_, _| None),
-            resolve_data: Box::new(|_, _, _| None),
-        },
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_data(icon.source(), &options).ok()?;
-    let mut pixmap = tiny_skia::Pixmap::new(side, side)?;
-    let ratio = pixels / VIEWBOX;
-    resvg::render(
-        &tree,
-        tiny_skia::Transform::from_scale(ratio, ratio),
-        &mut pixmap.as_mut(),
-    );
+    let pixmap = raster(icon, side)?;
     let texture = context.load_texture(
         format!("lucide-{icon:?}-{side}"),
         ColorImage::from_rgba_unmultiplied(
@@ -226,6 +215,51 @@ pub fn texture(context: &Context, icon: Lucide, size: f32) -> Option<egui::Textu
     let id = texture.id();
     cache.textures.insert((icon, side), texture);
     Some(id)
+}
+
+fn raster(icon: Lucide, side: u32) -> Option<tiny_skia::Pixmap> {
+    let options = usvg::Options {
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_string: Box::new(|_, _| None),
+            resolve_data: Box::new(|_, _, _| None),
+        },
+        ..Default::default()
+    };
+    let tree = usvg::Tree::from_data(icon.source(), &options).ok()?;
+    let render = |side: u32| {
+        let mut pixmap = tiny_skia::Pixmap::new(side, side)?;
+        let ratio = side as f32 / VIEWBOX;
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(ratio, ratio),
+            &mut pixmap.as_mut(),
+        );
+        Some(pixmap)
+    };
+    if side as f32 * STROKE_WIDTH / VIEWBOX > HAIRLINE_WIDTH {
+        return render(side);
+    }
+    averaged(&render(side * HAIRLINE_OVERSAMPLING)?, side)
+}
+
+fn averaged(source: &tiny_skia::Pixmap, side: u32) -> Option<tiny_skia::Pixmap> {
+    let factor = source.width() / side;
+    let samples = (factor * factor) as f32;
+    let mut pixmap = tiny_skia::Pixmap::new(side, side)?;
+    for (index, target) in pixmap.pixels_mut().iter_mut().enumerate() {
+        let (x, y) = (index as u32 % side * factor, index as u32 / side * factor);
+        let mut sum = [0.0_f32; 4];
+        for offset in 0..factor * factor {
+            let pixel = source.pixel(x + offset % factor, y + offset / factor)?;
+            let channels = [pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()];
+            for (sum, channel) in sum.iter_mut().zip(channels) {
+                *sum += f32::from(channel);
+            }
+        }
+        let [red, green, blue, alpha] = sum.map(|sum| (sum / samples).round() as u8);
+        *target = tiny_skia::PremultipliedColorU8::from_rgba(red, green, blue, alpha)?;
+    }
+    Some(pixmap)
 }
 
 /// Paints `icon` filling `rect` (a square), tinted with `color` like lucide's `currentColor`.

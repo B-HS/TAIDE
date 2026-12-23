@@ -359,11 +359,7 @@ impl State {
             rect.y_range(),
             egui::Stroke::new(
                 gap,
-                if taide_native_ui::split::is_divider_ring(&pointer, line) {
-                    ring
-                } else {
-                    border
-                },
+                taide_native_ui::split::divider_color(&pointer, line, border, ring),
             ),
         );
         entry.editor = Rect::from_min_max(rect.min, egui::pos2(edge, rect.bottom()));
