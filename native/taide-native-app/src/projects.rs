@@ -1,7 +1,9 @@
+use std::collections::hash_map::Entry;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
+use taide_git::service::{GitDirs, git_dirs};
 use taide_infra::watcher::{self, WatchNotification, WatchScope, WatcherHandle};
 use taide_model::app_event::AppEvent;
 use taide_model::error::{AppError, AppResult};
@@ -11,6 +13,10 @@ use taide_runtime::project_actions::{self, ProjectLifecyclePort};
 use taide_runtime::{AppServices, project_build};
 
 const GIT_DIR_NAME: &str = ".git";
+const GIT_INDEX_FILE: &str = "index";
+const GIT_HEAD_FILE: &str = "HEAD";
+const GIT_REFS_DIR: &str = "refs";
+const GIT_PACKED_REFS_FILE: &str = "packed-refs";
 
 pub type HookReconcile = Arc<dyn Fn(Arc<AppServices>) -> BoxFuture<'static, ()> + Send + Sync>;
 
@@ -111,12 +117,10 @@ impl NativeProjects {
             } else {
                 optional_watcher(build_files(&services, &pending_project), "file")
             };
-            let git = if state.git_watchers.read().contains_key(id)
-                || !Path::new(&pending_project.root).join(GIT_DIR_NAME).is_dir()
-            {
+            let git = if state.git_watchers.read().contains_key(id) {
                 None
             } else {
-                optional_watcher(build_git(&services, &pending_project), "Git")
+                build_git(&services, &pending_project)
             };
             if let Err(error) = refresh_lockfile(&services) {
                 log::warn!(
@@ -134,24 +138,9 @@ impl NativeProjects {
         })
         .await?;
         let guard = self.services.state.begin_mutation().await;
-        let live = self
-            .services
-            .state
-            .projects
-            .read()
-            .get(&project.id)
-            .cloned();
-        if self.services.state.is_shutting_down()
-            || live
-                .as_ref()
-                .is_none_or(|live| live.root != project.root || live.root_missing)
-        {
+        if !is_open(&self.services, project) {
             return Err(stopped());
         }
-        let emit_git = pending
-            .value
-            .as_ref()
-            .is_ok_and(|attachment| attachment.git.is_some());
         let Attachment { layout, files, git } = pending.value?;
         if let Some(layout) = layout {
             self.services
@@ -170,17 +159,7 @@ impl NativeProjects {
                 .or_insert(files);
         }
         if let Some(git) = git {
-            self.services
-                .state
-                .git_watchers
-                .write()
-                .entry(project.id.clone())
-                .or_insert(git);
-        }
-        if emit_git {
-            self.services.events.publish(AppEvent::GitStatusChanged {
-                project_id: project.id.clone(),
-            });
+            register_git(&self.services, project, git);
         }
         Ok(guard)
     }
@@ -222,6 +201,65 @@ impl ProjectLifecyclePort for NativeProjects {
     }
 }
 
+fn is_open(services: &AppServices, project: &Project) -> bool {
+    !services.state.is_shutting_down()
+        && services
+            .state
+            .projects
+            .read()
+            .get(&project.id)
+            .is_some_and(|live| live.root == project.root && !live.root_missing)
+}
+
+fn register_git(services: &AppServices, project: &Project, handle: WatcherHandle) {
+    match services
+        .state
+        .git_watchers
+        .write()
+        .entry(project.id.clone())
+    {
+        Entry::Vacant(slot) => {
+            slot.insert(handle);
+        }
+        Entry::Occupied(_) => return,
+    }
+    services.git.invalidate_status(&project.id);
+    for event in [
+        AppEvent::GitStatusChanged {
+            project_id: project.id.clone(),
+        },
+        AppEvent::GitRefsChanged {
+            project_id: project.id.clone(),
+        },
+    ] {
+        services.events.publish(event);
+    }
+}
+
+fn watch_new_repository(services: &Arc<AppServices>, project: &Project) {
+    if services.state.git_watchers.read().contains_key(&project.id)
+        || !Path::new(&project.root).join(GIT_DIR_NAME).exists()
+    {
+        return;
+    }
+    let (services, project) = (services.clone(), project.clone());
+    let tasks = services.tasks.clone();
+    tasks.spawn_transient("native-git-watch", async move {
+        let (building, repository) = (services.clone(), project.clone());
+        let build = project_build::run_project_build(&services.tasks, move || {
+            build_git(&building, &repository)
+        })
+        .await;
+        let Some(git) = build.ok().and_then(|build| build.value) else {
+            return;
+        };
+        let _guard = services.state.begin_mutation().await;
+        if is_open(&services, &project) {
+            register_git(&services, &project, git);
+        }
+    });
+}
+
 fn optional_watcher(result: AppResult<WatcherHandle>, kind: &str) -> Option<WatcherHandle> {
     match result {
         Ok(handle) => Some(handle),
@@ -238,41 +276,55 @@ fn optional_watcher(result: AppResult<WatcherHandle>, kind: &str) -> Option<Watc
 fn build_files(services: &Arc<AppServices>, project: &Project) -> AppResult<WatcherHandle> {
     let callback = services.clone();
     let id = project.id.clone();
+    let watched = project.clone();
     let handle = watcher::start_watch(
         PathBuf::from(&project.root),
         WatchScope::Project,
-        move |notification| match notification {
-            WatchNotification::RescanRequired => {
-                callback.git.invalidate_status(&id);
-                callback.events.publish(AppEvent::FsRescanRequired {
-                    project_id: id.clone(),
-                })
-            }
-            WatchNotification::Changes(changes) => {
-                callback.git.invalidate_status(&id);
-                for change in
-                    taide_infra::self_write::resolve_from_app(&callback.state.self_writes, changes)
-                {
-                    callback.events.publish(AppEvent::FsChanged {
+        move |notification| {
+            match notification {
+                WatchNotification::RescanRequired => {
+                    callback.git.invalidate_status(&id);
+                    callback.events.publish(AppEvent::FsRescanRequired {
                         project_id: id.clone(),
-                        change,
-                    });
+                    })
+                }
+                WatchNotification::Changes(changes) => {
+                    callback.git.invalidate_status(&id);
+                    for change in taide_infra::self_write::resolve_from_app(
+                        &callback.state.self_writes,
+                        changes,
+                    ) {
+                        callback.events.publish(AppEvent::FsChanged {
+                            project_id: id.clone(),
+                            change,
+                        });
+                    }
                 }
             }
+            watch_new_repository(&callback, &watched);
         },
     )?;
     let stops = services.state.watcher_stops.clone();
     Ok(handle.with_stop_scheduler(move |job| stops.schedule(job)))
 }
 
-fn build_git(services: &Arc<AppServices>, project: &Project) -> AppResult<WatcherHandle> {
+fn build_git(services: &Arc<AppServices>, project: &Project) -> Option<WatcherHandle> {
+    let dirs = git_dirs(Path::new(&project.root)).ok()?;
+    optional_watcher(start_git(services, project, dirs), "Git")
+}
+
+fn start_git(
+    services: &Arc<AppServices>,
+    project: &Project,
+    dirs: GitDirs,
+) -> AppResult<WatcherHandle> {
     let callback = services.clone();
     let id = project.id.clone();
     let handle = watcher::start_watch(
-        Path::new(&project.root).join(GIT_DIR_NAME),
+        dirs.common_dir.clone(),
         WatchScope::GitDir,
         move |notification| {
-            let (status, refs) = git_invalidation(&notification);
+            let (status, refs) = git_invalidation(&notification, &dirs);
             if status || refs {
                 callback.git.invalidate_status(&id);
             }
@@ -292,29 +344,26 @@ fn build_git(services: &Arc<AppServices>, project: &Project) -> AppResult<Watche
     Ok(handle.with_stop_scheduler(move |job| stops.schedule(job)))
 }
 
-pub fn git_invalidation(notification: &WatchNotification) -> (bool, bool) {
+/// Whether the changed files call for a new status and for new refs, in that order. Only the files
+/// of the working tree `dirs` belongs to count, so its siblings' commits do not refresh its status.
+pub fn git_invalidation(notification: &WatchNotification, dirs: &GitDirs) -> (bool, bool) {
     let WatchNotification::Changes(changes) = notification else {
         return (true, true);
     };
-    let mut status = false;
-    let mut refs = false;
-    for change in changes {
-        for path in &change.paths {
-            let components: Vec<_> = Path::new(path)
-                .components()
-                .filter_map(|part| part.as_os_str().to_str())
-                .collect();
-            let Some(index) = components.iter().rposition(|part| *part == GIT_DIR_NAME) else {
-                continue;
-            };
-            match &components[index + 1..] {
-                ["index"] => status = true,
-                ["HEAD"] | ["refs", ..] => refs = true,
-                _ => {}
-            }
-        }
-    }
-    (status, refs)
+    let has_change = |is_relevant: &dyn Fn(&Path) -> bool| {
+        changes
+            .iter()
+            .flat_map(|change| &change.paths)
+            .any(|path| is_relevant(Path::new(path)))
+    };
+    let index = dirs.git_dir.join(GIT_INDEX_FILE);
+    let head = dirs.git_dir.join(GIT_HEAD_FILE);
+    let refs = dirs.common_dir.join(GIT_REFS_DIR);
+    let packed_refs = dirs.common_dir.join(GIT_PACKED_REFS_FILE);
+    (
+        has_change(&|path| path == index),
+        has_change(&|path| path == head || path == packed_refs || path.starts_with(&refs)),
+    )
 }
 
 fn refresh_lockfile(services: &AppServices) -> AppResult<()> {

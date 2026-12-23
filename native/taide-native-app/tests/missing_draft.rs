@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use taide_model::app_event::AppEvent;
+use taide_model::error::AppResult;
 use taide_model::ids::{PaneId, ProjectId, TabId};
 use taide_model::layout::{PaneNode, SplitDir, Tab, TabKind};
 use taide_model::paths::AppPaths;
@@ -155,16 +156,36 @@ impl Fixture {
     }
 
     async fn draft(&self) -> MissingDraft {
+        self.prepare(&self.path)
+            .await
+            .unwrap()
+            .unwrap()
+            .commit()
+            .unwrap()
+    }
+
+    async fn prepare(&self, path: &Path) -> AppResult<Option<missing_draft::PreparedMissingDraft>> {
         missing_draft::prepare(
             &self.services.state,
             &self.services.tasks,
-            self.path.to_str().unwrap().into(),
+            path.to_str().unwrap().into(),
         )
         .await
-        .unwrap()
-        .unwrap()
-        .commit()
-        .unwrap()
+    }
+
+    fn insert(&self, project: &ProjectId, root: &Path) {
+        self.services.state.projects.write().insert(
+            project.clone(),
+            Project {
+                id: project.clone(),
+                root: root.to_str().unwrap().into(),
+                name: "synthetic other".into(),
+                capabilities: Vec::new(),
+                root_missing: false,
+                last_opened_at: 0.0,
+                display: Default::default(),
+            },
+        );
     }
 
     fn tabs(&self) -> Vec<Tab> {
@@ -547,5 +568,100 @@ fn missing_draft_실패는_경계_dirty_목적지_새_mirror_복구된_원본과
         );
         assert_eq!(fixture.mirror_content(), "new source draft");
         assert_eq!(fixture.services.tasks.tracked_count(), 0);
+    });
+}
+
+#[test]
+fn 폴더가_사라진_프로젝트의_초안은_그대로_보이고_다른_열린_프로젝트에_저장되며_프로젝트_밖_경로는_여전히_거절한다()
+ {
+    runtime().block_on(async {
+        let fixture = Fixture::new().await;
+        let root = fixture.path.parent().unwrap().to_owned();
+        let other = ProjectId::new();
+        let other_root = fixture.directory.join("other");
+        std::fs::create_dir(&other_root).unwrap();
+        fixture.insert(&other, &other_root);
+        std::fs::rename(&root, fixture.directory.join("moved")).unwrap();
+
+        let draft = fixture.draft().await;
+        assert_eq!(draft.project, fixture.project);
+        assert_eq!(draft.mirror.content, DRAFT);
+        for outside in [
+            fixture.directory.join("outside.rs"),
+            fixture.directory.join("root-sibling/missing.rs"),
+            root.join("../outside.rs"),
+        ] {
+            assert!(
+                fixture.prepare(&outside).await.is_err(),
+                "{}",
+                outside.display()
+            );
+        }
+        assert!(
+            fixture
+                .prepare(&root.join("clean.rs"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        for refused in [&fixture.path, &fixture.directory.join("outside.rs")] {
+            assert!(
+                missing_draft::save(
+                    &fixture.services,
+                    fixture.tab.clone(),
+                    draft.clone(),
+                    refused.to_str().unwrap().into(),
+                )
+                .await
+                .is_err()
+            );
+            assert!(!refused.exists());
+        }
+        assert!(!root.exists());
+        assert_eq!(fixture.mirror_content(), DRAFT);
+
+        let target = other_root.join("saved.rs");
+        let saved = missing_draft::save(
+            &fixture.services,
+            fixture.tab.clone(),
+            draft,
+            target.to_str().unwrap().into(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved.opened.content, DRAFT);
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), DRAFT);
+        assert!(
+            fixture
+                .tabs()
+                .iter()
+                .any(|tab| tab.id == fixture.tab && !tab.dirty)
+        );
+        assert!(
+            taide_file::service::list_mirrors(&fixture.services.state.paths, &fixture.project)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(fixture.services.tasks.tracked_count(), 0);
+    });
+}
+
+#[test]
+fn 열린_프로젝트_안에_있던_하위_프로젝트_폴더가_사라져도_그_프로젝트의_초안을_찾는다() {
+    runtime().block_on(async {
+        let fixture = Fixture::new().await;
+        let outer = ProjectId::new();
+        fixture.insert(&outer, &fixture.directory);
+        std::fs::rename(
+            fixture.path.parent().unwrap(),
+            fixture.directory.join("moved"),
+        )
+        .unwrap();
+
+        let draft = fixture.draft().await;
+
+        assert_eq!(draft.project, fixture.project);
+        assert_eq!(draft.mirror.content, DRAFT);
     });
 }

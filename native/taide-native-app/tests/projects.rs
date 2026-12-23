@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use taide_git::service::GitDirs;
 use taide_infra::watcher::WatchNotification;
 use taide_model::app_event::AppEvent;
 use taide_model::file::{FsChange, FsChangeKind};
@@ -406,40 +407,102 @@ fn 파일_이벤트는_중복과_self_echo를_합치고_포화는_rescan으로_�
         kind: FsChangeKind::Modified,
         from_app: false,
     }]);
-    assert_eq!(git_invalidation(&tick), (true, true));
+    let dirs = own_git_dirs("/root/.git");
+    assert_eq!(git_invalidation(&tick, &dirs), (true, true));
     assert_eq!(
-        git_invalidation(&WatchNotification::RescanRequired),
+        git_invalidation(&WatchNotification::RescanRequired, &dirs),
         (true, true)
     );
     assert_eq!(
-        git_invalidation(&WatchNotification::Changes(Vec::new())),
+        git_invalidation(&WatchNotification::Changes(Vec::new()), &dirs),
         (false, false)
     );
 }
 
+fn own_git_dirs(git_dir: &str) -> GitDirs {
+    GitDirs {
+        git_dir: git_dir.into(),
+        common_dir: git_dir.into(),
+    }
+}
+
+fn changed(path: &str) -> WatchNotification {
+    WatchNotification::Changes(vec![FsChange {
+        paths: vec![path.into()],
+        kind: FsChangeKind::Modified,
+        from_app: false,
+    }])
+}
+
 #[test]
 fn git_변경은_index와_head와_refs만_무효화하고_가장_안쪽_git_폴더를_기준으로_나눈다() {
-    for (path, expected) in [
-        ("/root/.git/index", (true, false)),
-        ("/root/.git/HEAD", (false, true)),
-        ("/root/.git/refs/heads/main", (false, true)),
-        ("/root/.git/refs/remotes/origin/main", (false, true)),
-        ("/root/.git/objects/ab/index", (false, false)),
-        ("/root/.git/objects/pack/pack-abc.idx", (false, false)),
-        ("/root/.git/logs/HEAD", (false, false)),
-        ("/root/.git/COMMIT_EDITMSG", (false, false)),
-        ("/root/.git", (false, false)),
-        ("/root/src/index", (false, false)),
-        ("/root/.git/modules/sub/.git/index", (true, false)),
-        ("/root/.git/nested-repo/.git/refs/heads/main", (false, true)),
-        ("/root/.git/refs/nested/.git/objects/ab", (false, false)),
+    for (path, git_dir, expected) in [
+        ("/root/.git/index", "/root/.git", (true, false)),
+        ("/root/.git/HEAD", "/root/.git", (false, true)),
+        ("/root/.git/refs/heads/main", "/root/.git", (false, true)),
+        (
+            "/root/.git/refs/remotes/origin/main",
+            "/root/.git",
+            (false, true),
+        ),
+        ("/root/.git/packed-refs", "/root/.git", (false, true)),
+        ("/root/.git/objects/ab/index", "/root/.git", (false, false)),
+        (
+            "/root/.git/objects/pack/pack-abc.idx",
+            "/root/.git",
+            (false, false),
+        ),
+        ("/root/.git/logs/HEAD", "/root/.git", (false, false)),
+        ("/root/.git/COMMIT_EDITMSG", "/root/.git", (false, false)),
+        ("/root/.git", "/root/.git", (false, false)),
+        ("/root/src/index", "/root/.git", (false, false)),
+        (
+            "/root/.git/modules/sub/.git/index",
+            "/root/.git/modules/sub/.git",
+            (true, false),
+        ),
+        (
+            "/root/.git/nested-repo/.git/refs/heads/main",
+            "/root/.git/nested-repo/.git",
+            (false, true),
+        ),
+        (
+            "/root/.git/refs/nested/.git/objects/ab",
+            "/root/.git/refs/nested/.git",
+            (false, false),
+        ),
     ] {
-        let change = WatchNotification::Changes(vec![FsChange {
-            paths: vec![path.into()],
-            kind: FsChangeKind::Modified,
-            from_app: false,
-        }]);
-        assert_eq!(git_invalidation(&change), expected, "{path}");
+        assert_eq!(
+            git_invalidation(&changed(path), &own_git_dirs(git_dir)),
+            expected,
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn worktree는_자기_index와_head와_공유_refs만_따르고_형제_worktree의_변경은_상태를_다시_읽지_않는다()
+ {
+    let linked = GitDirs {
+        git_dir: "/root/.git/worktrees/side".into(),
+        common_dir: "/root/.git".into(),
+    };
+    for (path, expected) in [
+        ("/root/.git/worktrees/side/index", (true, false)),
+        ("/root/.git/worktrees/side/HEAD", (false, true)),
+        ("/root/.git/refs/heads/side", (false, true)),
+        ("/root/.git/packed-refs", (false, true)),
+        ("/root/.git/index", (false, false)),
+        ("/root/.git/HEAD", (false, false)),
+        ("/root/.git/worktrees/other/index", (false, false)),
+        ("/root/.git/worktrees/other/HEAD", (false, false)),
+        ("/root/.git/worktrees/side/logs/HEAD", (false, false)),
+    ] {
+        assert_eq!(
+            git_invalidation(&changed(path), &linked),
+            expected,
+            "{path}"
+        );
     }
 }
 
@@ -458,11 +521,17 @@ fn 한_틱의_git_변경_목록에서_status와_refs_무효화가_함께_모인�
         },
     ];
     assert_eq!(
-        git_invalidation(&WatchNotification::Changes(changes[..1].to_vec())),
+        git_invalidation(
+            &WatchNotification::Changes(changes[..1].to_vec()),
+            &own_git_dirs("/root/.git")
+        ),
         (true, false)
     );
     assert_eq!(
-        git_invalidation(&WatchNotification::Changes(changes)),
+        git_invalidation(
+            &WatchNotification::Changes(changes),
+            &own_git_dirs("/root/.git")
+        ),
         (true, true)
     );
 }

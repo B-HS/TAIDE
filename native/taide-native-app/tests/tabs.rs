@@ -385,3 +385,85 @@ fn 저장_실패는_mirror와_탭을_남기고_modal_escape는_cancel이다() {
         assert_eq!(tasks.tracked_count(), 0);
     });
 }
+
+#[test]
+fn 폴더가_사라진_프로젝트와_프로젝트_밖_경로의_탭도_닫히고_초안은_버리기를_골랐을_때만_지운다() {
+    let fixture = Fixture::new();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let tasks = TaskSupervisor::new(runtime.handle().clone());
+    let services = services(fixture.state.clone(), tasks.clone(), Arc::new(Sink));
+    let clean = fixture.dir.join("root/clean.rs");
+    let outside = fixture.dir.join("outside.rs");
+    for path in [&clean, &outside] {
+        std::fs::write(path, "disk").unwrap();
+    }
+    let [clean, outside] = [clean, outside].map(|path| path.to_str().unwrap().to_owned());
+    fixture.state.authorize_cli_opened_path(outside.as_ref());
+    runtime.block_on(async {
+        for path in [&fixture.path, &clean, &outside] {
+            layout_actions::layout_open_tab(
+                services.events.as_ref(),
+                &fixture.state,
+                fixture.id.clone(),
+                TabKind::File { path: path.clone() },
+                "tab".into(),
+                None,
+                false,
+            )
+            .await
+            .unwrap();
+        }
+        let dirty = find(&fixture.state, &fixture.id, &fixture.path).id;
+        file_actions::file_mirror_dirty(
+            &fixture.state,
+            &tasks,
+            fixture.id.clone(),
+            fixture.path.clone(),
+            "draft".into(),
+        )
+        .await
+        .unwrap();
+        layout_actions::layout_set_dirty(
+            services.events.as_ref(),
+            &fixture.state,
+            dirty.clone(),
+            true,
+        )
+        .await
+        .unwrap();
+        std::fs::rename(fixture.dir.join("root"), fixture.dir.join("moved")).unwrap();
+        fixture.state.cli_opened_paths.write().clear();
+
+        for path in [&clean, &outside] {
+            let tab = find(&fixture.state, &fixture.id, path).id;
+            let closed = taide_native_app::tabs::close(&services, tab, false)
+                .await
+                .unwrap();
+            assert!(!closed.has_remaining_file, "{path}");
+        }
+        let mirrors = || {
+            taide_file::service::list_mirrors(&fixture.state.paths, &fixture.id)
+                .unwrap()
+                .len()
+        };
+        assert!(
+            taide_native_app::tabs::close(&services, dirty.clone(), false)
+                .await
+                .is_err()
+        );
+        assert_eq!(mirrors(), 1);
+        taide_native_app::tabs::close(&services, dirty, true)
+            .await
+            .unwrap();
+        assert_eq!(mirrors(), 0);
+        assert!(
+            taide_layout::service::all_roots(&fixture.state.layouts.read()[&fixture.id])
+                .flat_map(taide_native_app::tabs::tabs_in)
+                .all(|tab| !matches!(tab.kind, TabKind::File { .. }))
+        );
+        assert_eq!(tasks.tracked_count(), 0);
+    });
+}

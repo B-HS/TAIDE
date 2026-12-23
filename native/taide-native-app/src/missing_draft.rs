@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -6,6 +7,7 @@ use taide_model::error::{AppError, AppResult};
 use taide_model::file::{MirrorEntry, OpenedFile, REFUSED_FILE_BYTES};
 use taide_model::ids::{ProjectId, TabId};
 use taide_model::layout::{Tab, TabKind};
+use taide_model::project::Project;
 use taide_runtime::{AppServices, AppState, TaskOperationLease, TaskSupervisor, layout_actions};
 use tokio::sync::OwnedMutexGuard;
 
@@ -56,19 +58,15 @@ pub async fn prepare(
                 return Err(stopped());
             }
             let projects = state.projects.read().clone();
-            let (project, canonical) = root_guard::resolve_owning_project_or_cli_opened(
-                &projects,
-                &state.cli_opened_paths.read(),
-                Path::new(&path),
-            )?;
+            let (project, canonical) =
+                draft_owner(&projects, &state.cli_opened_paths.read(), Path::new(&path))?;
             let Some(project) = project else {
                 return Ok(None);
             };
             if !is_missing(&canonical)? {
                 return Ok(None);
             }
-            let root = root_guard::project_root(&projects, &project)?;
-            let mirror = matching_mirror(&state, &project, &root, &canonical)?;
+            let mirror = matching_mirror(&state, &project, &canonical)?;
             let Some(mirror) = mirror.filter(|mirror| mirror.source_missing) else {
                 return Ok(None);
             };
@@ -117,11 +115,12 @@ pub async fn save(
         let projects = state.projects.read().clone();
         let source_owner = draft.project.clone();
         let root = root_guard::project_root(&projects, &source_owner)?;
-        let source = root_guard::ensure_within_root(&root, &draft.canonical)?;
+        let source = within_missing_root(&root, &draft.canonical)
+            .map_or_else(|| root_guard::ensure_within_root(&root, &draft.canonical), Ok)?;
         if source != draft.canonical || !is_missing(&source)? {
             return Err(AppError::Forbidden("native missing draft source changed before save".into()));
         }
-        if matching_mirror(state, &source_owner, &root, &source)?.as_ref() != Some(&draft.mirror) {
+        if matching_mirror(state, &source_owner, &source)?.as_ref() != Some(&draft.mirror) {
             return Err(AppError::Forbidden("native missing draft changed before save".into()));
         }
         let (target_owner, target) = root_guard::resolve_owning_project(&projects, Path::new(&destination))?;
@@ -132,15 +131,12 @@ pub async fn save(
             .flat_map(crate::tabs::tabs_in)
             .find(|candidate| candidate.id == tab)
             .ok_or_else(|| AppError::NotFound("native draft tab is missing".into()))?;
-        if !matches!(&candidate.kind, TabKind::File { path } if root_guard::ensure_within_root(&root, Path::new(path)).is_ok_and(|path| path == source)) {
+        if !matches!(&candidate.kind, TabKind::File { path } if root_guard::canonicalize_lenient(Path::new(path)).is_ok_and(|path| path == source)) {
             return Err(AppError::Forbidden("native draft tab no longer names its source".into()));
         }
         let open_destination = target != source;
-        if target != source {
-            let target_root = root_guard::project_root(&projects, &target_owner)?;
-            if matching_mirror(state, &target_owner, &target_root, &target)?.is_some() {
-                return Err(AppError::Forbidden("resolve the destination's hot-exit draft before replacing it".into()));
-            }
+        if target != source && matching_mirror(state, &target_owner, &target)?.is_some() {
+            return Err(AppError::Forbidden("resolve the destination's hot-exit draft before replacing it".into()));
         }
         for layout in layouts.values() {
             for candidate in taide_layout::service::all_roots(layout).flat_map(crate::tabs::tabs_in) {
@@ -199,15 +195,51 @@ pub async fn save(
     }).await
 }
 
+/// The open project a file tab's hot-exit draft is stored under, with the canonical path that names
+/// the draft, also while that project's folder is gone and no path inside it resolves any more. It
+/// only addresses the draft in the app's own data: reading and writing the file itself keeps going
+/// through [`root_guard`], which refuses every path of a missing folder.
+pub(crate) fn draft_owner(
+    projects: &HashMap<ProjectId, Project>,
+    cli_opened_paths: &HashSet<PathBuf>,
+    path: &Path,
+) -> AppResult<(Option<ProjectId>, PathBuf)> {
+    let missing = projects
+        .values()
+        .filter_map(|project| {
+            within_missing_root(Path::new(&project.root), path)
+                .map(|canonical| (project, canonical))
+        })
+        .max_by(|(left, _), (right, _)| {
+            left.root
+                .len()
+                .cmp(&right.root.len())
+                .then_with(|| right.id.cmp(&left.id))
+        });
+    match missing {
+        Some((project, canonical)) => Ok((Some(project.id.clone()), canonical)),
+        None => root_guard::resolve_owning_project_or_cli_opened(projects, cli_opened_paths, path),
+    }
+}
+
+fn within_missing_root(root: &Path, path: &Path) -> Option<PathBuf> {
+    if !is_missing(root).unwrap_or(false) {
+        return None;
+    }
+    let root = root_guard::canonicalize_lenient(root).ok()?;
+    root_guard::canonicalize_lenient(path)
+        .ok()
+        .filter(|path| path.starts_with(root))
+}
+
 fn matching_mirror(
     state: &AppState,
     project: &ProjectId,
-    root: &Path,
     source: &Path,
 ) -> AppResult<Option<MirrorEntry>> {
     let mut result = None;
     for mirror in taide_file::service::list_mirrors(&state.paths, project)? {
-        if root_guard::ensure_within_root(root, Path::new(&mirror.path))
+        if root_guard::canonicalize_lenient(Path::new(&mirror.path))
             .is_ok_and(|path| path == source)
         {
             if result.is_some() {

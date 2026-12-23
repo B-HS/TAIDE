@@ -354,7 +354,7 @@ fn 실제_app_재시작은_프로젝트_slot_트리_zen_보조_창과_메인_창
         assert_eq!(session.active_project.as_ref(), Some(&beta));
         assert_eq!(session.focused_shell_slot.as_ref(), Some(&beta_slot));
         assert!(session.window_chrome.zen);
-        assert!(session.window_chrome.sidebar_rail_collapsed);
+        assert!(!session.window_chrome.sidebar_rail_collapsed);
         let Some(ShellSlotTree::Split {
             children, sizes, ..
         }) = &session.shell_slots

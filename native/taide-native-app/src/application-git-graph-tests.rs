@@ -704,6 +704,37 @@ fn delete_items(
 }
 
 #[test]
+fn 실제_app_태그를_가리키는_태그도_커밋의_이름표와_삭제_메뉴에_나온다() {
+    let mut workspace = Workspace::new("graph-nested-tags", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    fixture::repository(&root, &empty, &[("a.txt", ONE)]);
+    let names = ["v1", "v1-nested"];
+    for (name, target) in names.into_iter().zip(["HEAD", "v1"]) {
+        workspace.git(0, &["tag", "-a", "-m", name, name, target]);
+    }
+    let context = launch_graph(&mut workspace);
+    let application = workspace.fixture.application.as_mut().unwrap();
+    until(application, &context, "badges", |_, output| {
+        commit_row(output, FIRST)
+            .is_some_and(|(row, _)| names.iter().all(|name| texts_in(output, row, name) == 1))
+    });
+
+    let items = delete_items(application, &context, FIRST, &names);
+    assert_eq!(
+        items
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>(),
+        names
+    );
+    click(application, &context, items[1].1);
+    until(application, &context, "deleted", |application, _| {
+        shows(application, Kind::Success, "git.tagDeleted")
+    });
+    assert_eq!(workspace.git(0, &["tag", "--list"]), "v1");
+}
+
+#[test]
 fn 실제_app_태그_대화상자는_열때마다_비고_빈이름을_막고_주석_경량_태그를_만들고_중복은_오류이며_삭제_서브메뉴는_그_커밋_태그만_보인다()
  {
     let mut workspace = Workspace::new("graph-tags", &["alpha"]);
@@ -754,7 +785,7 @@ fn 실제_app_태그_대화상자는_열때마다_비고_빈이름을_막고_주
     let application = workspace.fixture.application.as_mut().unwrap();
     until(application, &context, "lightweight badge", |_, output| {
         commit_row(output, SECOND).is_some_and(|(row, _)| {
-            texts_in(output, row, "v2") == 1 && texts_in(output, row, "v1") == 0
+            texts_in(output, row, "v2") == 1 && texts_in(output, row, "v1") == 1
         })
     });
     let before = errors(application);

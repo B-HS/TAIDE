@@ -85,11 +85,8 @@ pub async fn close(
                     let projects = services.state.projects.read().clone();
                     let approved = services.state.cli_opened_paths.read();
                     let (owner, canonical) =
-                        taide_infra::root_guard::resolve_owning_project_or_cli_opened(
-                            &projects,
-                            &approved,
-                            Path::new(path),
-                        )?;
+                        crate::missing_draft::draft_owner(&projects, &approved, Path::new(path))
+                            .unwrap_or_else(|_| (None, comparable_path(path)));
                     for layout in layouts.values() {
                         for candidate in tabs_in(&layout.root).into_iter().chain(
                             layout
@@ -97,12 +94,10 @@ pub async fn close(
                                 .iter()
                                 .flat_map(|window| tabs_in(&window.root)),
                         ) {
-                            if let TabKind::File { path } = &candidate.kind {
-                                let path =
-                                    taide_infra::root_guard::canonicalize_lenient(Path::new(path));
-                                if path.as_ref().is_ok_and(|path| path == &canonical) {
-                                    remaining = true;
-                                }
+                            if let TabKind::File { path } = &candidate.kind
+                                && comparable_path(path) == canonical
+                            {
+                                remaining = true;
                             }
                         }
                     }
@@ -148,6 +143,10 @@ pub async fn close(
             })
         })
         .await
+}
+
+fn comparable_path(path: &str) -> PathBuf {
+    taide_infra::root_guard::canonicalize_lenient(Path::new(path)).unwrap_or_else(|_| path.into())
 }
 
 pub async fn save_mirrored(services: &Arc<AppServices>, tab: TabId) -> AppResult<()> {

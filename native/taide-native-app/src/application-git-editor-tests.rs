@@ -28,6 +28,8 @@ const BLAME_SECOND: &str = "a1\na2\nb3\na4\na5\na6\na7\n";
 const BLAME_EDITED: &str = "a1\nA2\nb3\na5\na6\na7\na8\n";
 const BLAME_REWRITTEN: &str = "a1\nA2\nb3\na4\na5\na6\na7\n";
 const SECOND_SUMMARY: &str = "test(fixture): second";
+const OURS_SUMMARY: &str = "test(fixture): ours";
+const EXECUTABLE: u32 = 0o755;
 const OTHER: &str = "b1\nb2\n";
 const STAGE_COMMITTED: &str = "c1\nc2\nc3\nc4\nc5\nc6\n";
 const STAGE_EDITED: &str = "c1\nC2\nC3\nc4\nc5\nC6\n";
@@ -40,6 +42,7 @@ const RESOLVED: &str = "head\nours1\nk1\nk2\nk3\nk4\nk5\ntheirs2\ntail\n";
 const SHORTENED: &str = "head\ntail\n";
 const SUMMARY: &str = "test(fixture): initial";
 const OVERLAY_PREFIX: &str = "    ";
+const OVERLAY_UNCOMMITTED: &str = "    You, now - Uncommitted changes";
 const LANE_INSET: f32 = 2.0;
 const LANE_BAR_WIDTH: f32 = 3.0;
 const SAME_ROW: f32 = 4.0;
@@ -261,7 +264,7 @@ fn conflict(workspace: &Workspace, name: &str, [base, ours, theirs]: [&str; 3]) 
     workspace.git(0, &["commit", "-q", "-am", "test(fixture): theirs"]);
     workspace.git(0, &["checkout", "-q", "main"]);
     std::fs::write(root.join(name), ours).unwrap();
-    workspace.git(0, &["commit", "-q", "-am", "test(fixture): ours"]);
+    workspace.git(0, &["commit", "-q", "-am", OURS_SUMMARY]);
     let merged = std::process::Command::new("git")
         .current_dir(root)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -352,6 +355,11 @@ fn 실제_app_파일_편집기는_gutter_막대와_blame_footer_overlay를_원�
     let output = until(application, &context, "overlay", |_, output| {
         has(output, overlay_blame) && has(output, overlay_second)
     });
+    assert_eq!(
+        text_shapes(&output, OVERLAY_UNCOMMITTED).count(),
+        1,
+        "커밋하지 않은 줄은 A2 하나입니다"
+    );
     let a1 = text_shapes(&output, "a1").next().unwrap().pos;
     let overlay = output
         .shapes
@@ -512,6 +520,12 @@ fn 실제_app_gutter_누름은_hunk_discard_대화상자를_열고_편집기_메
         let staged = workspace_diff(&root, &empty);
         staged.contains("+C2") && !staged.contains("+C3")
     });
+    let indexed = || fixture::git(&root, &empty, &["show", ":c.txt"]);
+    assert_eq!(
+        indexed(),
+        "c1\nC2\nc3\nc4\nc5\nc6",
+        "고른 줄이 바꾼 줄만 바뀝니다"
+    );
     let sixth = text_c.find("C6").unwrap();
     select(application, view, sixth, sixth);
     run(application, &context, "monaco.taide.gitStageSelection");
@@ -519,6 +533,7 @@ fn 실제_app_gutter_누름은_hunk_discard_대화상자를_열고_편집기_메
         let staged = workspace_diff(&root, &empty);
         staged.contains("+C2") && staged.contains("+C6") && !staged.contains("+C3")
     });
+    assert_eq!(indexed(), "c1\nC2\nc3\nc4\nc5\nC6");
 }
 
 fn workspace_diff(root: &Path, empty: &Path) -> String {
@@ -734,6 +749,155 @@ fn 실제_app_충돌_파일은_영역_배경과_lane을_그리고_해결_비교_
             .get(&project, &Key::ConflictSides { path: path.clone() })
             .is_some_and(Result::is_err)
     );
+}
+
+#[test]
+fn 실제_app_충돌_파일의_blame은_표시_줄과_상대_줄을_미커밋으로_나머지를_자기_커밋으로_보인다() {
+    let mut workspace = Workspace::new("editor-conflict-blame", &["alpha"]);
+    merge_conflict(&workspace);
+    let root = workspace.roots[0].clone();
+    let context = launch_editor(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    let path = real(&root.join("m.txt"));
+
+    open_file(application, &context, &project, &path, "ours1");
+    run(application, &context, "git.toggleBlame");
+    let output = until(application, &context, "overlay", |_, output| {
+        has(output, overlay_blame)
+    });
+    let overlay_of = |line: &str| {
+        text_shapes(&output, line)
+            .map(|row| {
+                output
+                    .shapes
+                    .iter()
+                    .filter_map(|clipped| match &clipped.shape {
+                        egui::Shape::Text(shape)
+                            if shape.galley.text().starts_with(OVERLAY_PREFIX)
+                                && (shape.pos.y - row.pos.y).abs() < SAME_ROW =>
+                        {
+                            Some(shape.galley.text().to_owned())
+                        }
+                        _ => None,
+                    })
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+    };
+    for line in ["head", "k1", "k5", "tail"] {
+        assert!(overlay_of(line)[0].ends_with(SUMMARY), "{line}");
+    }
+    for line in ["ours1", "ours2"] {
+        assert!(overlay_of(line)[0].ends_with(OURS_SUMMARY), "{line}");
+    }
+    for (line, count) in [
+        ("<<<<<<< HEAD", 2),
+        ("=======", 2),
+        (">>>>>>> feature", 2),
+        ("theirs1", 1),
+        ("theirs2", 1),
+    ] {
+        assert_eq!(
+            overlay_of(line),
+            vec![OVERLAY_UNCOMMITTED.to_owned(); count],
+            "{line}"
+        );
+    }
+
+    let view = view(application, &project);
+    for (line, footer) in [
+        ("theirs1", OVERLAY_UNCOMMITTED.trim_start()),
+        ("ours2", OURS_SUMMARY),
+        ("tail", SUMMARY),
+    ] {
+        let head = document_text(application, view).find(line).unwrap();
+        select(application, view, head, head);
+        until(application, &context, line, |_, output| {
+            has(output, |text| {
+                text.starts_with("You, ") && text.ends_with(footer)
+            })
+        });
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn 실제_app_추적하지_않는_폴더의_새_파일은_막대를_그리고_고른_줄만_실행_권한과_함께_스테이지한다() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut workspace = Workspace::new("editor-untracked", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    fixture::repository(&root, &empty, &[("a.txt", COMMITTED)]);
+    let folder = root.join("새 폴더/안쪽");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("n.sh"), "n1\nn2\nn3").unwrap();
+    std::fs::set_permissions(
+        folder.join("n.sh"),
+        std::fs::Permissions::from_mode(EXECUTABLE),
+    )
+    .unwrap();
+    let context = launch_editor(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+
+    open_file(
+        application,
+        &context,
+        &project,
+        &real(&folder.join("n.sh")),
+        "n2",
+    );
+    until(
+        application,
+        &context,
+        "added bars",
+        |application, output| {
+            application.git_state.editors.appearance.is_some()
+                && lane_marks(application, output, HunkKind::Added) > 0
+        },
+    );
+    let view = view(application, &project);
+    let second = document_text(application, view).find("n2").unwrap();
+    select(application, view, second, second + "n2".len());
+    let stage = text(application, "git.stageChanges");
+    menu_action(application, &context, view, &stage);
+    let indexed = || fixture::git(&root, &empty, &["ls-files", "--stage"]);
+    until(application, &context, "line staged", |_, _| {
+        indexed().contains("n.sh")
+    });
+    assert!(
+        indexed().lines().any(|entry| entry.starts_with("100755")),
+        "실행 권한이 색인에 들어갑니다"
+    );
+    assert_eq!(
+        fixture::git(&root, &empty, &["show", ":새 폴더/안쪽/n.sh"]),
+        "n2"
+    );
+}
+
+#[test]
+fn 실제_app_파일_끝에_줄바꿈이_없는_묶음도_커서만_두고_통째로_스테이지한다() {
+    let mut workspace = Workspace::new("editor-no-newline", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    fixture::repository(&root, &empty, &[("e.txt", "e1\ne2")]);
+    std::fs::write(root.join("e.txt"), "e1\nE2\ne3").unwrap();
+    let context = launch_editor(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    let path = real(&root.join("e.txt"));
+
+    open_file(application, &context, &project, &path, "E2");
+    until(application, &context, "gutter", |application, _| {
+        application.git_state.cache.gutter(&project, &path).len() == 1
+    });
+    let view = view(application, &project);
+    let last = document_text(application, view).find("e3").unwrap();
+    select(application, view, last, last);
+    run(application, &context, "monaco.taide.gitStageSelection");
+    until(application, &context, "hunk staged", |_, _| {
+        fixture::git(&root, &empty, &["status", "--porcelain"]) == "M  e.txt"
+    });
 }
 
 #[test]

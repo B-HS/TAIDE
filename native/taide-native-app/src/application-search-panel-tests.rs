@@ -1135,7 +1135,7 @@ fn 실제_app_명령_shift_f는_편집기의_한_줄_선택을_검색어로_넣�
         application
             .explorer_search_state
             .symbol_sidebars
-            .view(&project, &slot),
+            .view(&slot),
         crate::symbol_sidebar::View::Search
     );
     let toggle = message(application, "search.replaceToggle", &[]);
@@ -1227,7 +1227,7 @@ fn 실제_app_명령_shift_f는_편집기의_한_줄_선택을_검색어로_넣�
             application
                 .explorer_search_state
                 .symbol_sidebars
-                .view(&project, &slot)
+                .view(&slot)
                 == crate::symbol_sidebar::View::Files
         });
     };
@@ -1241,7 +1241,7 @@ fn 실제_app_명령_shift_f는_편집기의_한_줄_선택을_검색어로_넣�
             application
                 .explorer_search_state
                 .symbol_sidebars
-                .view(&project, &slot)
+                .view(&slot)
                 == crate::symbol_sidebar::View::Search
         },
     );
@@ -1255,7 +1255,7 @@ fn 실제_app_명령_shift_f는_편집기의_한_줄_선택을_검색어로_넣�
         application
             .explorer_search_state
             .symbol_sidebars
-            .view(&project, &slot),
+            .view(&slot),
         crate::symbol_sidebar::View::Files
     );
 
@@ -1284,7 +1284,7 @@ fn 실제_app_명령_shift_f는_편집기의_한_줄_선택을_검색어로_넣�
         application
             .explorer_search_state
             .symbol_sidebars
-            .view(&project, &slot),
+            .view(&slot),
         crate::symbol_sidebar::View::Files
     );
     assert!(is_find_input_focused(application, &output));
@@ -1511,7 +1511,7 @@ fn 실제_app_보조_창의_명령_shift_f는_그_창_탐색기의_검색_보기
             application
                 .explorer_search_state
                 .symbol_sidebars
-                .view(&project, &explorer)
+                .view(&explorer)
                 == crate::symbol_sidebar::View::Search
                 && viewports
                     .borrow()
@@ -1524,7 +1524,7 @@ fn 실제_app_보조_창의_명령_shift_f는_그_창_탐색기의_검색_보기
         application
             .explorer_search_state
             .symbol_sidebars
-            .view(&project, &slot),
+            .view(&slot),
         crate::symbol_sidebar::View::Search
     );
 }

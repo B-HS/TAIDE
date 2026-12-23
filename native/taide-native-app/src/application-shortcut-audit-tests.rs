@@ -605,7 +605,7 @@ impl Scene {
         }
         let palette = &application.commands_state.palette;
         let sidebars = &application.explorer_search_state.symbol_sidebars;
-        let main_view = sidebars.view(&self.project, &self.slot);
+        let main_view = sidebars.view(&self.slot);
         let main_window = self.auxiliary.as_ref().map(|_| {
             let mut main_leaves = Vec::new();
             collect_leaves(&layout.root, &mut main_leaves);
@@ -618,7 +618,7 @@ impl Scene {
                     .auxiliary_windows
                     .find(&self.project, AUXILIARY_SLOT)
                     .is_some_and(|window| window.is_explorer_open),
-                sidebars.view(&self.project, &auxiliary.explorer),
+                sidebars.view(&auxiliary.explorer),
             ),
             None => (layout.shell_view.sidebar_collapsed, main_view),
         };

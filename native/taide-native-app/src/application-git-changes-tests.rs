@@ -16,6 +16,8 @@ const SCREEN: egui::Vec2 = egui::vec2(1280.0, 800.0);
 const ORIGINAL: &str = "one\n";
 const STAGED: &str = "staged\n";
 const WORKTREE: &str = "edited\n";
+const RENAMED: &str = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n";
+const RENAMED_LOOSE: &str = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\nn\no\np\n";
 const MANY: usize = 500;
 const STAGED_COUNT: usize = 3;
 const WHEEL: f32 = 4000.0;
@@ -880,4 +882,76 @@ fn 실제_app_화살표는_양끝에서_멈춘다() {
         let output = settle(application, &context);
         assert_eq!(focused_label(&output).as_deref(), Some(target));
     }
+}
+
+#[test]
+fn 실제_app_이름을_바꾼_파일은_새_경로로_보이고_열기와_diff와_스테이지가_새_경로를_쓴다() {
+    let mut workspace = Workspace::new("rename", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    fixture::repository(
+        &root,
+        &empty,
+        &[("old.txt", RENAMED), ("loose-old.txt", RENAMED_LOOSE)],
+    );
+    workspace.git(0, &["mv", "old.txt", "new.txt"]);
+    std::fs::write(root.join("new.txt"), format!("{RENAMED}{WORKTREE}")).unwrap();
+    std::fs::rename(root.join("loose-old.txt"), root.join("loose-new.txt")).unwrap();
+    std::fs::write(
+        root.join("loose-new.txt"),
+        format!("{RENAMED_LOOSE}{WORKTREE}"),
+    )
+    .unwrap();
+    let context = launch_changes(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    let output = until(application, &context, "renamed rows", |_, output| {
+        rows(output, "new.txt").len() == 2 && rows(output, "loose-new.txt").len() == 1
+    });
+    assert!(rows(&output, "old.txt").is_empty() && rows(&output, "loose-old.txt").is_empty());
+
+    frame(
+        application,
+        &context,
+        vec![egui::Event::PointerMoved(
+            rows(&output, "new.txt")[0].0.center(),
+        )],
+    );
+    until(application, &context, "rename tooltip", |_, output| {
+        has_text(output, "old.txt → new.txt")
+    });
+
+    let open = text(application, "git.openFile");
+    click_in_row(application, &context, "new.txt", 0, &open);
+    let expected = TabKind::File {
+        path: real(&root.join("new.txt")),
+    };
+    until(application, &context, "renamed file", |application, _| {
+        kinds(application, &project).1.as_ref() == Some(&expected)
+    });
+
+    frame(application, &context, away());
+    let output = settle(application, &context);
+    click(application, &context, rows(&output, "loose-new.txt")[0].0);
+    let expected = TabKind::Diff {
+        path: real(&root.join("loose-new.txt")),
+        staged: false,
+        compare_with: None,
+        rev: None,
+        parent_rev: None,
+        before_path: Some(real(&root.join("loose-old.txt"))),
+    };
+    until(application, &context, "renamed diff", |application, _| {
+        kinds(application, &project).1.as_ref() == Some(&expected)
+    });
+
+    let stage = text(application, "git.stageChanges");
+    click_in_row(application, &context, "loose-new.txt", 0, &stage);
+    let renamed = Some(GitChangeKind::Renamed);
+    until(application, &context, "rename staged", |application, _| {
+        status(application, &project, "loose-new.txt") == Some((renamed, None))
+    });
+    assert_eq!(
+        workspace.git(0, &["status", "--porcelain"]),
+        "R  loose-old.txt -> loose-new.txt\nRM old.txt -> new.txt"
+    );
 }

@@ -42,6 +42,7 @@ async fn 선행_캡처_실패는_전환을_막고_성공은_guard_밖에서_적�
             .await
             .unwrap();
     let mut controller = connection.controller;
+    assert_eq!(controller.generation(), 0);
     controller.set_before_mutation(Arc::new(|_, _| {
         Box::pin(async {
             Err(AppError::InvalidArgument(
@@ -56,6 +57,8 @@ async fn 선행_캡처_실패는_전환을_막고_성공은_guard_밖에서_적�
         .await
         .unwrap()
         .unwrap();
+    let rejected = controller.generation();
+    assert!(rejected > 0);
     let unchanged = state.layouts.read()[&project].clone();
     let PaneNode::Leaf { active, .. } = &unchanged.root else {
         panic!("expected leaf");
@@ -92,6 +95,7 @@ async fn 선행_캡처_실패는_전환을_막고_성공은_guard_밖에서_적�
         .await
         .unwrap()
         .unwrap();
+    assert!(controller.generation() > rejected);
     let updated = state.layouts.read()[&project].clone();
     let PaneNode::Leaf { tabs, active, .. } = &updated.root else {
         panic!("expected leaf");

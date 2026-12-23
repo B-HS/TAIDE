@@ -5714,6 +5714,25 @@ impl NativeApplication {
         }
     }
 
+    /// Drops what the project's file tabs last failed to read, and what no tab shows any more, so
+    /// that a project opened again reads its files anew like the remounted original `EditorPane`.
+    pub(crate) fn retry_unread_files(&mut self, project: &ProjectId) {
+        use crate::tabs::project_has_file_tab;
+        let layouts = self.services.state.layouts.read();
+        let is_kept = |path: &str| {
+            layouts
+                .iter()
+                .any(|(owner, layout)| owner != project && project_has_file_tab(layout, path))
+                && layouts
+                    .get(project)
+                    .is_none_or(|layout| !project_has_file_tab(layout, path))
+        };
+        self.editor_state.failed.retain(|path, _| is_kept(path));
+        self.editor_state
+            .missing_drafts
+            .retain(|path, _| is_kept(path));
+    }
+
     pub(crate) fn drafts(&self) -> AppResult<Vec<Draft>> {
         let mut seen = HashSet::new();
         let mut drafts = Vec::new();

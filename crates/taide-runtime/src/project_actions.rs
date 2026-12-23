@@ -19,7 +19,7 @@ pub use taide_project::shell_slots::{contains_slot, leaf_count};
 
 use crate::{AppState, EventSink};
 
-/// Restores boot session, layouts, legacy chrome and settings into the shared state.
+/// Restores boot session, layouts, a legacy session's Zen and settings into the shared state.
 pub fn restore_state(state: &AppState) -> Vec<String> {
     let mut warnings = Vec::new();
 
@@ -34,7 +34,10 @@ pub fn restore_state(state: &AppState) -> Vec<String> {
                 .iter()
                 .map(|(project_id, layout)| (project_id.clone(), layout.shell_view))
                 .collect();
-            let promoted = service::promote_legacy_window_chrome(&mut session, &mut shell_views);
+            let promoted = match service::predates_window_chrome(&state.paths) {
+                Ok(true) => service::promote_legacy_window_chrome(&mut session, &mut shell_views),
+                _ => Vec::new(),
+            };
             for project_id in &promoted {
                 if let (Some(layout), Some(view)) = (layouts.get_mut(project_id), shell_views.get(project_id)) {
                     layout.shell_view = *view;

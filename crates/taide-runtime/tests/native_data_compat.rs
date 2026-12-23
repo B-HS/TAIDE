@@ -118,8 +118,8 @@ fn native가_쓴_layout_session_settings와_native_전용_파일을_공용_복�
         }),
         focused_shell_slot: Some(slot),
         window_chrome: WindowChrome {
-            zen: false,
-            sidebar_rail_collapsed: true,
+            zen: true,
+            sidebar_rail_collapsed: false,
         },
         groups: vec![ProjectGroup {
             id: ProjectGroupId(NATIVE_WRITTEN_GROUP.into()),

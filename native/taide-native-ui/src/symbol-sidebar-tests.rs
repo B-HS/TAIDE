@@ -5,7 +5,7 @@ use taide_model::{ids::PaneId, layout::AuxWindowLayout, paths::AppPaths};
 type Views = super::Views<crate::search_panel::Panel, crate::search_panel::Request>;
 
 #[test]
-fn outline_진입은_슬롯과_프로젝트별로_보존하고_교체와_닫힘에서_폐기한다() {
+fn 보기는_슬롯별로_남아_프로젝트를_바꿔도_유지되고_슬롯이_닫힐_때만_폐기한다() {
     let first = ProjectId::new();
     let second = ProjectId::new();
     let left = ShellSlotId::new();
@@ -14,7 +14,7 @@ fn outline_진입은_슬롯과_프로젝트별로_보존하고_교체와_닫힘�
     views.entry(&first, &left).view = View::Outline;
     views.entry(&second, &right).view = View::Outline;
     assert_eq!(views.entry(&first, &left).view, View::Outline);
-    assert_eq!(views.entry(&second, &left).view, View::Files);
+    assert_eq!(views.entry(&second, &left).view, View::Outline);
     let tree = ShellSlotTree::Leaf {
         slot_id: right.clone(),
         project_id: second.clone(),
@@ -28,7 +28,7 @@ fn outline_진입은_슬롯과_프로젝트별로_보존하고_교체와_닫힘�
     assert_eq!(views.entries.len(), 1);
     assert_eq!(views.entry(&first, &auxiliary).view, View::Outline);
     views.reconcile(None, &HashMap::from([(auxiliary.clone(), second.clone())]));
-    assert!(views.entries.is_empty());
+    assert_eq!(views.entry(&second, &auxiliary).view, View::Outline);
     views.reconcile(None, &HashMap::new());
     assert!(views.entries.is_empty());
     assert_eq!(views.entry(&second, &right).view, View::Files);
@@ -389,7 +389,12 @@ fn 검색_요청은_slot의_프로젝트가_바뀌면_버려지고_실행_중인
     let streams = crate::search_stream::Streams::default();
     let mut views = Views::default();
     let (first, second, slot) = (ProjectId::new(), ProjectId::new(), ShellSlotId::new());
+    let showing = |project: &ProjectId| ShellSlotTree::Leaf {
+        slot_id: slot.clone(),
+        project_id: project.clone(),
+    };
     let sidebar = views.entry(&first, &slot);
+    sidebar.request_search(crate::search_panel::Request::default());
     sidebar.search_request = Some(crate::search_panel::Request {
         scope_dir: Some("src".into()),
         ..Default::default()
@@ -402,6 +407,21 @@ fn 검색_요청은_slot의_프로젝트가_바뀌면_버려지고_실행_중인
     let cancelled = views.take_cancelled();
     assert_eq!(cancelled.len(), 1);
     assert_eq!(cancelled[0].id, format!("search-panel-{slot}"));
+
+    views.entry(&second, &slot).search = Some(running_panel(&streams, &slot));
+    views.reconcile(Some(&showing(&second)), &HashMap::new());
+    assert!(views.take_cancelled().is_empty());
+    assert!(views.search(&slot).is_some());
+    views.reconcile(Some(&showing(&first)), &HashMap::new());
+    assert_eq!(views.take_cancelled().len(), 1);
+    assert!(views.search(&slot).is_none());
+    assert_eq!(views.entry(&first, &slot).view, View::Search);
+
+    views.entry(&second, &slot).search = Some(running_panel(&streams, &slot));
+    let taken = views.take(&first, &slot);
+    assert_eq!(views.take_cancelled().len(), 1);
+    assert!(taken.search.is_none() && taken.view == View::Search);
+    views.put(slot.clone(), taken);
 
     views.entry(&second, &slot).search = Some(running_panel(&streams, &slot));
     views.reconcile(None, &HashMap::new());

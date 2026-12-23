@@ -169,8 +169,8 @@ pub enum ShellSlotEdge {
 /// Window-level chrome state, moved off `layout::types::ShellViewState` (which is per *project*) by
 /// contract §0.1 S-6: the sidebar icon rail and Zen mode are properties of the one window, so
 /// keeping them per project made them flicker as the focused slot changed. The per-project struct
-/// keeps its fields for backward compatibility — `service::promote_legacy_window_chrome` reads them
-/// once at boot and clears them — and keeps owning the slot-local axes.
+/// keeps its `zen` field for backward compatibility — `service::promote_legacy_window_chrome` reads
+/// it once at boot and clears it — and keeps owning the slot-local axes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowChrome {

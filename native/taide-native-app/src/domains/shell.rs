@@ -921,9 +921,8 @@ impl NativeApplication {
         let focused = self.focused_viewport(context);
         self.toasts.focus(focused);
         if self.closing.is_none() && !self.services.state.is_shutting_down() {
-            let snapshot = self.controller.snapshot();
             self.shell_state.welcome.tick(
-                &snapshot,
+                self.controller.generation(),
                 &self.services.state,
                 &self.services.tasks,
                 context,
@@ -1184,6 +1183,7 @@ impl NativeApplication {
             return;
         }
         self.release_project_documents(project);
+        self.retry_unread_files(project);
         self.forget_explorer_search_project(project);
         let explorer = &mut self.explorer_search_state;
         if !explorer.deleting_entry
@@ -1864,6 +1864,9 @@ mod modal_backdrop_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-notifications-tests.rs"]
 pub(in crate::application) mod notifications_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-project-state-tests.rs"]
+mod project_state_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-shell-dividers-release-tests.rs"]
 pub(in crate::application) mod shell_dividers_release_tests;
