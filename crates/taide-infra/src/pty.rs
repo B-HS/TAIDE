@@ -1447,27 +1447,40 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn 종료_관찰이_대기중이어도_살아있는_자기_pty는_kill할_수_있다() {
+        const FOREGROUND_COMMAND: &[u8] = b"exec tr a-z A-Z\nready\n";
+        const FOREGROUND_ANSWER: &[u8] = b"READY";
+
         let (exit, exited) = std::sync::mpsc::channel();
         let (output, output_rx) = std::sync::mpsc::channel();
         let session = spawn(
             controlled_shell_config(),
-            move |_| {
-                output.send(()).ok();
+            move |bytes| {
+                output.send(bytes.to_vec()).ok();
             },
             move |code| {
                 exit.send(code).ok();
             },
         )
         .unwrap();
-        let written = session.write(b"printf ready\\n\n");
-        let alive = output_rx.recv_timeout(Duration::from_millis(SIGNAL_WAKE_TIMEOUT_MS));
+        let written = session.write(FOREGROUND_COMMAND);
+        let deadline = Instant::now() + Duration::from_millis(SIGNAL_WAKE_TIMEOUT_MS);
+        let mut seen = Vec::new();
+        let alive = loop {
+            if seen.windows(FOREGROUND_ANSWER.len()).any(|window| window == FOREGROUND_ANSWER) {
+                break true;
+            }
+            match output_rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(bytes) => seen.extend(bytes),
+                Err(_) => break false,
+            }
+        };
         let was_waiting = matches!(exited.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty));
         let killed = session.kill();
         let code = exited.recv_timeout(Duration::from_millis(SIGNAL_WAKE_TIMEOUT_MS));
         let is_revoked = session.completion.0.killer.lock().is_none();
         drop(session);
         assert!(written.is_ok());
-        assert!(alive.is_ok());
+        assert!(alive, "the foreground program never answered: {:?}", String::from_utf8_lossy(&seen));
         assert!(was_waiting);
         assert!(killed.is_ok());
         assert!(code.is_ok());
