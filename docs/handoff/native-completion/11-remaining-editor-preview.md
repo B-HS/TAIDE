@@ -106,6 +106,7 @@ grep -n -E '^\| (editor|preview)-' /Users/hyunseokbyun/development/TAIDE/docs/qu
 
 갱신(2026-12-22): 발표 미리보기의 안내 띠(preview-34)와 시트 미리보기의 탭 모서리·잘림 안내(preview-28·29)를 원본 크기에 맞췄습니다. 두 화면의 배치는 실제 App `application-preview-toolbars-tests.rs`가 단언합니다. 근거 `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-20-dialogs-previews.md`.
 갱신(2026-12-22): 이미지·SVG·HWP 미리보기가 표시할 물리 픽셀 크기로 해석합니다(preview-7·8·11·12·35). 큰 사진과 긴 애니메이션을 거절하지 않고, 합계 상한에서는 가려진 탭부터 비웁니다. 구조는 앱 `preview.rs` `Display`·`Fitted`·`Cache`, `preview_animation.rs` `Reel`입니다. 근거 `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-29-image.md`.
+갱신(2026-12-23): 시트의 칸 선과 열 폭, PDF·HWP 도구 줄, 불러오는 중 표시, 안내 화면의 글 자리, 선택한 슬라이드의 hover 색을 원본에 맞췄고, 알림이 web view 미리보기를 덮으면 web view가 비켜 줄어듭니다(실제 창 확인은 남음)(preview-6·18·20·21·25·33·36). 배치는 앱 `preview-parity-tests.rs`가 단언합니다. 근거 `docs/quality-assurance/2026-12-23-native-lane-fix-desktop-31-surfaces.md`.
 
 이 영역에는 기능표에 행이 없지만 원본 Monaco 기본값으로 켜져 있는 기능이 있습니다. `DEC` "채택" 7줄(4.1절 결정은 추천안)과 `SPEC` 4.1 결정 2 A에 따라 "새 행(editor-88~)으로 추가하고 구현"합니다. 3.16절에서 같은 형식으로 다룹니다: A. Unicode 강조, B. 텍스트 링크 감지, C. 선택 텍스트 발생 강조, D. 색 장식·색 선택기. 이번 확인에서 사양 1.4 목록 밖의 기본 기능 3개(E. 선택 텍스트 끌어 옮기기, 읽기 전용 편집 시도 안내, 비정상 줄 끝 문자 확인 대화상자)를 더 찾았습니다. 이 셋은 결정 2의 범위가 아니므로 메인 확인 대상입니다(3.16 E).
 
@@ -760,6 +761,8 @@ editor-72 · Markdown 미리보기 분할 · **partial**(`MATRIX` 271줄: "결�
 갱신(2026-11-09, preview-2): 2(줄마다 배경 조각, 글꼴 content area 기준, `UI/editor-markup-code.rs`), 3(`Span.code_parent`), 5(`Inline::Input`, preflight 근거로 text·button은 테두리·배경 없는 상자), 7(`Block::Details`, 펼침 상태는 문서 fingerprint와 함께 egui temp 데이터)을 구현했습니다. (d)의 5번 "회색 테두리 상자"와 6번 "첫 블록 여백 계산 수정"은 실제 원본·코드와 달라 따르지 않았습니다(5는 preflight, 6은 1차에서 현행 일치). 남은 것: 9의 표 역할(vendored egui 결정 필요). 근거 `QA/2026-11-09-native-lane-misc-preview-2.md`.
 
 갱신(2026-11-09, preview-2 리뷰 반영): 7의 펼침 상태가 옛 fingerprint 항목을 남겨 옛 내용 복귀·탭 전환·미리보기 껐다 켜기 뒤 되살아나던 결함을 고쳤습니다. 이제 상태는 `DetailsState { fingerprint, 마지막 pass, 펼침 }`로 매 프레임 덮어쓰고, 직전 pass에 같은 내용으로 그리지 않았으면 `open` 속성으로 시작합니다((d) 7의 "내용이 바뀌면 초기화"에 원본의 unmount(`editor-pane.tsx` 501~508줄)를 더한 수명). summary는 줄 전체 클릭, Enter/Space, AccessKit DisclosureTriangle·expanded를 갖습니다. 남은 것은 위와 같습니다(9의 표 역할). 근거 `QA/2026-11-09-native-lane-misc-preview-2.md` 7절.
+
+갱신(2026-12-23): 도구 줄, 분할선 두 번 누르기, 글자의 세로 자리, 목록의 점, 할 일 상자, 인용, 표의 선, 코드 블록 높이, 링크 밑줄, 한글 줄바꿈을 원본 캡처에 맞췄습니다. 점과 상자는 `UI/editor-markup-marks.rs`, 밑줄과 줄바꿈은 `UI/editor-markup-text.rs`입니다. 근거 `QA/2026-12-23-native-lane-fix-desktop-31-surfaces.md`.
 
 갱신(2026-11-30): 9의 표 역할 구현(메인 채택 결정 2). `UI/editor-markup-table.rs` `show`가 행마다 자식 Ui(Row, 행 번호)와 그 안의 셀 Ui(`th`는 ColumnHeader, 그 밖 Cell, 행·열 번호·병합 수)를 만들고 표 block Ui는 Table(행·열 수)입니다. 머리 셀 판정은 `ED/documentation.rs` `TableCell.header`(parser가 `th`로 설정). (d) 9의 `accesskit_node_builder` 방식과 같고 vendored egui 비공개 API는 쓰지 않았습니다. 기존 표 `[U]` 그대로 통과, 신규 `[U]`1·`[C]`1·`[A]`1, 행 complete(남은 것은 실기). 근거 `QA/2026-11-30-native-lane-misc-decisions-table-a11y-aux-input.md`.
 

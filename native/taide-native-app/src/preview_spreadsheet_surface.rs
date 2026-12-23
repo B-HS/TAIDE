@@ -1,9 +1,12 @@
 use std::sync::Arc;
 
-use eframe::egui::{self, Color32, FontId, Id, Stroke, Ui, vec2};
+use eframe::egui::emath::GuiRounding;
+use eframe::egui::{self, Color32, FontId, Id, Rect, Stroke, Ui, pos2, vec2};
 use taide_model::ids::TabId;
 use taide_model::locale::ResolvedLocale;
-use taide_native_ui::lucide_icons::{self, Lucide};
+use taide_native_ui::line_text;
+use taide_native_ui::lucide_icons::Lucide;
+use taide_native_ui::ui_tokens::Tokens;
 
 use crate::presentation::message;
 use crate::preview_spreadsheet::{Cell, Workbook};
@@ -19,10 +22,12 @@ const HEADER_BORDER: i8 = 1;
 const NOTICE_PADDING_X: i8 = 12;
 const GAP: f32 = 4.0;
 const BORDER: f32 = 1.0;
-const CORNER: u8 = 4;
-const ICON_SIZE: f32 = 20.0;
-const STATUS_TEXT_SIZE: f32 = 14.0;
-const STATUS_GAP: f32 = 12.0;
+const TABLE_MARGIN: egui::Margin = egui::Margin {
+    right: BORDER as i8,
+    bottom: BORDER as i8,
+    ..egui::Margin::ZERO
+};
+const CORNER: f32 = 4.0;
 
 pub struct Appearance {
     pub status: crate::preview_status::Appearance,
@@ -56,26 +61,21 @@ fn nowrap(text: &str) -> String {
     output
 }
 
-fn empty(ui: &mut Ui, locale: &ResolvedLocale, appearance: &Appearance, key: &str) {
-    let label = message(locale, key, &[]);
-    let text = ui.painter().layout_no_wrap(
-        label,
-        FontId::proportional(STATUS_TEXT_SIZE),
-        appearance.status.foreground,
+fn line(ui: &Ui, text: &str, color: Color32) -> Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple(
+        nowrap(text),
+        FontId::proportional(TEXT_SIZE),
+        color,
+        f32::INFINITY,
     );
-    let height = ICON_SIZE + STATUS_GAP + text.size().y;
-    ui.add_space(((ui.available_height() - height) / 2.0).max(0.0));
-    ui.vertical_centered(|ui| {
-        ui.spacing_mut().item_spacing.y = STATUS_GAP;
-        let (_, rect) = ui.allocate_space(vec2(ICON_SIZE, ICON_SIZE));
-        lucide_icons::paint(
-            ui.painter(),
-            rect,
-            Lucide::TableProperties,
-            appearance.status.foreground,
-        );
-        ui.add(egui::Label::new(text));
-    });
+    for section in &mut job.sections {
+        section.format.line_height = Some(LINE_HEIGHT);
+    }
+    ui.painter().layout_job(job)
+}
+
+fn empty(ui: &mut Ui, locale: &ResolvedLocale, appearance: &Appearance, key: &str) {
+    crate::preview_status::show_empty(ui, locale, &appearance.status, Lucide::TableProperties, key);
 }
 
 fn widths(
@@ -95,17 +95,29 @@ fn widths(
             if matches!(cell, Cell::Null) {
                 continue;
             }
-            let text = ui.painter().layout_no_wrap(
-                nowrap(&cell.display()),
-                FontId::proportional(TEXT_SIZE),
-                Color32::WHITE,
-            );
-            widths[index] = widths[index].max(text.size().x + PADDING_X * 2.0 + BORDER);
+            let text = line(ui, &cell.display(), Color32::WHITE);
+            widths[index] = widths[index].max(text.size().x.ceil() + PADDING_X * 2.0 + BORDER);
         }
     }
     let widths = Arc::new(widths);
     cache.set_column_widths(tab, selected, widths.clone());
     widths
+}
+
+fn column_lines(widths: &[f32], available: f32, pixels_per_point: f32) -> Vec<f32> {
+    let natural = widths.iter().sum::<f32>();
+    let scale = if natural > 0.0 {
+        ((available - BORDER) / natural).max(1.0)
+    } else {
+        1.0
+    };
+    let mut edge = 0.0;
+    std::iter::once(edge)
+        .chain(widths.iter().map(|width| {
+            edge += width * scale;
+            edge.round_to_pixels(pixels_per_point)
+        }))
+        .collect()
 }
 
 pub fn show(
@@ -171,11 +183,7 @@ pub fn show(
                                 } else {
                                     appearance.inactive_foreground
                                 };
-                                let text = ui.painter().layout_no_wrap(
-                                    nowrap(&sheet.name),
-                                    FontId::proportional(TEXT_SIZE),
-                                    foreground,
-                                );
+                                let text = line(ui, &sheet.name, foreground);
                                 let (_, rect) = ui.allocate_space(vec2(
                                     text.size().x + PADDING_X * 2.0,
                                     LINE_HEIGHT + PADDING_Y * 2.0,
@@ -201,29 +209,22 @@ pub fn show(
                                 if is_selected {
                                     ui.painter().rect_filled(
                                         rect,
-                                        egui::CornerRadius::same(CORNER),
+                                        CORNER,
                                         appearance.selected_background,
                                     );
                                 } else if response.hovered() {
-                                    ui.painter().rect_filled(
-                                        rect,
-                                        egui::CornerRadius::same(CORNER),
-                                        appearance.hover,
-                                    );
+                                    ui.painter().rect_filled(rect, CORNER, appearance.hover);
                                 }
-                                if response.has_focus() {
-                                    ui.painter().rect_stroke(
-                                        rect,
-                                        egui::CornerRadius::same(CORNER),
-                                        ui.visuals().selection.stroke,
-                                        egui::StrokeKind::Inside,
-                                    );
-                                }
-                                ui.painter().galley(
-                                    egui::pos2(
-                                        rect.left() + PADDING_X,
-                                        rect.center().y - text.size().y / 2.0,
-                                    ),
+                                taide_native_ui::ui_focus::paint_outline(
+                                    ui,
+                                    &response,
+                                    rect,
+                                    CORNER,
+                                    Tokens::resolve(ui.ctx()).ring,
+                                );
+                                line_text::paint(
+                                    ui.painter(),
+                                    rect.min + vec2(PADDING_X, PADDING_Y),
                                     text,
                                     foreground,
                                 );
@@ -254,7 +255,7 @@ pub fn show(
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.add(
-                        egui::Label::new(
+                        line_text::Label::new(
                             egui::RichText::new(message(
                                 locale,
                                 "preview.spreadsheet.truncatedNotice",
@@ -281,13 +282,8 @@ pub fn show(
             return false;
         }
         let widths = widths(ui, cache, &workbook, tab, selected);
-        let natural_width: f32 = widths.iter().sum();
-        let width = natural_width.max(ui.available_width());
-        let extra = if widths.is_empty() {
-            0.0
-        } else {
-            (width - natural_width) / widths.len() as f32
-        };
+        let columns = column_lines(&widths, ui.available_width(), ui.pixels_per_point());
+        let width = columns.last().copied().unwrap_or_default();
         let row_height = LINE_HEIGHT + PADDING_Y * 2.0 + BORDER;
         taide_native_ui::ui_scroll::show_rows(
             ui,
@@ -297,7 +293,7 @@ pub fn show(
                 cache.scroll_generation(tab),
             ),
             taide_native_ui::ui_scroll::Orientation::Both,
-            egui::ScrollArea::both(),
+            egui::ScrollArea::both().content_margin(TABLE_MARGIN),
             row_height,
             sheet.rows.len(),
             |ui, range| {
@@ -309,24 +305,40 @@ pub fn show(
                         ui.painter()
                             .rect_filled(rect, egui::CornerRadius::ZERO, appearance.header);
                     }
-                    let mut x = rect.left();
-                    for (column, cell) in sheet.rows[row_index].iter().enumerate() {
-                        let cell_width = widths[column] + extra;
-                        let cell_rect = egui::Rect::from_min_size(
-                            egui::pos2(x, rect.top()),
-                            vec2(cell_width, row_height),
+                    let is_last = row_index + 1 == sheet.rows.len();
+                    let bottom = is_last.then_some(rect.bottom());
+                    for top in std::iter::once(rect.top()).chain(bottom) {
+                        ui.painter().rect_filled(
+                            Rect::from_min_size(
+                                pos2(rect.left(), top),
+                                vec2(width + BORDER, BORDER),
+                            ),
+                            egui::CornerRadius::ZERO,
+                            appearance.cell_border,
                         );
-                        x += cell_width;
+                    }
+                    for column in &columns {
+                        let line = Rect::from_min_size(
+                            pos2(rect.left() + column, rect.top()),
+                            vec2(BORDER, row_height),
+                        );
+                        if line.intersects(ui.clip_rect()) {
+                            ui.painter().rect_filled(
+                                line,
+                                egui::CornerRadius::ZERO,
+                                appearance.cell_border,
+                            );
+                        }
+                    }
+                    for (column, cell) in sheet.rows[row_index].iter().enumerate() {
+                        let cell_rect = Rect::from_min_max(
+                            pos2(rect.left() + columns[column], rect.top()),
+                            pos2(rect.left() + columns[column + 1], rect.bottom()),
+                        );
                         if !cell_rect.intersects(ui.clip_rect()) {
                             continue;
                         }
-                        ui.painter().rect_stroke(
-                            cell_rect,
-                            egui::CornerRadius::ZERO,
-                            Stroke::new(BORDER, appearance.cell_border),
-                            egui::StrokeKind::Inside,
-                        );
-                        let label = nowrap(&cell.display());
+                        let text = line(ui, &cell.display(), appearance.status.foreground);
                         let response = ui.interact(
                             cell_rect,
                             Id::new((
@@ -342,7 +354,7 @@ pub fn show(
                             egui::WidgetInfo::labeled(
                                 egui::WidgetType::Label,
                                 ui.is_enabled(),
-                                &label,
+                                text.text(),
                             )
                         });
                         ui.ctx().accesskit_node_builder(response.id, |node| {
@@ -350,16 +362,9 @@ pub fn show(
                             node.set_row_index(row_index);
                             node.set_column_index(column);
                         });
-                        let text = ui.painter().layout_no_wrap(
-                            label,
-                            FontId::proportional(TEXT_SIZE),
-                            appearance.status.foreground,
-                        );
-                        ui.painter().galley(
-                            egui::pos2(
-                                cell_rect.left() + PADDING_X,
-                                cell_rect.center().y - text.size().y / 2.0,
-                            ),
+                        line_text::paint(
+                            ui.painter(),
+                            cell_rect.min + vec2(BORDER + PADDING_X, BORDER + PADDING_Y),
                             text,
                             appearance.status.foreground,
                         );

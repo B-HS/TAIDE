@@ -12,6 +12,9 @@ const PARAGRAPH_LINE_HEIGHT: f32 = 22.75;
 const QUOTE_BORDER_WIDTH: f32 = 2.0;
 const CELL_BORDER_WIDTH: f32 = 1.0;
 const TABLE_CELL_COUNT: usize = 2;
+const CELL_BORDER_CENTER: f32 = CELL_BORDER_WIDTH / 2.0;
+const CHECKBOX_SIZE: f32 = 12.0;
+const BULLET_SIZE: f32 = 5.0;
 
 struct Preview;
 impl Provider for Preview {
@@ -55,6 +58,15 @@ fn text(value: &str) -> Vec<Inline> {
     })]
 }
 
+fn grid_line([start, end]: [egui::Pos2; 2]) -> [egui::Pos2; 2] {
+    let along = (end - start).normalized() * CELL_BORDER_WIDTH;
+    let across = egui::vec2(along.y, along.x) * CELL_BORDER_CENTER;
+    if (start - across) != (start - across).floor() {
+        return [start, end];
+    }
+    [start - across, end - along - across]
+}
+
 fn table_edges(output: &egui::FullOutput) -> Vec<[egui::Pos2; 2]> {
     output
         .shapes
@@ -63,7 +75,7 @@ fn table_edges(output: &egui::FullOutput) -> Vec<[egui::Pos2; 2]> {
             egui::Shape::LineSegment { points, stroke }
                 if stroke.width == CELL_BORDER_WIDTH && stroke.color == colors().border =>
             {
-                vec![*points]
+                vec![grid_line(*points)]
             }
             egui::Shape::Rect(rect)
                 if rect.stroke.width == CELL_BORDER_WIDTH
@@ -184,9 +196,7 @@ fn 미리보기는_암시_줄과_컨테이너_여백을_원본처럼_배치한�
         .shapes
         .iter()
         .find_map(|shape| match &shape.shape {
-            egui::Shape::LineSegment { points, stroke } if stroke.width == QUOTE_BORDER_WIDTH => {
-                Some(Rect::from_two_pos(points[0], points[1]))
-            }
+            egui::Shape::Rect(rect) if rect.rect.width() == QUOTE_BORDER_WIDTH => Some(rect.rect),
             _ => None,
         })
         .unwrap();
@@ -698,7 +708,7 @@ fn 인용과_표는_원본_테두리를_사용하고_긴_코드는_줄바꿈하�
     };
     let _ = paint(Vec::new());
     let output = paint(Vec::new());
-    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::LineSegment { points, stroke } if points[0].x == points[1].x && stroke.width == QUOTE_BORDER_WIDTH)));
+    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.rect.width() == QUOTE_BORDER_WIDTH)));
     assert!(table_edges(&output).len() >= TABLE_CELL_COUNT);
     let (before, point) = output
         .shapes
@@ -1407,7 +1417,9 @@ fn 표의_최소_너비는_공백없는_단어를_보존하고_한중일_문장�
             .shapes
             .iter()
             .find_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.job.text == body => Some(&text.galley),
+                egui::Shape::Text(text) if text.galley.job.text.replace('\n', "") == body => {
+                    Some(&text.galley)
+                }
                 _ => None,
             })
             .unwrap();
@@ -1589,7 +1601,6 @@ fn 작업_목록의_체크박스는_첫_줄에만_공간을_예약한다() {
     const BODY: &str =
         "many task words wrap across several lines and use the entire list item width";
     const TARGET: &str = "https://example.com/task";
-    const TASK_ICON_SIZE: f32 = 13.0;
     struct Links(Vec<String>);
     impl Provider for Links {
         fn open_link(&mut self, _: &Ui, target: &str) -> bool {
@@ -1704,10 +1715,11 @@ fn 작업_목록의_체크박스는_첫_줄에만_공간을_예약한다() {
             .shapes
             .iter()
             .find_map(|shape| match &shape.shape {
-                egui::Shape::Rect(rect)
-                    if rect.rect.size() == egui::vec2(TASK_ICON_SIZE, TASK_ICON_SIZE) =>
+                egui::Shape::Path(path)
+                    if path.closed
+                        && Rect::from_points(&path.points).size() == Vec2::splat(CHECKBOX_SIZE) =>
                 {
-                    Some(rect.rect.center())
+                    Some(Rect::from_points(&path.points).center())
                 }
                 _ => None,
             })
@@ -1821,7 +1833,6 @@ fn 목록_본문은_마커_너비와_독립된_들여쓰기와_제목_정렬을_
     use taide_native_editor::documentation::{Alignment, ListItem, TableCell, TableLayout};
     const START: i64 = 9883;
     const INDENT: f32 = 20.0;
-    const TASK_ICON_SIZE: f32 = 13.0;
     const CENTER_FRACTION: f32 = 0.5;
     const TOLERANCE: f32 = 1.0;
     let list = |label: &str, start| Block::List {
@@ -1980,10 +1991,11 @@ fn 목록_본문은_마커_너비와_독립된_들여쓰기와_제목_정렬을_
         .shapes
         .iter()
         .find_map(|shape| match &shape.shape {
-            egui::Shape::Rect(rect)
-                if rect.rect.size() == egui::vec2(TASK_ICON_SIZE, TASK_ICON_SIZE) =>
+            egui::Shape::Path(path)
+                if path.closed
+                    && Rect::from_points(&path.points).size() == Vec2::splat(CHECKBOX_SIZE) =>
             {
-                Some(rect.rect)
+                Some(Rect::from_points(&path.points))
             }
             _ => None,
         })
@@ -1992,7 +2004,7 @@ fn 목록_본문은_마커_너비와_독립된_들여쓰기와_제목_정렬을_
         (task_icon.union(bounds("task item")).center().x - center - INDENT * CENTER_FRACTION).abs()
             <= TOLERANCE
     );
-    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text == "\u{2022}")));
+    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.rect.size() == Vec2::splat(BULLET_SIZE))));
     assert!(
         (bounds("centered item").center().x - center - INDENT * CENTER_FRACTION).abs() <= TOLERANCE
     );
@@ -2415,7 +2427,10 @@ fn 항목별_type은_두_표시에서_번호_도형_생략을_그린다() {
                 })
                 .collect::<Vec<_>>();
             assert!(labels.contains(&"typed item"));
-            if let Some(marker) = marker {
+            let is_bullet = matches!(style, ListMarkerStyle::Circle | ListMarkerStyle::Square);
+            if is_preview && is_bullet {
+                assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.rect.size() == Vec2::splat(BULLET_SIZE))));
+            } else if let Some(marker) = marker {
                 assert!(labels.contains(&marker));
             } else {
                 assert_eq!(labels, vec!["typed item"]);

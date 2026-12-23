@@ -422,7 +422,10 @@ fn 실제_app_spreadsheet_시트_탭은_원본_rounded_sm_px_2_py_1이고_잘림
         (
             "first cell center",
             cell.center().y,
-            row.bottom() + ORIGINAL_NOTICE_HEIGHT + ORIGINAL_CELL_HEIGHT / 2.0,
+            row.bottom()
+                + ORIGINAL_NOTICE_HEIGHT
+                + ORIGINAL_BORDER
+                + (ORIGINAL_CELL_HEIGHT - ORIGINAL_BORDER) / 2.0,
         ),
     ] {
         expect(&mut found, what, actual, wanted);

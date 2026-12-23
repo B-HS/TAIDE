@@ -12,6 +12,12 @@ mod aligned;
 #[path = "editor-markup-code.rs"]
 mod code;
 
+#[path = "editor-markup-marks.rs"]
+mod marks;
+
+#[path = "editor-markup-text.rs"]
+mod text;
+
 const LIST_INDENT: f32 = 20.0;
 const CODE_PADDING: i8 = 5;
 const HEADING_SCALE: [f32; 6] = [2.0, 1.5, 1.17, 1.0, 0.83, 0.67];
@@ -270,7 +276,8 @@ fn input_width(
     match kind {
         InputKind::Text => columns as f32 * text_width(INPUT_COLUMN_GLYPH),
         InputKind::Button => text_width(value),
-        InputKind::Checkbox | InputKind::Radio if is_preview => preview::TASK_ICON_SIZE,
+        InputKind::Checkbox if is_preview => marks::CHECKBOX_SIZE,
+        InputKind::Radio if is_preview => preview::RADIO_SIZE,
         InputKind::Checkbox | InputKind::Radio => ui.spacing().icon_width,
     }
 }
@@ -284,11 +291,15 @@ fn input(
     is_preview: bool,
 ) {
     let (kind, checked, value, placeholder, columns) = contents;
+    if is_preview && kind == InputKind::Checkbox {
+        marks::checkbox(ui, checked);
+        return;
+    }
     if matches!(kind, InputKind::Checkbox | InputKind::Radio) {
         ui.scope(|ui| {
             if is_preview {
-                ui.spacing_mut().icon_width = preview::TASK_ICON_SIZE;
-                ui.spacing_mut().interact_size.y = preview::TASK_ICON_SIZE;
+                ui.spacing_mut().icon_width = preview::RADIO_SIZE;
+                ui.spacing_mut().interact_size.y = preview::RADIO_SIZE;
             }
             if kind == InputKind::Checkbox {
                 crate::ui_tokens::add_disabled(
@@ -646,33 +657,75 @@ fn span_text(
     if span.style.italic {
         text = text.italics();
     }
-    if span.style.strike {
+    if span.style.strike && !is_preview {
         text = text.strikethrough();
     }
     if span.style.code && !code_frame && !is_preview {
         text = text.background_color(colors.code_background);
     }
     if span.link.is_some() {
-        text = text.color(colors.link).underline();
+        text = text.color(colors.link);
+        if !is_preview {
+            text = text.underline();
+        }
     }
     text
 }
 
-fn show_span(
-    ui: &mut Ui,
-    span: &Span,
-    text: RichText,
-    provider: &mut (impl Provider + ?Sized),
-    is_preview: bool,
-) {
-    let label = egui::Label::new(text).selectable(!is_preview);
+fn show_span(ui: &mut Ui, span: &Span, text: RichText, provider: &mut (impl Provider + ?Sized)) {
+    let label = egui::Label::new(text).selectable(true);
     let Some(link) = &span.link else {
         ui.add(label);
         return;
     };
-    let response = ui
-        .add(label.sense(egui::Sense::click()))
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let response = ui.add(label.sense(egui::Sense::click()));
+    follow_link(ui, link, response, provider);
+}
+
+fn show_preview_span(
+    ui: &mut Ui,
+    span: &Span,
+    text: RichText,
+    size: f32,
+    colors: Colors,
+    provider: &mut (impl Provider + ?Sized),
+) -> Vec<egui::Rect> {
+    let flow = text::Flow::new(ui, code::wrapped_job(ui, &text));
+    let decoration = text::Decoration::new(span, colors);
+    let placed = (span.style.code || decoration.is_drawn()).then(|| {
+        let origin = egui::pos2(ui.max_rect().left(), ui.cursor().top());
+        let galley = ui.fonts_mut(|fonts| fonts.layout_job(flow.job.clone()));
+        let characters = flow.range(0..span.text.chars().count());
+        (
+            origin,
+            crate::line_text::centered_at(galley, origin.y),
+            characters,
+        )
+    });
+    let mut label = crate::line_text::Label::new(flow.job)
+        .selectable(false)
+        .name(&span.text);
+    if span.link.is_some() {
+        label = label.sense(egui::Sense::click());
+    }
+    let response = ui.add(label);
+    if let Some(link) = &span.link {
+        follow_link(ui, link, response, provider);
+    }
+    let Some((origin, galley, characters)) = placed else {
+        return Vec::new();
+    };
+    text::paint_decorations(ui, origin, &galley, size, &[(characters, decoration)]);
+    code::rows(origin, &galley)
+}
+
+fn follow_link(
+    ui: &Ui,
+    link: &taide_native_editor::documentation::Link,
+    response: egui::Response,
+    provider: &mut (impl Provider + ?Sized),
+) {
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     ui.ctx()
         .register_pointer_preserves_keyboard_focus(response.id);
     if response.clicked() {
@@ -728,9 +781,7 @@ fn inlines(
                         code_frame,
                         is_preview,
                     );
-                    let (origin, galley) = code::wrapped_galley(ui, &text);
-                    show_span(ui, span, text, provider, is_preview);
-                    code::rows(origin, &galley)
+                    show_preview_span(ui, span, text, size, colors, provider)
                 };
                 code::show(
                     ui,
@@ -755,7 +806,11 @@ fn inlines(
                         code_frame,
                         is_preview,
                     );
-                    show_span(ui, span, text, provider, is_preview);
+                    if is_preview {
+                        show_preview_span(ui, span, text, size, colors, provider);
+                    } else {
+                        show_span(ui, span, text, provider);
+                    }
                 }
                 Inline::Input {
                     kind,

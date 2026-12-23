@@ -1,8 +1,11 @@
-use egui::{Align, Label, Stroke, Ui};
+use egui::{Align, Ui};
 use taide_native_editor::documentation::Inline;
 
+use super::marks::{self, CHECKBOX_SIZE};
+use super::text::{self, Decoration, Flow};
 use super::{Colors, Provider, TextWeight, inline_font};
 use crate::editor_surface::EditorAppearance;
+use crate::line_text;
 
 const CENTER_FRACTION: f32 = 0.5;
 
@@ -59,6 +62,7 @@ pub(super) fn show_with_prefix(
     }
     let mut job = egui::text::LayoutJob::default();
     let mut links = Vec::new();
+    let mut decorations = Vec::new();
     let mut character_count = 0;
     for inline in contents {
         match inline {
@@ -70,15 +74,12 @@ pub(super) fn show_with_prefix(
                     line_height: Some(appearance.line_height),
                     ..Default::default()
                 };
-                if span.style.strike {
-                    format.strikethrough = Stroke::new(1.0, colors.foreground)
-                }
                 if span.link.is_some() {
                     format.color = colors.link;
-                    format.underline = Stroke::new(1.0, colors.link)
                 }
                 job.append(&span.text, 0.0, format);
                 let end = character_count + span.text.chars().count();
+                decorations.push((character_count..end, Decoration::new(span, colors)));
                 if let Some(link) = &span.link {
                     links.push((character_count..end, link));
                 }
@@ -102,14 +103,22 @@ pub(super) fn show_with_prefix(
     if prefix.is_some()
         && let Some(section) = job.sections.first_mut()
     {
-        section.leading_space += super::preview::TASK_ICON_SIZE + super::preview::space_width(ui);
+        section.leading_space += CHECKBOX_SIZE + super::preview::space_width(ui);
     }
     job.halign = alignment;
     job.wrap.max_width = ui.available_width();
-    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let name = job.text.clone();
+    let flow = Flow::new(ui, job);
+    for (range, _) in &mut links {
+        *range = flow.range(range.clone());
+    }
+    for (range, _) in &mut decorations {
+        *range = flow.range(range.clone());
+    }
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(flow.job));
     let galley = if prefix.is_some() && alignment != Align::Min {
         let mut galley = std::sync::Arc::unwrap_or_clone(galley);
-        let prefix_width = super::preview::TASK_ICON_SIZE + super::preview::space_width(ui);
+        let prefix_width = CHECKBOX_SIZE + super::preview::space_width(ui);
         if let Some(first) = galley.rows.first_mut()
             && alignment == Align::Center
         {
@@ -135,7 +144,9 @@ pub(super) fn show_with_prefix(
         galley
     };
     let has_links = !links.is_empty();
-    let mut label = Label::new(galley.clone()).selectable(false);
+    let mut label = line_text::Label::new(galley.clone())
+        .selectable(false)
+        .name(name);
     if has_links {
         label = label.sense(egui::Sense::click())
     }
@@ -145,6 +156,8 @@ pub(super) fn show_with_prefix(
         Align::Center => response.rect.center_top(),
         Align::Max => response.rect.right_top(),
     };
+    let galley = line_text::centered_at(galley, origin.y);
+    text::paint_decorations(ui, origin, &galley, size, &decorations);
     if let Some(checked) = prefix
         && let Some(row) = galley.rows.first()
     {
@@ -152,25 +165,12 @@ pub(super) fn show_with_prefix(
             .glyphs
             .first()
             .map_or(appearance.line_height, |glyph| glyph.pos.y);
-        let size = super::preview::TASK_ICON_SIZE;
-        let prefix_width = size + super::preview::space_width(ui);
+        let prefix_width = CHECKBOX_SIZE + super::preview::space_width(ui);
         let first_x = row.glyphs.first().map_or(prefix_width, |glyph| glyph.pos.x);
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt("task-prefix")
-                .max_rect(egui::Rect::from_min_size(
-                    origin
-                        + row.pos.to_vec2()
-                        + egui::vec2(first_x - prefix_width, baseline - size),
-                    egui::vec2(size, size),
-                ))
-                .layout(egui::Layout::top_down(Align::Min)),
-        );
-        child.spacing_mut().icon_width = size;
-        child.spacing_mut().interact_size.y = size;
-        crate::ui_tokens::add_disabled(
-            &mut child,
-            egui::Checkbox::without_text(&mut checked.clone()),
+        marks::checkbox_on_line(
+            ui,
+            origin + row.pos.to_vec2() + egui::vec2(first_x - prefix_width, baseline),
+            checked,
         );
     }
     if !has_links {

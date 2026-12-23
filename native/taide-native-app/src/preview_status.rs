@@ -1,6 +1,9 @@
-use eframe::egui::{self, Color32, FontId, Id, Ui, vec2};
+use std::f32::consts::TAU;
+
+use eframe::egui::{self, Color32, Id, Rect, Ui, Vec2, vec2};
 use taide_model::ids::TabId;
 use taide_model::locale::ResolvedLocale;
+use taide_native_ui::line_text;
 use taide_native_ui::lucide_icons::{self, Lucide};
 use taide_native_ui::ui_button::{self, Size, Spec, Variant};
 use taide_native_ui::ui_tokens::Tokens;
@@ -10,10 +13,16 @@ use crate::preview::Failure;
 
 pub const EXTERNAL_ACTION_KEY: &str = "preview.openExternally";
 const TEXT_SIZE: f32 = 12.0;
+const TEXT_LINE_HEIGHT: f32 = 16.0;
 const STATUS_TEXT_SIZE: f32 = 14.0;
+const STATUS_LINE_HEIGHT: f32 = 20.0;
+const SPIN_SECONDS: f64 = 1.0;
+const SPIN_ORIGIN: Vec2 = Vec2::splat(0.5);
 const STATUS_ICON_SIZE: f32 = 20.0;
 const STATUS_GAP: f32 = 12.0;
 const UNSUPPORTED_ICON_SIZE: f32 = 40.0;
+const UNSUPPORTED_PADDING: f32 = 16.0;
+const MAX_NAME_WIDTH: f32 = 448.0;
 const SUBTITLE_GAP: f32 = 4.0;
 const SUBTITLE_ALPHA: f32 = 0.7;
 const EXTERNAL_ICON_SIZE: f32 = 16.0;
@@ -48,6 +57,25 @@ fn open_external(
     ui_button::show_with_id(ui, id, &label, spec, &tokens).clicked()
 }
 
+fn spinner(ui: &Ui, rect: Rect, color: Color32) {
+    ui.ctx().request_repaint();
+    let turn = ui.input(|input| input.time).rem_euclid(SPIN_SECONDS) / SPIN_SECONDS;
+    if let Some(image) = lucide_icons::image(ui.ctx(), Lucide::LoaderCircle, rect.width(), color) {
+        image
+            .rotate(turn as f32 * TAU, SPIN_ORIGIN)
+            .paint_at(ui, rect);
+    }
+}
+
+fn line(text: &str, size: f32, line_height: f32, color: Color32) -> line_text::Label {
+    line_text::Label::new(
+        egui::RichText::new(text)
+            .size(size)
+            .line_height(Some(line_height))
+            .color(color),
+    )
+}
+
 pub fn show(
     ui: &mut Ui,
     tab: &TabId,
@@ -72,25 +100,8 @@ pub fn show(
     } else {
         STATUS_ICON_SIZE
     };
-    let text_height = ui
-        .painter()
-        .layout_no_wrap(
-            label.clone(),
-            FontId::proportional(STATUS_TEXT_SIZE),
-            appearance.foreground,
-        )
-        .size()
-        .y;
     let subtitle_height = if is_read {
-        SUBTITLE_GAP
-            + ui.painter()
-                .layout_no_wrap(
-                    file_name.into(),
-                    FontId::proportional(TEXT_SIZE),
-                    appearance.foreground,
-                )
-                .size()
-                .y
+        SUBTITLE_GAP + TEXT_LINE_HEIGHT
     } else {
         0.0
     };
@@ -99,17 +110,18 @@ pub fn show(
     } else {
         0.0
     };
-    let height = icon_size + STATUS_GAP + text_height + subtitle_height + action_height;
+    let height = icon_size + STATUS_GAP + STATUS_LINE_HEIGHT + subtitle_height + action_height;
     let color = if is_read {
         appearance.muted
     } else {
         appearance.foreground
     };
+    let name_width = (ui.available_width() - UNSUPPORTED_PADDING * 2.0).clamp(0.0, MAX_NAME_WIDTH);
     ui.add_space(((ui.available_height() - height) / 2.0).max(0.0));
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = STATUS_GAP;
+        let (_, rect) = ui.allocate_space(Vec2::splat(icon_size));
         if is_failed {
-            let (_, rect) = ui.allocate_space(vec2(icon_size, icon_size));
             let icon = if is_read {
                 Lucide::FileQuestion
             } else {
@@ -117,27 +129,19 @@ pub fn show(
             };
             lucide_icons::paint(ui.painter(), rect, icon, color);
         } else {
-            ui.add(egui::Spinner::new().size(STATUS_ICON_SIZE));
+            spinner(ui, rect, color);
         }
         ui.vertical_centered(|ui| {
             ui.spacing_mut().item_spacing.y = SUBTITLE_GAP;
-            ui.label(
-                egui::RichText::new(label)
-                    .size(STATUS_TEXT_SIZE)
-                    .color(if is_read {
-                        appearance.muted
-                    } else {
-                        appearance.foreground
-                    }),
-            );
+            ui.add(line(&label, STATUS_TEXT_SIZE, STATUS_LINE_HEIGHT, color));
             if is_read {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(file_name)
-                            .size(TEXT_SIZE)
-                            .color(appearance.foreground.gamma_multiply(SUBTITLE_ALPHA)),
-                    )
-                    .truncate(),
+                ui.allocate_ui_with_layout(
+                    vec2(name_width, TEXT_LINE_HEIGHT),
+                    egui::Layout::top_down(egui::Align::Center),
+                    |ui| {
+                        let color = appearance.foreground.gamma_multiply(SUBTITLE_ALPHA);
+                        ui.add(line(file_name, TEXT_SIZE, TEXT_LINE_HEIGHT, color).truncate());
+                    },
                 );
             }
         });
@@ -146,35 +150,32 @@ pub fn show(
     .inner
 }
 
-pub fn show_empty(ui: &mut Ui, locale: &ResolvedLocale, appearance: &Appearance, key: &str) {
-    let label = message(locale, key, &[]);
-    let text_height = ui
-        .painter()
-        .layout_no_wrap(
-            label.clone(),
-            FontId::proportional(STATUS_TEXT_SIZE),
-            appearance.foreground,
-        )
-        .size()
-        .y;
-    let height = STATUS_ICON_SIZE + STATUS_GAP + text_height;
+/// The centered icon and message of a preview with nothing to show.
+pub fn show_empty(
+    ui: &mut Ui,
+    locale: &ResolvedLocale,
+    appearance: &Appearance,
+    icon: Lucide,
+    key: &str,
+) {
+    let height = STATUS_ICON_SIZE + STATUS_GAP + STATUS_LINE_HEIGHT;
     ui.add_space(((ui.available_height() - height) / 2.0).max(0.0));
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = STATUS_GAP;
-        let (_, rect) = ui.allocate_space(vec2(STATUS_ICON_SIZE, STATUS_ICON_SIZE));
-        lucide_icons::paint(
-            ui.painter(),
-            rect,
-            Lucide::FileWarning,
+        let (_, rect) = ui.allocate_space(Vec2::splat(STATUS_ICON_SIZE));
+        lucide_icons::paint(ui.painter(), rect, icon, appearance.foreground);
+        ui.add(line(
+            &message(locale, key, &[]),
+            STATUS_TEXT_SIZE,
+            STATUS_LINE_HEIGHT,
             appearance.foreground,
-        );
-        ui.label(
-            egui::RichText::new(label)
-                .size(STATUS_TEXT_SIZE)
-                .color(appearance.foreground),
-        );
+        ));
     });
 }
+
+#[cfg(test)]
+#[path = "preview-parity-tests.rs"]
+mod parity_tests;
 
 #[cfg(test)]
 mod tests {
@@ -260,6 +261,7 @@ mod tests {
                                         ui,
                                         &locale,
                                         &appearance(),
+                                        Lucide::FileWarning,
                                         "preview.notSupported",
                                     ),
                                 }

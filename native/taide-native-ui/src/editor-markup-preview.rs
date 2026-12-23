@@ -1,10 +1,14 @@
 use std::collections::HashSet;
 
 use egui::{FontFamily, Margin, RichText, Stroke, Ui};
-use taide_native_editor::documentation::{Alignment, Block, Inline, RichDocument, Span};
+use taide_native_editor::documentation::{
+    Alignment, Block, Inline, ListMarkerStyle, RichDocument, Span,
+};
 
+use super::marks::{self, CHECKBOX_SIZE};
 use super::{Colors, InlineStyle, Provider, TextWeight, inlines};
 use crate::editor_surface::EditorAppearance;
+use crate::line_text;
 
 #[path = "editor-markup-table.rs"]
 mod table;
@@ -21,22 +25,29 @@ const HEADING_TOP: [f32; 3] = [16.0, 16.0, 12.0];
 const HEADING_BOTTOM: f32 = 8.0;
 const PARAGRAPH_MARGIN: f32 = 8.0;
 const RULE_MARGIN: f32 = 16.0;
-const QUOTE_INDENT: i8 = 12;
-const QUOTE_BORDER: f32 = 2.0;
+const QUOTE_PADDING: i8 = 12;
+const QUOTE_BORDER: i8 = 2;
+const QUOTE_INDENT: i8 = QUOTE_BORDER + QUOTE_PADDING;
 const QUOTE_OPACITY: f32 = 0.8;
 const LIST_INDENT: i8 = 20;
-pub(super) const TASK_ICON_SIZE: f32 = 13.0;
+pub(super) const RADIO_SIZE: f32 = 13.0;
 const CODE_PADDING: i8 = 12;
 pub(super) const CORNER_RADIUS: u8 = 4;
 pub(super) const INLINE_CODE_PADDING: Margin = Margin::symmetric(4, 2);
 const CELL_PADDING: Margin = Margin::symmetric(8, 4);
 const CELL_BORDER: f32 = 1.0;
+const COLLAPSED_CELL_MARGIN: Margin = Margin {
+    left: CELL_PADDING.left + CELL_BORDER as i8,
+    top: CELL_PADDING.top + CELL_BORDER as i8,
+    ..CELL_PADDING
+};
+const LINE_BREAK: char = '\n';
 const CLOSED_MARKER: &str = "\u{25b8} ";
 const OPEN_MARKER: &str = "\u{25be} ";
 const DOCUMENT_TAG: &str = "taide-markdown-preview-document";
 const DETAILS_STATE: &str = "details-open";
 const DETAILS_SUMMARY: &str = "details-summary";
-const CJK_BREAK_RANGES: &[std::ops::RangeInclusive<char>] = &[
+pub(super) const CJK_BREAK_RANGES: &[std::ops::RangeInclusive<char>] = &[
     '\u{4e00}'..='\u{9fff}',
     '\u{3400}'..='\u{4dbf}',
     '\u{2b740}'..='\u{2b81f}',
@@ -44,7 +55,7 @@ const CJK_BREAK_RANGES: &[std::ops::RangeInclusive<char>] = &[
     '\u{30a0}'..='\u{30ff}',
     '\u{ac00}'..='\u{d7a3}',
 ];
-const CJK_UNBREAKABLE_START: &str = ")]｝〕〉》」』】〙〗〟'\"｠»ヽヾーァィゥェォッャュョヮヵヶぁぃぅぇぉっゃゅょゎゕゖㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ々〻‐゠–〜?!‼⁇⁈⁉・、:;,。.";
+pub(super) const CJK_UNBREAKABLE_START: &str = ")]｝〕〉》」』】〙〗〟'\"｠»ヽヾーァィゥェォッャュョヮヵヶぁぃぅぇぉっゃゅょゎゕゖㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ々〻‐゠–〜?!‼⁇⁈⁉・、:;,。.";
 
 fn text_widths(ui: &Ui, job: egui::text::LayoutJob) -> (f32, f32) {
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
@@ -265,7 +276,7 @@ fn block_widths(
                             true,
                         );
                         if let Some(section) = job.sections.first_mut() {
-                            section.leading_space += TASK_ICON_SIZE + space_width(ui);
+                            section.leading_space += CHECKBOX_SIZE + space_width(ui);
                         }
                         let first = text_widths(ui, job);
                         let rest = block_widths(ui, &item.blocks[1..], appearance, provider);
@@ -275,7 +286,7 @@ fn block_widths(
                         );
                     }
                     let task_width = if item.checked.is_some() {
-                        TASK_ICON_SIZE + space_width(ui)
+                        CHECKBOX_SIZE + space_width(ui)
                     } else {
                         0.0
                     };
@@ -326,7 +337,12 @@ fn block_widths(
                         );
                     }
                     return table::intrinsic_widths(ui, rows, layout, appearance, provider)
-                        .map(|(minimum, preferred)| (minimum.iter().sum(), preferred.iter().sum()))
+                        .map(|(minimum, preferred)| {
+                            (
+                                minimum.iter().sum::<f32>() + CELL_BORDER,
+                                preferred.iter().sum::<f32>() + CELL_BORDER,
+                            )
+                        })
                         .unwrap_or_default();
                 }
                 let count = std::iter::once(header)
@@ -716,8 +732,9 @@ fn first_baseline(ui: &Ui, contents: &[Block], appearance: &EditorAppearance, wi
         section.format.line_height = Some(line_height);
     }
     job.wrap.max_width = width;
+    let galley = line_text::centered(ui.fonts_mut(|fonts| fonts.layout_job(job)));
     inset
-        + ui.fonts_mut(|fonts| fonts.layout_job(job))
+        + galley
             .rows
             .first()
             .and_then(|row| row.glyphs.first().map(|glyph| row.pos.y + glyph.pos.y))
@@ -955,10 +972,14 @@ fn flow_blocks_with_prefix(
                         ui.multiply_opacity(QUOTE_OPACITY);
                         flow_blocks(ui, contents, appearance, colors, provider, true);
                     });
-                ui.painter().vline(
-                    output.response.rect.left(),
-                    output.response.rect.y_range(),
-                    Stroke::new(QUOTE_BORDER, colors.border.gamma_multiply(QUOTE_OPACITY)),
+                let rect = output.response.rect;
+                ui.painter().rect_filled(
+                    egui::Rect::from_min_size(
+                        rect.min,
+                        egui::vec2(f32::from(QUOTE_BORDER), rect.height()),
+                    ),
+                    egui::CornerRadius::ZERO,
+                    colors.border.gamma_multiply(QUOTE_OPACITY),
                 );
             }
             Block::List {
@@ -988,7 +1009,23 @@ fn flow_blocks_with_prefix(
                                 let origin = ui.available_rect_before_wrap().min;
                                 let width = ui.available_width();
                                 ui.set_width(width);
-                                if let Some(marker) = item.marker(*start, index) {
+                                let marker_style =
+                                    item.marker_style.unwrap_or(ListMarkerStyle::Disc);
+                                let is_bullet = (start.is_none() || item.marker_style.is_some())
+                                    && marks::is_bullet(marker_style);
+                                if let Some(marker) = item.marker(*start, index)
+                                    && is_bullet
+                                {
+                                    let baseline =
+                                        first_baseline(ui, &item.blocks, appearance, width);
+                                    marks::bullet(
+                                        ui,
+                                        origin + egui::vec2(0.0, baseline),
+                                        marker_style,
+                                        &marker,
+                                        colors.foreground,
+                                    );
+                                } else if let Some(marker) = item.marker(*start, index) {
                                     let font = egui::FontId::new(
                                         FONT_SIZE,
                                         if style.bold {
@@ -1004,7 +1041,9 @@ fn flow_blocks_with_prefix(
                                         f32::INFINITY,
                                     );
                                     job.sections[0].format.line_height = Some(LINE_HEIGHT);
-                                    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+                                    let galley = line_text::centered(
+                                        ui.fonts_mut(|fonts| fonts.layout_job(job)),
+                                    );
                                     let baseline = galley.rows[0]
                                         .glyphs
                                         .first()
@@ -1024,7 +1063,7 @@ fn flow_blocks_with_prefix(
                                             ))
                                             .layout(egui::Layout::top_down(egui::Align::Min)),
                                     );
-                                    marker_ui.add(egui::Label::new(galley));
+                                    marker_ui.add(line_text::Label::new(galley));
                                 }
                                 if let Some(checked) = item.checked {
                                     if item.blocks.first().is_some_and(can_prefix) {
@@ -1045,17 +1084,19 @@ fn flow_blocks_with_prefix(
                                     let (_, preferred) =
                                         block_widths(ui, &item.blocks, appearance, provider);
                                     let task_width =
-                                        (preferred + TASK_ICON_SIZE + space_width(ui)).min(width);
+                                        (preferred + CHECKBOX_SIZE + space_width(ui)).min(width);
+                                    let baseline =
+                                        first_baseline(ui, &item.blocks, appearance, width);
                                     ui.allocate_ui_with_layout(
                                         egui::vec2(task_width, 0.0),
-                                        egui::Layout::left_to_right(egui::Align::Center),
+                                        egui::Layout::left_to_right(egui::Align::Min),
                                         |ui| {
                                             ui.spacing_mut().item_spacing.x = space_width(ui);
-                                            ui.spacing_mut().icon_width = TASK_ICON_SIZE;
-                                            ui.spacing_mut().interact_size.y = TASK_ICON_SIZE;
-                                            crate::ui_tokens::add_disabled(
+                                            ui.allocate_space(egui::vec2(CHECKBOX_SIZE, 0.0));
+                                            marks::checkbox_on_line(
                                                 ui,
-                                                egui::Checkbox::without_text(&mut checked.clone()),
+                                                origin + egui::vec2(0.0, baseline),
+                                                checked,
                                             );
                                             ui.with_layout(
                                                 egui::Layout::top_down(egui::Align::Min),
@@ -1103,8 +1144,9 @@ fn flow_blocks_with_prefix(
                                 if text.is_empty() {
                                     return;
                                 }
+                                let text = text.strip_suffix(LINE_BREAK).unwrap_or(text);
                                 ui.add(
-                                    egui::Label::new(
+                                    line_text::Label::new(
                                         RichText::new(text)
                                             .font(egui::FontId::new(
                                                 FONT_SIZE,

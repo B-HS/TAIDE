@@ -147,11 +147,12 @@ fn document_html(source: &str) -> Result<String, fmt::Error> {
                 Tag::TableCell => {
                     let tag = if header { "th" } else { "td" };
                     let alignment = match alignments.get(column) {
-                        Some(pulldown_cmark::Alignment::Center) => "center",
-                        Some(pulldown_cmark::Alignment::Right) => "right",
-                        _ => "left",
+                        Some(pulldown_cmark::Alignment::Left) => " align=\"left\"",
+                        Some(pulldown_cmark::Alignment::Center) => " align=\"center\"",
+                        Some(pulldown_cmark::Alignment::Right) => " align=\"right\"",
+                        _ => "",
                     };
-                    write!(output, "<{tag} align=\"{alignment}\">")?;
+                    write!(output, "<{tag}{alignment}>")?;
                     column += 1;
                 }
                 _ => {}

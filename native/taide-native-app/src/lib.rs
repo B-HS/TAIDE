@@ -327,6 +327,8 @@ pub mod terminal_environment;
 pub mod terminal_file_links;
 mod terminal_fonts;
 pub mod terminal_frames;
+#[path = "terminal-glyphs.rs"]
+mod terminal_glyphs;
 pub mod terminal_host;
 pub mod terminal_links;
 mod terminal_ruler;

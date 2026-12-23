@@ -19,6 +19,7 @@ use taide_native_app::preview_pdf::{
     Cache, Failure, INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM, Page, Request, Selection, decode,
 };
 use taide_native_app::preview_pdf_surface::{self, Appearance, control_id};
+use taide_native_ui::lucide_icons::{self, Lucide};
 use taide_runtime::{AppState, EventSink, TaskSupervisor};
 use tokio::sync::Notify;
 
@@ -491,16 +492,19 @@ fn 실제_host_pdf의_page_zoom_crop_rotation_snapshot과_승인_stale_close를_
 }
 
 fn status_frame(context: &Context, cache: &mut Cache, tab: &TabId) -> (Vec<String>, bool) {
-    const SPINNER_STROKE: f32 = 3.0;
-    fn collect(shape: &egui::Shape, texts: &mut Vec<String>, spinners: &mut usize) {
+    const SPINNER_SIZE: f32 = 20.0;
+    fn collect(
+        shape: &egui::Shape,
+        spinner: egui::TextureId,
+        texts: &mut Vec<String>,
+        spinners: &mut usize,
+    ) {
         match shape {
             egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
-            egui::Shape::Path(path) if !path.closed && path.stroke.width == SPINNER_STROKE => {
-                *spinners += 1;
-            }
+            egui::Shape::Mesh(mesh) if mesh.texture_id == spinner => *spinners += 1,
             egui::Shape::Vec(shapes) => {
                 for shape in shapes {
-                    collect(shape, texts, spinners);
+                    collect(shape, spinner, texts, spinners);
                 }
             }
             _ => {}
@@ -533,9 +537,13 @@ fn status_frame(context: &Context, cache: &mut Cache, tab: &TabId) -> (Vec<Strin
         },
     );
     output.textures_delta.clear();
+    let image = lucide_icons::image(context, Lucide::LoaderCircle, SPINNER_SIZE, Color32::WHITE);
+    let egui::ImageSource::Texture(spinner) = image.unwrap().source(context) else {
+        panic!("lucide icons are textures")
+    };
     let (mut texts, mut spinners) = (Vec::new(), 0);
     for clipped in &output.shapes {
-        collect(&clipped.shape, &mut texts, &mut spinners);
+        collect(&clipped.shape, spinner.id, &mut texts, &mut spinners);
     }
     (texts, spinners > 0)
 }

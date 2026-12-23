@@ -6,12 +6,14 @@ use egui::{Id, Rect, Ui};
 use taide_native_editor::documentation::{Alignment, Block, Inline, TableLayout};
 
 use super::{
-    CELL_BORDER, CELL_PADDING, FONT_SIZE, InlineText, LINE_HEIGHT, cell_widths, inline_contents,
+    CELL_BORDER, COLLAPSED_CELL_MARGIN, FONT_SIZE, InlineText, LINE_HEIGHT, cell_widths,
+    inline_contents,
 };
 use crate::editor_markup::{Colors, Provider, TextWeight};
 use crate::editor_surface::EditorAppearance;
 
 const CENTER_FRACTION: f32 = 0.5;
+const HORIZONTAL_MARGIN: f32 = (COLLAPSED_CELL_MARGIN.left + COLLAPSED_CELL_MARGIN.right) as f32;
 
 struct Geometry {
     input: Id,
@@ -39,7 +41,8 @@ fn paint_edges(ui: &Ui, groups: HashMap<u32, Vec<(f32, f32)>>, vertical: bool, c
             merged.push((start, end));
         }
         for (start, end) in merged {
-            let coordinate = f32::from_bits(coordinate);
+            let coordinate = f32::from_bits(coordinate) + CELL_BORDER * CENTER_FRACTION;
+            let end = end + CELL_BORDER;
             let points = if vertical {
                 [egui::pos2(coordinate, start), egui::pos2(coordinate, end)]
             } else {
@@ -83,11 +86,14 @@ fn cell_sizes(
     provider: &(impl Provider + ?Sized),
 ) -> (f32, f32) {
     if let Some(blocks) = blocks {
-        let padding = f32::from(CELL_PADDING.left) + f32::from(CELL_PADDING.right);
         let (min, max) = super::block_widths(ui, blocks, appearance, provider);
-        return (min + padding, max + padding);
+        return (
+            min.ceil() + HORIZONTAL_MARGIN,
+            max.ceil() + HORIZONTAL_MARGIN,
+        );
     }
-    cell_widths(ui, values, appearance, provider, false)
+    let (min, max) = cell_widths(ui, values, appearance, provider, false);
+    (min.ceil() + CELL_BORDER, max.ceil() + CELL_BORDER)
 }
 
 fn inline_image_metrics(
@@ -182,13 +188,12 @@ fn contents(
     colors: Colors,
     provider: &mut (impl Provider + ?Sized),
 ) -> f32 {
-    let padding = f32::from(CELL_PADDING.left) + f32::from(CELL_PADDING.right);
     let (_, preferred) = cell_sizes(ui, values, blocks, appearance, provider);
     let available = (rect.width() - f32::from(margin.left) - f32::from(margin.right)).max(0.0);
     let width = if blocks.is_some() {
         available
     } else {
-        (preferred - padding).min(available).max(0.0)
+        (preferred - HORIZONTAL_MARGIN).min(available).max(0.0)
     };
     let offset = match alignment {
         Alignment::Center => (available - width) * CENTER_FRACTION,
@@ -302,9 +307,9 @@ pub(super) fn intrinsic_widths(
         appearance,
         provider,
     );
-    let padding = f32::from(CELL_PADDING.left) + f32::from(CELL_PADDING.right);
-    grow(&mut minimum, (caption.0 - padding).max(0.0));
-    grow(&mut preferred, (caption.1 - padding).max(0.0));
+    let margin = HORIZONTAL_MARGIN + CELL_BORDER;
+    grow(&mut minimum, (caption.0 - margin).max(0.0));
+    grow(&mut preferred, (caption.1 - margin).max(0.0));
     Some((minimum, preferred))
 }
 
@@ -332,7 +337,6 @@ pub(super) fn show(
         appearance,
         provider,
     );
-    let padding = f32::from(CELL_PADDING.left) + f32::from(CELL_PADDING.right);
     let mut metrics = Vec::new();
     let mut image_sizes = Vec::new();
     for (row, cells) in rows.iter().zip(&layout.cells) {
@@ -351,7 +355,7 @@ pub(super) fn show(
     }
     let min = minimum.iter().sum::<f32>();
     let max = preferred.iter().sum::<f32>();
-    let available = ui.available_width();
+    let available = ui.available_width() - CELL_BORDER;
     let widths = if max <= available {
         preferred
     } else if min >= available || max <= min {
@@ -361,7 +365,7 @@ pub(super) fn show(
         minimum
             .into_iter()
             .zip(preferred)
-            .map(|(min, max)| min + (max - min) * fraction)
+            .map(|(min, max)| (min + (max - min) * fraction).floor())
             .collect()
     };
     let input = Id::new((
@@ -398,7 +402,7 @@ pub(super) fn show(
                         values,
                         blocks: cell.blocks.as_deref(),
                         alignment: cell.alignment,
-                        margin: CELL_PADDING,
+                        margin: COLLAPSED_CELL_MARGIN,
                         measured: true,
                     },
                     appearance,
@@ -419,11 +423,11 @@ pub(super) fn show(
             }
         }
         let width = if layout.column_count == 0 {
-            (caption.1 - padding)
-                .min(available)
-                .max((caption.0 - padding).max(0.0))
+            (caption.1 - HORIZONTAL_MARGIN)
+                .min(ui.available_width())
+                .max((caption.0 - HORIZONTAL_MARGIN).max(0.0))
         } else {
-            columns.last().copied().unwrap_or_default()
+            columns.last().copied().unwrap_or_default() + CELL_BORDER
         };
         let caption_height = if layout.caption.is_empty() && layout.caption_blocks.is_none() {
             0.0
@@ -532,7 +536,7 @@ pub(super) fn show(
                     values,
                     blocks: cell.blocks.as_deref(),
                     alignment: cell.alignment,
-                    margin: CELL_PADDING,
+                    margin: COLLAPSED_CELL_MARGIN,
                     measured: false,
                 },
                 appearance,
@@ -555,7 +559,9 @@ pub(super) fn show(
     }
     paint_edges(ui, horizontal_edges, false, colors);
     paint_edges(ui, vertical_edges, true, colors);
-    let height = geometry.caption_height + geometry.rows.last().copied().unwrap_or_default();
+    let border = if rows.is_empty() { 0.0 } else { CELL_BORDER };
+    let height =
+        geometry.caption_height + geometry.rows.last().copied().unwrap_or_default() + border;
     ui.advance_cursor_after_rect(Rect::from_min_size(
         ui.cursor().min,
         egui::vec2(width, height),

@@ -40,8 +40,8 @@ pub(super) fn group_len(parents: &Parents, contents: &[Inline], element: usize) 
         .count()
 }
 
-/// Lays out `text` exactly like a wrapping [`egui::Label`] placed at the cursor would.
-pub(super) fn wrapped_galley(ui: &Ui, text: &RichText) -> (Pos2, Arc<Galley>) {
+/// The job a wrapping [`egui::Label`] of `text` placed at the cursor would lay out.
+pub(super) fn wrapped_job(ui: &Ui, text: &RichText) -> egui::text::LayoutJob {
     let mut job = Arc::unwrap_or_clone(egui::WidgetText::from(text.clone()).into_layout_job(
         ui.style(),
         egui::FontSelection::Default,
@@ -55,10 +55,7 @@ pub(super) fn wrapped_galley(ui: &Ui, text: &RichText) -> (Pos2, Arc<Galley>) {
     if let Some(section) = job.sections.first_mut() {
         section.leading_space = available_width - ui.available_size_before_wrap().x;
     }
-    (
-        egui::pos2(ui.max_rect().left(), ui.cursor().top()),
-        ui.fonts_mut(|fonts| fonts.layout_job(job)),
-    )
+    job
 }
 
 /// The font content area (ascent to descent, not the line height) of every row, like the area
