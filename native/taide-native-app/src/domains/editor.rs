@@ -358,6 +358,10 @@ const MIN_FONT_ZOOM: i8 = -5;
 const MAX_FONT_ZOOM: i8 = 20;
 const FONT_ZOOM_STEP: f32 = 0.1;
 const VALUE_REPLACEMENT_OUTLINE_WIDTH: f32 = 2.0;
+const READ_ONLY_NOTICE_ALPHA: f32 = 0.15;
+const READ_ONLY_NOTICE_PADDING: egui::Margin = egui::Margin::symmetric(12, 4);
+const READ_ONLY_NOTICE_TEXT_SIZE: f32 = 12.0;
+const READ_ONLY_NOTICE_LINE_HEIGHT: f32 = 16.0;
 pub(crate) const DIRTY_SAVE_DESTINATION_REFUSED: &str =
     "save the destination's unsaved draft before replacing it";
 
@@ -6481,6 +6485,24 @@ impl NativeApplication {
     }
 }
 
+fn read_only_notice(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
+    egui::Frame::NONE
+        .fill(color.gamma_multiply(READ_ONLY_NOTICE_ALPHA))
+        .inner_margin(READ_ONLY_NOTICE_PADDING)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(
+                taide_native_ui::line_text::Label::new(
+                    egui::RichText::new(text)
+                        .size(READ_ONLY_NOTICE_TEXT_SIZE)
+                        .line_height(Some(READ_ONLY_NOTICE_LINE_HEIGHT))
+                        .color(color),
+                )
+                .wrap(),
+            );
+        });
+}
+
 impl EditorSurfaces for AppSurfaces<'_> {
     fn problems_open(&self, slot: &ShellSlotId) -> bool {
         self.problems.is_open(slot)
@@ -7041,9 +7063,10 @@ impl AppSurfaces<'_> {
                             } else {
                                 "editor.readOnlyLargeFile"
                             };
-                            ui.colored_label(
+                            read_only_notice(
+                                ui,
+                                &presentation::message(self.locale, key, &[]),
                                 self.banner_appearance.warning,
-                                presentation::message(self.locale, key, &[]),
                             );
                         }
                         let variant = if self.store.has_disk_conflict(document).unwrap_or(false) {
@@ -7070,8 +7093,10 @@ impl AppSurfaces<'_> {
                 };
                 let resizer_thickness = self.services.state.settings.read().resizer_thickness as f32;
                 let Some(editor_rect) = taide_native_ui::error_boundary::catch_outside(&context, boundary, || {
-                    self.editor_markdown.toolbar(ui, pane, &snapshot.metadata.language_id,
-                        &presentation::message(self.locale, "editor.toggleMarkdownPreview", &[]));
+                    let tooltip = self.editor_markdown.toolbar(ui, pane, &snapshot.metadata.language_id,
+                        &presentation::message(self.locale, "editor.toggleMarkdownPreview", &[]),
+                        self.editor_markdown_colors);
+                    self.tooltips.show_triggers(tooltip.as_slice(), self.tooltip_appearance);
                     let (editor_rect, _) = self.editor_markdown.regions(ui, pane,
                         &snapshot.metadata.language_id,
                         resizer_thickness,

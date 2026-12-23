@@ -733,15 +733,19 @@ impl NativeApplication {
                 }),
         );
         let live = self.live_web_sources(&paths);
+        let cover = self.toasts.main().covered_area();
         let web_enabled = is_enabled
             && self.is_web_view_unobstructed(context)
             && !crate::file_drop::is_hovering(context)
             && !self.preview_state.web_views.drags().is_hovering();
-        if let Err(error) =
-            self.preview_state
-                .web_views
-                .sync(&*frame, context, &live, &web_placements, web_enabled)
-        {
+        if let Err(error) = self.preview_state.web_views.sync(
+            &*frame,
+            context,
+            &live,
+            &web_placements,
+            cover,
+            web_enabled,
+        ) {
             self.preview_state.web_views.clear();
             self.fail_web_renderer(&paths, web_placements, error);
         }
@@ -760,6 +764,10 @@ impl NativeApplication {
         let paths = self.web_preview_paths();
         let live = self.live_web_sources(&paths);
         let web_enabled = is_enabled && self.is_web_view_unobstructed(context);
+        let cover = self
+            .toasts
+            .auxiliary(viewport)
+            .and_then(|toasts| toasts.covered_area());
         let views = self
             .preview_state
             .auxiliary_web_views
@@ -771,7 +779,14 @@ impl NativeApplication {
             .map(|placement| (placement.tab.clone(), open.contains(&placement.tab)))
             .collect();
         let result = match eframe::immediate_viewport_window() {
-            Some(window) => views.sync(&*window, context, &live, &web_placements, web_enabled),
+            Some(window) => views.sync(
+                &*window,
+                context,
+                &live,
+                &web_placements,
+                cover,
+                web_enabled,
+            ),
             None if web_placements.is_empty() => Ok(()),
             None => Err(AppError::Internal(AUXILIARY_WEB_PARENT_UNAVAILABLE.into())),
         };

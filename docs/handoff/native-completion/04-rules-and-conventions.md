@@ -86,6 +86,8 @@ const AUXILIARY_SCREEN: [f32; 2] = [1000.0, 700.0];
 
 갱신(2026-12-22): `line_height`를 주는 글과 한글이 섞일 수 있는 글은 `painter.galley`·`egui::Label` 대신 `UI/line-text.rs`로 그립니다. epaint는 남는 줄 높이를 글자 아래에만 두고 대체 글꼴을 baseline에 맞추지 않습니다. 함수 표는 QA `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-26-foundation.md` 1절에 있습니다.
 
+갱신(2026-12-23): `line_text`로 그리는 글에 `TextFormat`의 `underline`·`strikethrough`를 주지 않습니다. epaint가 줄 상자 바닥에 긋고 글자와 함께 더 내려가므로, 마크다운 미리보기처럼 baseline에서 직접 긋습니다(`UI/editor-markup-text.rs` `paint_decorations`).
+
 ### 1.5 테스트 이름은 한국어
 
 - 테스트 함수 이름은 한국어 snake_case 식별자입니다. Rust는 유니코드 식별자를 허용합니다.

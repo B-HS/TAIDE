@@ -1,18 +1,22 @@
-use eframe::egui::{self, Color32, FontId, Id, Response, Stroke, TextureHandle, Ui, vec2};
+use eframe::egui::emath::GuiRounding;
+use eframe::egui::{self, Color32, FontId, Id, Rect, Response, TextureHandle, Ui, pos2, vec2};
 use taide_model::ids::TabId;
 use taide_model::locale::ResolvedLocale;
+use taide_native_ui::line_text;
 use taide_native_ui::lucide_icons::{self, Lucide};
 use taide_native_ui::ui_button::{self, Size, Spec, Variant};
-use taide_native_ui::ui_tokens::Tokens;
+use taide_native_ui::ui_tokens::{self, Tokens};
 
 use crate::presentation::message;
 use crate::preview_pdf::{Cache, MAX_ZOOM, MIN_ZOOM, Selection, ZOOM_DIVISOR};
 
 const ICON_SIZE: f32 = 14.0;
-const TEXT_SIZE: f32 = 12.0;
-const GAP: f32 = 8.0;
+pub(crate) const TEXT_SIZE: f32 = 12.0;
+const TEXT_LINE_HEIGHT: f32 = 16.0;
+pub(crate) const GAP: f32 = 8.0;
 const HEADER_PADDING_X: i8 = 12;
 const HEADER_PADDING_Y: i8 = 6;
+const HEADER_BORDER: i8 = 1;
 const DIVIDER_HEIGHT: f32 = 16.0;
 const DIVIDER_WIDTH: f32 = 1.0;
 const DIVIDER_MARGIN: f32 = 4.0;
@@ -84,6 +88,49 @@ impl Toolbar<'_> {
     }
 }
 
+/// The bar above the page of the pdf and hwp previews: `contents`, `width` wide, in the middle of
+/// the bar and the border below them.
+pub(crate) fn bar(
+    ui: &mut Ui,
+    appearance: &Appearance,
+    width: f32,
+    contents: impl FnOnce(&mut Ui),
+) {
+    let frame = egui::Frame::NONE
+        .fill(appearance.header)
+        .inner_margin(egui::Margin {
+            bottom: HEADER_PADDING_Y + HEADER_BORDER,
+            ..egui::Margin::symmetric(HEADER_PADDING_X, HEADER_PADDING_Y)
+        })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.x = GAP;
+            ui.horizontal(|ui| {
+                let start = ((ui.available_width() - width) / 2.0).max(0.0);
+                ui.add_space(start.round_to_pixels(ui.pixels_per_point()));
+                contents(ui);
+            });
+        });
+    let rect = frame.response.rect;
+    ui.painter().rect_filled(
+        Rect::from_min_max(
+            pos2(rect.left(), rect.bottom() - f32::from(HEADER_BORDER)),
+            rect.max,
+        ),
+        egui::CornerRadius::ZERO,
+        appearance.border,
+    );
+}
+
+/// The `text-xs` label between the buttons of [`bar`].
+pub(crate) fn bar_label(ui: &mut Ui, text: &str) {
+    ui.add(line_text::Label::new(
+        egui::RichText::new(text)
+            .size(TEXT_SIZE)
+            .line_height(Some(TEXT_LINE_HEIGHT)),
+    ));
+}
+
 fn controls(
     ui: &mut Ui,
     tab: &TabId,
@@ -130,72 +177,63 @@ fn controls(
     let mut button = |ui: &mut Ui, key: &str, icon: Lucide, enabled: bool| {
         toolbar.button(ui, control_id(viewport, tab, key), key, icon, enabled)
     };
-    let frame = egui::Frame::NONE
-        .fill(appearance.header)
-        .inner_margin(egui::Margin::symmetric(HEADER_PADDING_X, HEADER_PADDING_Y))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.x = GAP;
-            ui.horizontal(|ui| {
-                ui.add_space(((ui.available_width() - width) / 2.0 - GAP).max(0.0));
-                if button(
-                    ui,
-                    "preview.pdf.previousPage",
-                    Lucide::ChevronLeft,
-                    selection.page > 1,
-                )
-                .clicked()
-                {
-                    selected.page -= 1;
-                }
-                ui.label(egui::RichText::new(page_label).size(TEXT_SIZE));
-                if button(
-                    ui,
-                    "preview.pdf.nextPage",
-                    Lucide::ChevronRight,
-                    selection.page < pages,
-                )
-                .clicked()
-                {
-                    selected.page += 1;
-                }
-                let (rect, _) = ui.allocate_exact_size(
-                    vec2(DIVIDER_WIDTH + DIVIDER_MARGIN * 2.0, DIVIDER_HEIGHT),
-                    egui::Sense::hover(),
-                );
-                ui.painter().vline(
-                    rect.center().x,
-                    rect.y_range(),
-                    Stroke::new(DIVIDER_WIDTH, appearance.border),
-                );
-                if button(
-                    ui,
-                    "preview.pdf.zoomOut",
-                    Lucide::ZoomOut,
-                    selection.zoom > MIN_ZOOM,
-                )
-                .clicked()
-                {
-                    selected.zoom -= 1;
-                }
-                ui.label(egui::RichText::new(percent_label).size(TEXT_SIZE));
-                if button(
-                    ui,
-                    "preview.pdf.zoomIn",
-                    Lucide::ZoomIn,
-                    selection.zoom < MAX_ZOOM,
-                )
-                .clicked()
-                {
-                    selected.zoom += 1;
-                }
-            });
-        });
-    ui.painter().hline(
-        frame.response.rect.x_range(),
-        frame.response.rect.bottom(),
-        Stroke::new(DIVIDER_WIDTH, appearance.border),
-    );
+    bar(ui, appearance, width, |ui| {
+        if button(
+            ui,
+            "preview.pdf.previousPage",
+            Lucide::ChevronLeft,
+            selection.page > 1,
+        )
+        .clicked()
+        {
+            selected.page -= 1;
+        }
+        bar_label(ui, &page_label);
+        if button(
+            ui,
+            "preview.pdf.nextPage",
+            Lucide::ChevronRight,
+            selection.page < pages,
+        )
+        .clicked()
+        {
+            selected.page += 1;
+        }
+        let (rect, _) = ui.allocate_exact_size(
+            vec2(DIVIDER_WIDTH + DIVIDER_MARGIN * 2.0, DIVIDER_HEIGHT),
+            egui::Sense::hover(),
+        );
+        ui.painter().rect_filled(
+            Rect::from_min_size(
+                pos2(rect.left() + DIVIDER_MARGIN, rect.top()),
+                vec2(DIVIDER_WIDTH, DIVIDER_HEIGHT),
+            )
+            .round_to_pixels(ui.pixels_per_point()),
+            egui::CornerRadius::ZERO,
+            appearance.border,
+        );
+        if button(
+            ui,
+            "preview.pdf.zoomOut",
+            Lucide::ZoomOut,
+            selection.zoom > MIN_ZOOM,
+        )
+        .clicked()
+        {
+            selected.zoom -= 1;
+        }
+        bar_label(ui, &percent_label);
+        if button(
+            ui,
+            "preview.pdf.zoomIn",
+            Lucide::ZoomIn,
+            selection.zoom < MAX_ZOOM,
+        )
+        .clicked()
+        {
+            selected.zoom += 1;
+        }
+    });
     selected
 }
 
@@ -214,12 +252,7 @@ fn canvas(ui: &mut Ui, tab: &TabId, generation: u64, texture: &TextureHandle, fi
                 egui::Layout::top_down(egui::Align::Center),
                 |ui| {
                     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-                    let shadow = egui::epaint::Shadow {
-                        offset: [0, 1],
-                        blur: 3,
-                        spread: 0,
-                        color: Color32::from_black_alpha(26),
-                    };
+                    let shadow = ui_tokens::css_shadow([0, 1], 3, Color32::from_black_alpha(26));
                     ui.painter()
                         .add(shadow.as_shape(rect, egui::CornerRadius::ZERO));
                     ui.put(

@@ -1,6 +1,8 @@
 use eframe::egui::{self, Color32, FontId, Id, Stroke, Ui, vec2};
 use taide_model::ids::TabId;
 use taide_model::locale::ResolvedLocale;
+use taide_native_ui::line_text;
+use taide_native_ui::ui_tokens::Tokens;
 
 use crate::presentation::message;
 use crate::preview_presentation_cache::Cache;
@@ -95,7 +97,7 @@ fn disclaimer(ui: &mut Ui, locale: &ResolvedLocale, appearance: &Appearance) {
                 curve([[20.0, 21.0], [21.54, 21.0], [22.5, 19.33], [21.73, 18.0]]);
                 line(&[[12.0, 9.0], [12.0, 13.0]]);
                 line(&[[12.0, 17.0], [12.01, 17.0]]);
-                ui.label(text);
+                ui.add(line_text::Label::new(text));
             });
         });
 }
@@ -182,24 +184,22 @@ pub fn show(
                     response.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &label)
                     });
-                    if selected == position {
-                        ui.painter().rect_filled(
-                            rect,
-                            egui::CornerRadius::ZERO,
-                            appearance.selected,
-                        );
-                    } else if response.hovered() {
+                    let background = if response.hovered() {
+                        Some(appearance.hover)
+                    } else {
+                        (selected == position).then_some(appearance.selected)
+                    };
+                    if let Some(background) = background {
                         ui.painter()
-                            .rect_filled(rect, egui::CornerRadius::ZERO, appearance.hover);
+                            .rect_filled(rect, egui::CornerRadius::ZERO, background);
                     }
-                    if response.has_focus() {
-                        ui.painter().rect_stroke(
-                            rect,
-                            egui::CornerRadius::ZERO,
-                            ui.visuals().selection.stroke,
-                            egui::StrokeKind::Inside,
-                        );
-                    }
+                    taide_native_ui::ui_focus::paint_outline(
+                        ui,
+                        &response,
+                        rect,
+                        0.0,
+                        Tokens::resolve(ui.ctx()).ring,
+                    );
                     let mut job = egui::text::LayoutJob::simple(
                         label,
                         FontId::proportional(TEXT_SIZE),
@@ -212,11 +212,9 @@ pub fn show(
                         section.format.line_height = Some(TEXT_LINE_HEIGHT);
                     }
                     let text = ui.painter().layout_job(job);
-                    ui.painter().galley(
-                        egui::pos2(
-                            rect.left() + BUTTON_PADDING_X,
-                            rect.center().y - text.size().y / 2.0,
-                        ),
+                    line_text::paint(
+                        ui.painter(),
+                        rect.min + vec2(BUTTON_PADDING_X, BUTTON_PADDING_Y),
                         text,
                         appearance.status.foreground,
                     );
@@ -260,7 +258,7 @@ pub fn show(
                         };
                         if slide.paragraphs.is_empty() {
                             ui.add(
-                                egui::Label::new(
+                                line_text::Label::new(
                                     egui::RichText::new(message(
                                         locale,
                                         "preview.presentation.noText",
@@ -285,7 +283,7 @@ pub fn show(
                                 .collect::<Vec<_>>()
                                 .join(" ");
                             ui.add(
-                                egui::Label::new(
+                                line_text::Label::new(
                                     egui::RichText::new(text)
                                         .size(BODY_TEXT_SIZE)
                                         .line_height(Some(BODY_LINE_HEIGHT)),

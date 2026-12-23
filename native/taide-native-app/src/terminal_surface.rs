@@ -2,7 +2,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Color32, Event, FontId, ImeEvent, Rect, Sense, Stroke, Ui, pos2, vec2};
+use eframe::egui::{
+    self, Color32, Event, FontId, ImeEvent, Rect, Sense, Stroke, Ui, emath::GuiRounding, pos2, vec2,
+};
 use taide_model::{
     error::{AppError, AppResult},
     ids::{PaneId, TabId},
@@ -15,7 +17,7 @@ use taide_native_terminal::{
     input::{InputAction, Key, Modifiers, MouseAction, MouseButton, MouseInput, NativeInput},
     session::Phase,
 };
-use taide_native_ui::{centered_stack, ui_button, ui_menu, ui_tokens::Tokens};
+use taide_native_ui::{centered_stack, line_text, ui_button, ui_menu, ui_tokens::Tokens};
 
 #[cfg(test)]
 use taide_native_terminal::Rgb;
@@ -46,7 +48,9 @@ const DASH_GAP_FRACTION: f32 = 0.3;
 const COMPOSITION_BACKGROUND: Color32 = Color32::BLACK;
 const COMPOSITION_FOREGROUND: Color32 = Color32::WHITE;
 const PAGE_OVERLAP_ROWS: usize = 1;
-const LINE_HEIGHT: f32 = 1.0;
+const SUBPIXEL_SCALE: f32 = 2.0;
+const CELL_ROUNDING_TOLERANCE: f32 = 0.001;
+const MEASURED_CHARACTER: char = 'W';
 const MIN_COLUMNS: u16 = 3;
 const MIN_ROWS: u16 = 2;
 const INPUT_BYTES: usize = 64 * 1024;
@@ -56,6 +60,8 @@ const FOCUS_REPORT_BYTES: usize = INPUT_BYTES;
 const FOCUS_QUEUE_BYTES: usize = FOCUS_REPORT_BYTES + INPUT_RECEIPTS * size_of::<PendingInput>();
 const RECEIPT_POLL: Duration = Duration::from_millis(16);
 const CURSOR_WIDTH: f32 = 1.0;
+const WIDE_CELL_COLUMNS: f32 = 2.0;
+const SELECTION_MIX: f32 = 128.0 / 255.0;
 const PENDING_INPUT_UNITS: usize = 4096;
 const STATUS_LINE_HEIGHT: f32 = 20.0;
 const STATUS_TEXT_SIZE: f32 = 14.0;
@@ -112,6 +118,7 @@ struct View {
     error: Option<String>,
     logged_error: Option<String>,
     blink: Blink,
+    has_cursor: bool,
 }
 
 impl View {
@@ -629,7 +636,6 @@ struct StagedInput {
     is_mouse: bool,
 }
 
-#[derive(Default)]
 struct Mouse {
     mode: Mode,
     frame: u64,
@@ -637,6 +643,19 @@ struct Mouse {
     buttons: [bool; MOUSE_BUTTON_COUNT],
     forced: bool,
     last: Option<MouseInput>,
+}
+
+impl Default for Mouse {
+    fn default() -> Self {
+        Self {
+            mode: Mode::NONE,
+            frame: 0,
+            packets: VecDeque::new(),
+            buttons: [false; MOUSE_BUTTON_COUNT],
+            forced: false,
+            last: None,
+        }
+    }
 }
 
 impl Mouse {
@@ -1896,6 +1915,7 @@ impl Views {
         view.selection_stamp = None;
         view.clicks = Clicks::default();
         view.blink = Blink::default();
+        view.has_cursor = false;
         view.error = None;
     }
 
@@ -3001,7 +3021,10 @@ impl Views {
         }
         self.flush_inputs(hub, services, ui.ctx())?;
         let id = ui.make_persistent_id(("native-terminal", pane, tab));
-        let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+        let rect = ui
+            .available_rect_before_wrap()
+            .intersect(ui.clip_rect())
+            .round_to_pixels(ui.pixels_per_point());
         let response = ui.interact(rect, id, Sense::click_and_drag());
         ui.allocate_rect(rect, Sense::hover());
         let pointer_focus = (response.clicked() || response.drag_started())
@@ -3012,14 +3035,10 @@ impl Views {
         if ui.is_enabled() && (request_focus || pointer_focus) {
             response.request_focus();
         }
-        let cell = ui.fonts_mut(|fonts| {
-            vec2(
-                fonts.glyph_width(&appearance.font, 'M'),
-                fonts.row_height(&appearance.font) * LINE_HEIGHT,
-            )
-        });
+        let cell = cell_size(ui, &appearance.font);
         let has_scrollback = services.state.settings.read().terminal_scrollback != 0;
         let Some(size) = measured(rect, cell, has_scrollback) else {
+            paint_waiting(ui, rect, appearance);
             return Ok(response);
         };
         let window = WindowSize {
@@ -3036,6 +3055,7 @@ impl Views {
             .iter()
             .any(|(owned, _)| *owned == Some(true));
         let Some(session) = hub.get(session_id) else {
+            paint_waiting(ui, rect, appearance);
             if !ui.is_enabled() {
                 return Ok(response);
             }
@@ -3133,6 +3153,7 @@ impl Views {
         };
         let phase = session.snapshot(|snapshot| snapshot.phase)?;
         if self.attaching.contains(tab) {
+            paint_waiting(ui, rect, appearance);
             if (starting_focused || has_starting_input) && ui.is_enabled() {
                 self.focus_view(
                     (ui.ctx().viewport_id(), pane.clone(), tab.clone()),
@@ -3697,7 +3718,10 @@ fn take_mouse(
 ) -> AppResult<Vec<MouseInput>> {
     let mode = mouse_mode(core.mode()?);
     if !mode.intersects(Mode::MOUSE_MODE) {
-        view.mouse = Mouse::default();
+        view.mouse = Mouse {
+            mode,
+            ..Default::default()
+        };
         return Ok(Vec::new());
     }
     let grid = core.grid()?;
@@ -3897,6 +3921,30 @@ fn apply_wheel(
         keys.push(key);
     }
     Ok(())
+}
+
+fn paint_waiting(ui: &Ui, rect: Rect, appearance: &Appearance) {
+    ui.painter()
+        .rect_filled(rect, 0.0, color32(appearance.background));
+}
+
+fn cell_size(ui: &Ui, font: &FontId) -> egui::Vec2 {
+    let pixels = ui.pixels_per_point();
+    let (advance, height) = ui.fonts_mut(|fonts| {
+        (
+            fonts.glyph_width(font, MEASURED_CHARACTER) * pixels,
+            fonts.row_height(font) * pixels,
+        )
+    });
+    let width = if pixels < SUBPIXEL_SCALE {
+        advance.round()
+    } else {
+        (advance + CELL_ROUNDING_TOLERANCE).floor()
+    };
+    vec2(
+        width.max(1.0),
+        (height - CELL_ROUNDING_TOLERANCE).ceil().max(1.0),
+    ) / pixels
 }
 
 fn measured(rect: Rect, cell: egui::Vec2, has_scrollback: bool) -> Option<Size> {
@@ -4268,7 +4316,7 @@ fn status(
             let (variant, size) = (ui_button::Variant::Outline, ui_button::Size::Sm);
             let [message_row, button_row] =
                 centered_stack::rows(rect, [line.size().y, size.height()], STATUS_GAP);
-            centered_stack::place(ui, message_row, |ui| ui.add(egui::Label::new(line)));
+            centered_stack::place(ui, message_row, |ui| ui.add(line_text::Label::new(line)));
             let spec = ui_button::Spec::new(restart, variant, size).color(Some(text));
             centered_stack::place(ui, button_row, |ui| {
                 ui_button::show(ui, spec, &Tokens::resolve(ui.ctx())).clicked()
@@ -4818,23 +4866,17 @@ fn show_external_link(
         } else {
             grid.columns()
         };
-        let origin = response.rect.min
-            + vec2(
-                start as f32 * request.cell.x,
-                (row + 1) as f32 * request.cell.y,
-            );
+        let bottom = (row + 1) as f32 * request.cell.y - 1.0 / painter.pixels_per_point();
         let color = &grid[Point::new(line, Column(start))];
-        painter.line_segment(
-            [
-                origin,
-                origin + vec2((end - start) as f32 * request.cell.x, 0.0),
-            ],
-            Stroke::new(
-                CURSOR_WIDTH,
-                request
-                    .appearance
-                    .resolve(core.content()?.colors, color.fg, color.flags)?,
+        painter.rect_filled(
+            Rect::from_min_size(
+                response.rect.min + vec2(start as f32 * request.cell.x, bottom - CURSOR_WIDTH),
+                vec2((end - start) as f32 * request.cell.x, CURSOR_WIDTH),
             ),
+            0.0,
+            request
+                .appearance
+                .resolve(core.content()?.colors, color.fg, color.flags)?,
         );
     }
     Ok(())
@@ -4917,27 +4959,58 @@ fn cell_font(
     (FontId::new(base.size, family), is_italic && !is_italic_face)
 }
 
+fn cell_baseline(painter: &egui::Painter, font: &FontId, cell_height: f32) -> f32 {
+    let sample = painter.layout_no_wrap(
+        MEASURED_CHARACTER.to_string(),
+        font.clone(),
+        Color32::PLACEHOLDER,
+    );
+    let descent = sample.rows[0]
+        .glyphs
+        .first()
+        .map_or(0.0, |glyph| glyph.font_height - glyph.font_ascent);
+    cell_height - descent.round_to_pixels(painter.pixels_per_point())
+}
+
 fn paint_cell_text(
     painter: &egui::Painter,
-    origin: egui::Pos2,
+    baseline: egui::Pos2,
     text: String,
     (font, is_slanted): (FontId, bool),
     color: Color32,
 ) {
-    if !is_slanted {
-        painter.text(origin, egui::Align2::LEFT_TOP, text, font, color);
-        return;
-    }
-    let galley = painter.layout_job(egui::text::LayoutJob::single_section(
-        text,
-        egui::TextFormat {
-            font_id: font,
-            color,
-            italics: true,
-            ..Default::default()
-        },
-    ));
-    painter.galley(origin, galley, color);
+    let galley = if is_slanted {
+        painter.layout_job(egui::text::LayoutJob::single_section(
+            text,
+            egui::TextFormat {
+                font_id: font,
+                color,
+                italics: true,
+                ..Default::default()
+            },
+        ))
+    } else {
+        painter.layout_no_wrap(text, font, color)
+    };
+    let drawn = galley.rows[0].glyphs.first().map_or(0.0, |glyph| {
+        glyph.pos.y.round_to_pixels(painter.pixels_per_point())
+    });
+    painter.galley(baseline - vec2(0.0, drawn), galley, color);
+}
+
+fn mixed_with_selection(color: Color32, selection: Color32) -> Color32 {
+    let mix = |from: u8, to: u8| {
+        (f32::from(from) + ((f32::from(to) - f32::from(from)) * SELECTION_MIX).round()) as u8
+    };
+    Color32::from_rgb(
+        mix(color.r(), selection.r()),
+        mix(color.g(), selection.g()),
+        mix(color.b(), selection.b()),
+    )
+}
+
+fn is_background_glyph(glyph: char) -> bool {
+    matches!(glyph, '\u{2500}'..='\u{259f}' | '\u{e0a4}'..='\u{e0d6}')
 }
 
 fn paint(
@@ -4974,6 +5047,10 @@ fn paint(
     let pixels = painter.pixels_per_point();
     let line_width =
         |divisor: f32| (appearance.font.size * pixels / divisor).floor().max(1.0) / pixels;
+    let baseline = vec2(0.0, cell_baseline(&painter, &appearance.font, cell_size.y));
+    let mut glyphs =
+        crate::terminal_glyphs::Glyphs::new(ui.ctx(), cell_size, pixels, appearance.font.size);
+    let opaque_selection = color32(appearance.background).blend(appearance.selection);
     painter.rect_filled(
         rect,
         0.0,
@@ -4983,7 +5060,11 @@ fn paint(
             CellFlags::empty(),
         )?,
     );
+    let mut glyph_layer = None;
     for background_pass in [true, false] {
+        if !background_pass {
+            glyph_layer = Some(painter.add(egui::Shape::Noop));
+        }
         for row in 0..grid
             .screen_lines()
             .min((rect.height() / cell_size.y).ceil() as usize)
@@ -4997,7 +5078,7 @@ fn paint(
                 let cell = &grid[point];
                 let origin = rect.min + vec2(column as f32 * cell_size.x, row as f32 * cell_size.y);
                 let width = if cell.flags.contains(CellFlags::WIDE_CHAR) {
-                    cell_size.x * 2.0
+                    cell_size.x * WIDE_CELL_COLUMNS
                 } else {
                     cell_size.x
                 };
@@ -5008,24 +5089,49 @@ fn paint(
                     } else {
                         (cell.fg, cell.bg)
                     };
-                let foreground =
-                    appearance.resolve(content.colors, foreground_color, cell.flags)?;
-                let background =
-                    appearance.resolve(content.colors, background_color, CellFlags::empty())?;
+                let is_selected = selection.is_some_and(|selection| {
+                    selection.contains(point)
+                        || (cell.flags.contains(CellFlags::WIDE_CHAR)
+                            && selection.contains(Point::new(point.line, point.column + 1)))
+                        || (cell.flags.contains(CellFlags::WIDE_CHAR_SPACER)
+                            && point.column.0 > 0
+                            && selection.contains(Point::new(point.line, point.column - 1)))
+                });
+                let has_background = cell.bg != Color::Named(NamedColor::Background);
+                let is_inverse = cell.flags.contains(CellFlags::INVERSE);
                 if background_pass {
+                    let background =
+                        appearance.resolve(content.colors, background_color, CellFlags::empty())?;
                     painter.rect_filled(cell_rect, 0.0, background);
-                    if let Some(selection) = selection
-                        && (selection.contains(point)
-                            || (cell.flags.contains(CellFlags::WIDE_CHAR)
-                                && selection.contains(Point::new(point.line, point.column + 1)))
-                            || (cell.flags.contains(CellFlags::WIDE_CHAR_SPACER)
-                                && point.column.0 > 0
-                                && selection.contains(Point::new(point.line, point.column - 1))))
-                    {
-                        painter.rect_filled(cell_rect, 0.0, appearance.selection);
+                    if is_selected {
+                        painter.rect_filled(
+                            cell_rect,
+                            0.0,
+                            if is_inverse || has_background {
+                                mixed_with_selection(background, opaque_selection)
+                            } else {
+                                appearance.selection
+                            },
+                        );
                     }
                     continue;
                 }
+                let foreground = if !is_selected {
+                    appearance.resolve(content.colors, foreground_color, cell.flags)?
+                } else if !is_background_glyph(cell.c) {
+                    appearance.resolve(
+                        content.colors,
+                        foreground_color,
+                        cell.flags - CellFlags::DIM,
+                    )?
+                } else if is_inverse && !has_background {
+                    opaque_selection
+                } else {
+                    mixed_with_selection(
+                        appearance.resolve(content.colors, foreground_color, CellFlags::empty())?,
+                        opaque_selection,
+                    )
+                };
                 if cell.flags.intersects(
                     CellFlags::WIDE_CHAR_SPACER
                         | CellFlags::LEADING_WIDE_CHAR_SPACER
@@ -5033,18 +5139,25 @@ fn paint(
                 ) {
                     continue;
                 }
-                let mut text = cell.c.to_string();
-                if let Some(extra) = cell.zerowidth() {
-                    text.extend(extra);
+                if cell.zerowidth().is_some() || !glyphs.push(cell.c, origin, foreground) {
+                    let mut text = cell.c.to_string();
+                    if let Some(extra) = cell.zerowidth() {
+                        text.extend(extra);
+                    }
+                    paint_cell_text(
+                        &painter,
+                        origin + baseline,
+                        text,
+                        cell_font(ui, &appearance.font, styled_families, (cell.flags, cell.c)),
+                        foreground,
+                    );
                 }
-                paint_cell_text(
-                    &painter,
-                    origin,
-                    text,
-                    cell_font(ui, &appearance.font, styled_families, (cell.flags, cell.c)),
-                    foreground,
-                );
-                if cell.flags.intersects(CellFlags::ALL_UNDERLINES) {
+                let underline = if cell.hyperlink().is_some() {
+                    CellFlags::DASHED_UNDERLINE
+                } else {
+                    cell.flags & CellFlags::ALL_UNDERLINES
+                };
+                if !underline.is_empty() {
                     let color = match cell.underline_color() {
                         Some(color) => appearance.resolve(
                             content.colors,
@@ -5057,7 +5170,7 @@ fn paint(
                         &painter,
                         cell_rect,
                         cell_size.x,
-                        cell.flags,
+                        underline,
                         Stroke::new(line_width(UNDERLINE_WIDTH_DIVISOR), color),
                     );
                 }
@@ -5073,6 +5186,9 @@ fn paint(
             }
         }
     }
+    if let Some(layer) = glyph_layer {
+        painter.set(layer, glyphs.take());
+    }
     let first = Line(-(view.offset as i32));
     let last = Line(first.0 + grid.screen_lines() as i32);
     for decoration in core.command_decorations(first..last)? {
@@ -5084,6 +5200,7 @@ fn paint(
         );
     }
     let cursor = content.cursor;
+    view.has_cursor |= focused || core.selection_stamp()?.buffer_epoch != 0;
     if view.offset == 0 {
         let (visible, next_blink) = view.blink.visible(
             ui.input(|input| input.time),
@@ -5102,15 +5219,20 @@ fn paint(
                 cursor.point.line.0 as f32 * cell_size.y,
             );
         let cursor_rect = Rect::from_min_size(origin, cell_size);
+        let cursor_area = if grid[cursor.point].flags.contains(CellFlags::WIDE_CHAR) {
+            Rect::from_min_size(origin, vec2(cell_size.x * WIDE_CELL_COLUMNS, cell_size.y))
+        } else {
+            cursor_rect
+        };
         let color = appearance.resolve(
             content.colors,
             Color::Named(NamedColor::Cursor),
             CellFlags::empty(),
         )?;
-        if cursor.shape == CursorShape::Hidden || !visible {
+        if cursor.shape == CursorShape::Hidden || !visible || !view.has_cursor {
         } else if !focused || cursor.shape == CursorShape::HollowBlock {
             painter.rect_stroke(
-                cursor_rect,
+                cursor_area,
                 0.0,
                 Stroke::new(CURSOR_WIDTH, color),
                 egui::StrokeKind::Inside,
@@ -5118,54 +5240,69 @@ fn paint(
         } else {
             match cursor.shape {
                 CursorShape::Beam => {
-                    painter.line_segment(
-                        [cursor_rect.left_top(), cursor_rect.left_bottom()],
-                        Stroke::new(CURSOR_WIDTH, color),
+                    painter.rect_filled(
+                        cursor_area.with_max_x(cursor_area.left() + CURSOR_WIDTH),
+                        0.0,
+                        color,
                     );
                 }
                 CursorShape::Underline => {
-                    painter.line_segment(
-                        [cursor_rect.left_bottom(), cursor_rect.right_bottom()],
-                        Stroke::new(CURSOR_WIDTH, color),
+                    painter.rect_filled(
+                        cursor_area.with_min_y(cursor_area.bottom() - CURSOR_WIDTH),
+                        0.0,
+                        color,
                     );
                 }
                 _ => {
-                    painter.rect_filled(cursor_rect, 0.0, color);
+                    painter.rect_filled(cursor_area, 0.0, color);
                     let cell = &grid[cursor.point];
                     if !cell.flags.contains(CellFlags::HIDDEN) {
-                        let mut text = cell.c.to_string();
-                        if let Some(extra) = cell.zerowidth() {
-                            text.extend(extra);
-                        }
                         let foreground = appearance.resolve(
                             content.colors,
                             Color::Named(NamedColor::Background),
                             CellFlags::empty(),
                         )?;
-                        paint_cell_text(
-                            &painter,
-                            origin,
-                            text,
-                            cell_font(ui, &appearance.font, styled_families, (cell.flags, cell.c)),
-                            foreground,
-                        );
+                        if cell.zerowidth().is_none() && glyphs.push(cell.c, origin, foreground) {
+                            painter.add(glyphs.take());
+                        } else {
+                            let mut text = cell.c.to_string();
+                            if let Some(extra) = cell.zerowidth() {
+                                text.extend(extra);
+                            }
+                            paint_cell_text(
+                                &painter,
+                                origin + baseline,
+                                text,
+                                cell_font(
+                                    ui,
+                                    &appearance.font,
+                                    styled_families,
+                                    (cell.flags, cell.c),
+                                ),
+                                foreground,
+                            );
+                        }
                     }
                 }
             }
         }
         if focused {
             if !view.preedit.is_empty() {
-                let composition = painter.layout_no_wrap(
+                let mut composition = egui::text::LayoutJob::simple_singleline(
                     view.preedit.clone(),
                     appearance.font.clone(),
                     COMPOSITION_FOREGROUND,
                 );
+                for section in &mut composition.sections {
+                    section.format.line_height = Some(cell_size.y);
+                }
+                let composition = painter.layout_job(composition);
                 painter.rect_filled(
                     Rect::from_min_size(origin, vec2(composition.size().x, cell_size.y)),
                     0.0,
                     COMPOSITION_BACKGROUND,
                 );
-                painter.galley(origin, composition, COMPOSITION_FOREGROUND);
+                line_text::paint(&painter, origin, composition, COMPOSITION_FOREGROUND);
             }
             let transform = ui
                 .ctx()
@@ -5213,6 +5350,9 @@ fn paint(
 #[cfg(test)]
 #[path = "terminal-input-tests.rs"]
 mod input_tests;
+#[cfg(test)]
+#[path = "terminal-paint-tests.rs"]
+mod paint_tests;
 
 #[cfg(test)]
 mod tests {
@@ -10158,6 +10298,9 @@ mod tests {
                 failures.extend(
                     taide_native_ui::button_audit::empty_state_findings(&output, area)
                         .into_iter()
+                        .chain(taide_native_ui::button_audit::line_box_findings(
+                            &output, area,
+                        ))
                         .map(|finding| format!("{case}: {finding}")),
                 );
                 let line = output

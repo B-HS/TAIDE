@@ -2521,6 +2521,7 @@ fn 실제_app_터미널_링크_열기_실패는_원본처럼_open_link_failed_�
     use taide_native_ui::toast::Kind;
     const LINK: &str = "https://example.com/taide-link";
     const LINK_GLYPH: &str = "x";
+    const LINK_UNDERLINE: f32 = 1.0;
     let platform = Arc::new(LinkPlatform::default());
     let Terminals {
         mut fixture,
@@ -2554,6 +2555,27 @@ fn 실제_app_터미널_링크_열기_실패는_원본처럼_open_link_failed_�
         &context,
         vec![egui::Event::PointerMoved(glyph)],
     );
+    let hovered = step(application, &context, Vec::new());
+    let rects = || {
+        hovered
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(rect) => Some(rect.rect),
+                _ => None,
+            })
+    };
+    let link = painted_words(&hovered, LINK)[0];
+    let cell = rects()
+        .find(|rect| rect.contains(glyph) && rect.width() <= link.width() / LINK.len() as f32 + 1.0)
+        .unwrap();
+    let underlines = rects()
+        .filter(|rect| {
+            rect.height() == LINK_UNDERLINE && rect.width() == cell.width() * LINK.len() as f32
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(underlines.len(), 1, "{underlines:?}");
+    assert_eq!(underlines[0].bottom(), cell.bottom() - LINK_UNDERLINE);
     let modifiers = egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND;
     step(
         application,
@@ -2630,4 +2652,332 @@ fn 실제_app_터미널_글자_영역은_i자이고_마우스_보고_프로그�
         terminal_hover_cursor(application, &context),
         egui::CursorIcon::Default
     );
+}
+
+const DRAG_WORDS: &str = "one two three";
+const DRAG_WORD: &str = "two";
+const DRAG_INSET: egui::Vec2 = egui::vec2(1.0, 0.0);
+const DRAG_IDLE_FRAMES: usize = 3;
+const DRAG_LATE_OUTPUT: &str = "late output";
+const DRAG_ROWS: usize = 120;
+const DRAG_ROW_PREFIX: &str = "row-";
+const AUTOSCROLL_FRAMES: usize = 30;
+const CELL_TOLERANCE: f32 = 1.0;
+const SGR_ENCODING_ONLY: &str = "\\033[?1006h";
+
+fn staged_shell(directory: &std::path::Path, opening: &str) -> String {
+    let path = directory.join("staged-shell");
+    let stage = directory.join("stage-").to_str().unwrap().to_owned();
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\nstty -echo\n{opening}\nfor stage in 0 1; do\nwhile [ ! -e '{stage}'$stage ]; do sleep 0.02; done\ncat '{stage}'$stage\ndone\nexec /bin/cat\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(EXECUTABLE_MODE)).unwrap();
+    path.to_str().unwrap().into()
+}
+
+fn print_stage(directory: &std::path::Path, stage: usize, output: &str) {
+    let written = directory.join(format!("written-{stage}"));
+    std::fs::write(&written, output).unwrap();
+    std::fs::rename(written, directory.join(format!("stage-{stage}"))).unwrap();
+}
+
+fn painted_rows(output: &egui::FullOutput) -> Vec<Vec<(egui::Rect, char)>> {
+    let mut rows = std::collections::BTreeMap::<i32, Vec<(egui::Rect, char)>>::new();
+    for text in text_shapes(output) {
+        let mut characters = text.galley.text().chars();
+        if let (Some(character), None) = (characters.next(), characters.next()) {
+            let rect = text_rect(text);
+            rows.entry(rect.top().round() as i32)
+                .or_default()
+                .push((rect, character));
+        }
+    }
+    rows.into_values()
+        .map(|mut row| {
+            row.sort_by(|(left, _), (right, _)| left.left().total_cmp(&right.left()));
+            row
+        })
+        .collect()
+}
+
+fn painted_words(output: &egui::FullOutput, word: &str) -> Vec<egui::Rect> {
+    let length = word.chars().count();
+    painted_rows(output)
+        .iter()
+        .flat_map(|row| row.windows(length))
+        .filter(|cells| {
+            cells
+                .iter()
+                .map(|(_, character)| *character)
+                .eq(word.chars())
+        })
+        .map(|cells| {
+            cells
+                .iter()
+                .fold(egui::Rect::NOTHING, |all, (rect, _)| all | *rect)
+        })
+        .collect()
+}
+
+fn selected_area(
+    application: &NativeApplication,
+    output: &egui::FullOutput,
+    word: egui::Rect,
+) -> egui::Rect {
+    let selection = application
+        .terminal_agent_state
+        .terminal_appearance
+        .selection;
+    output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect)
+                if rect.fill == selection && rect.rect.width() <= word.width() =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .fold(egui::Rect::NOTHING, |all, rect| all | rect)
+}
+
+fn is_selected(area: egui::Rect, word: egui::Rect) -> bool {
+    (area.left() - word.left()).abs() <= CELL_TOLERANCE
+        && (area.right() - word.right()).abs() <= CELL_TOLERANCE
+        && area.y_range().contains(word.center().y)
+        && area.height() <= word.height() + CELL_TOLERANCE
+}
+
+fn drag_events(position: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
+    vec![
+        egui::Event::PointerMoved(position),
+        egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ]
+}
+
+fn drag_idle(application: &mut NativeApplication, context: &egui::Context) -> egui::FullOutput {
+    let mut output = step(application, context, Vec::new());
+    for _ in 1..DRAG_IDLE_FRAMES {
+        output = step(application, context, Vec::new());
+    }
+    output
+}
+
+#[test]
+fn 실제_app_터미널에서_끌면_움직임_없는_프레임과_도중_출력을_지나도_끈_글자가_선택된다() {
+    for prefix in ["", SGR_ENCODING_ONLY] {
+        let Terminals {
+            mut fixture,
+            context,
+            ..
+        } = launch_terminals("terminal-drag", 1);
+        let directory = fixture.directory.clone();
+        let shell = staged_shell(&directory, &format!("printf '{prefix}{DRAG_WORDS}\\n'"));
+        let application = fixture.application.as_mut().unwrap();
+        application.services.state.settings.write().shell_override = Some(shell);
+        step_until(application, &context, "drag words", |_, output| {
+            !painted_words(output, DRAG_WORDS).is_empty()
+        });
+        let output = drag_idle(application, &context);
+        let word = painted_words(&output, DRAG_WORD)[0];
+        let (start, end) = (
+            word.left_center() + DRAG_INSET,
+            word.right_center() - DRAG_INSET,
+        );
+        step(application, &context, drag_events(start, true));
+        drag_idle(application, &context);
+        step(
+            application,
+            &context,
+            vec![egui::Event::PointerMoved(word.center())],
+        );
+        print_stage(&directory, 0, DRAG_LATE_OUTPUT);
+        step_until(application, &context, "late output", |_, output| {
+            !painted_words(output, DRAG_LATE_OUTPUT).is_empty()
+        });
+        step(application, &context, vec![egui::Event::PointerMoved(end)]);
+        let output = drag_idle(application, &context);
+        let area = selected_area(application, &output, word);
+        assert!(is_selected(area, word), "held {area:?} {word:?}");
+        step(application, &context, drag_events(end, false));
+        let output = drag_idle(application, &context);
+        let area = selected_area(application, &output, word);
+        assert!(is_selected(area, word), "released {area:?} {word:?}");
+    }
+}
+
+#[test]
+fn 실제_app_터미널_끌기는_마우스_보고_모드가_켜지거나_꺼지면_끝난다() {
+    const MOUSE_ON: &str = "mouse-on";
+    const MOUSE_OFF: &str = "mouse-off";
+    let Terminals {
+        mut fixture,
+        context,
+        ..
+    } = launch_terminals("terminal-drag-mode", 1);
+    let directory = fixture.directory.clone();
+    let shell = staged_shell(&directory, &format!("printf '{DRAG_WORDS}\\n'"));
+    let application = fixture.application.as_mut().unwrap();
+    application.services.state.settings.write().shell_override = Some(shell);
+    step_until(application, &context, "drag words", |_, output| {
+        !painted_words(output, DRAG_WORDS).is_empty()
+    });
+    let output = drag_idle(application, &context);
+    let word = painted_words(&output, DRAG_WORD)[0];
+    let words = painted_words(&output, DRAG_WORDS)[0];
+    step(
+        application,
+        &context,
+        drag_events(word.left_center() + DRAG_INSET, true),
+    );
+    drag_idle(application, &context);
+    step(
+        application,
+        &context,
+        vec![egui::Event::PointerMoved(word.right_center() - DRAG_INSET)],
+    );
+    let output = drag_idle(application, &context);
+    assert!(is_selected(selected_area(application, &output, word), word));
+    for (stage, sequence, marker) in [(0, "\x1b[?1000h", MOUSE_ON), (1, "\x1b[?1000l", MOUSE_OFF)] {
+        print_stage(&directory, stage, &format!("{sequence}{marker}\n"));
+        step_until(application, &context, marker, |_, output| {
+            !painted_words(output, marker).is_empty()
+        });
+        drag_idle(application, &context);
+        step(
+            application,
+            &context,
+            vec![egui::Event::PointerMoved(words.right_center() - DRAG_INSET)],
+        );
+        let output = drag_idle(application, &context);
+        let area = selected_area(application, &output, word);
+        assert!(is_selected(area, word), "{marker} {area:?} {word:?}");
+        step(
+            application,
+            &context,
+            drag_events(words.right_center() - DRAG_INSET, false),
+        );
+        step(
+            application,
+            &context,
+            drag_events(word.left_center() + DRAG_INSET, true),
+        );
+    }
+}
+
+#[test]
+fn 실제_app_나뉜_두_터미널은_끈_쪽만_선택하고_다른_쪽의_선택을_지우지_않는다() {
+    let Terminals {
+        mut fixture,
+        context,
+        project,
+        tabs,
+    } = launch_terminals("terminal-drag-panes", 2);
+    let directory = fixture.directory.clone();
+    let shell = staged_shell(&directory, &format!("printf '{DRAG_WORDS}\\n'"));
+    let application = fixture.application.as_mut().unwrap();
+    application.services.state.settings.write().shell_override = Some(shell);
+    let pane = application.services.state.layouts.read()[&project]
+        .focused_pane
+        .clone();
+    application
+        .runtime
+        .handle()
+        .clone()
+        .block_on(taide_runtime::layout_actions::layout_split(
+            application.services.events.as_ref(),
+            &application.services.state,
+            pane,
+            taide_model::layout::DropEdge::Right,
+            tabs[1].clone(),
+        ))
+        .unwrap();
+    step_until(application, &context, "two panes", |_, output| {
+        painted_words(output, DRAG_WORDS).len() == 2
+    });
+    let output = drag_idle(application, &context);
+    let words = painted_words(&output, DRAG_WORD);
+    let mut selected = egui::Rect::NOTHING;
+    for word in words {
+        step(
+            application,
+            &context,
+            drag_events(word.left_center() + DRAG_INSET, true),
+        );
+        drag_idle(application, &context);
+        step(
+            application,
+            &context,
+            vec![egui::Event::PointerMoved(word.right_center() - DRAG_INSET)],
+        );
+        drag_idle(application, &context);
+        step(
+            application,
+            &context,
+            drag_events(word.right_center() - DRAG_INSET, false),
+        );
+        let output = drag_idle(application, &context);
+        selected |= word;
+        let area = selected_area(application, &output, word);
+        assert!(is_selected(area, selected), "{area:?} {selected:?}");
+    }
+}
+
+#[test]
+fn 실제_app_터미널_끌기는_위쪽_가장자리_밖에_머무는_동안_스크롤하며_선택을_넓힌다() {
+    let Terminals {
+        mut fixture,
+        context,
+        ..
+    } = launch_terminals("terminal-drag-scroll", 1);
+    let directory = fixture.directory.clone();
+    let shell = staged_shell(
+        &directory,
+        &format!(
+            "row=0\nwhile [ $row -lt {DRAG_ROWS} ]; do printf '{DRAG_ROW_PREFIX}%03d\\n' $row; row=$((row + 1)); done"
+        ),
+    );
+    let application = fixture.application.as_mut().unwrap();
+    application.services.state.settings.write().shell_override = Some(shell);
+    let last = format!("{DRAG_ROW_PREFIX}{:03}", DRAG_ROWS - 1);
+    step_until(application, &context, "scrollback", |_, output| {
+        !painted_words(output, &last).is_empty()
+    });
+    let output = drag_idle(application, &context);
+    let last_row = painted_words(&output, &last)[0];
+    let top = painted_words(&output, DRAG_ROW_PREFIX)[0];
+    let first_visible = |output: &egui::FullOutput| {
+        (0..DRAG_ROWS)
+            .find(|row| !painted_words(output, &format!("{DRAG_ROW_PREFIX}{row:03}")).is_empty())
+            .unwrap()
+    };
+    let before = first_visible(&output);
+    assert!(before > 0);
+    let above = egui::pos2(top.left(), top.top() - TAB_HEIGHT);
+    step(application, &context, drag_events(last_row.center(), true));
+    drag_idle(application, &context);
+    step(
+        application,
+        &context,
+        vec![egui::Event::PointerMoved(above)],
+    );
+    for _ in 0..AUTOSCROLL_FRAMES {
+        step(application, &context, Vec::new());
+    }
+    step(application, &context, drag_events(above, false));
+    let output = drag_idle(application, &context);
+    let after = first_visible(&output);
+    assert!(after < before, "{after} {before}");
+    let area = selected_area(application, &output, last_row);
+    assert!(area.top() <= top.center().y, "{area:?} {top:?}");
 }

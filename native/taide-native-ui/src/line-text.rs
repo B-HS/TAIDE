@@ -141,7 +141,8 @@ pub fn centered(galley: Arc<Galley>) -> Arc<Galley> {
     centered_at(galley, 0.0)
 }
 
-fn centered_at(mut galley: Arc<Galley>, top: f32) -> Arc<Galley> {
+/// [`centered`] for a galley painted at `top`, snapped to the same pixels as [`paint`] and [`Label`].
+pub(crate) fn centered_at(mut galley: Arc<Galley>, top: f32) -> Arc<Galley> {
     let pixels_per_point = galley.pixels_per_point;
     let drawn_top = top.round_to_pixels(pixels_per_point);
     let lines = galley

@@ -1,4 +1,4 @@
-use eframe::egui::{self, FontId, Id, Stroke, Ui, vec2};
+use eframe::egui::{self, FontId, Id, Ui, vec2};
 use taide_model::{ids::TabId, locale::ResolvedLocale};
 use taide_native_ui::lucide_icons::Lucide;
 use taide_native_ui::ui_button::Size;
@@ -7,13 +7,8 @@ use crate::presentation::message;
 use crate::preview::Display;
 use crate::preview_hwp::Cache;
 pub use crate::preview_pdf_surface::Appearance;
-use crate::preview_pdf_surface::Toolbar;
+use crate::preview_pdf_surface::{GAP, TEXT_SIZE, Toolbar, bar, bar_label};
 
-const TEXT_SIZE: f32 = 12.0;
-const GAP: f32 = 8.0;
-const HEADER_PADDING_X: i8 = 12;
-const HEADER_PADDING_Y: i8 = 6;
-const DIVIDER_WIDTH: f32 = 1.0;
 const CANVAS_MARGIN: f32 = 16.0;
 
 pub fn control_id(viewport: egui::ViewportId, tab: &TabId, key: &str) -> Id {
@@ -85,7 +80,13 @@ pub(crate) fn show_with_tooltips(
                     );
             };
             if pages == 0 {
-                crate::preview_status::show_empty(ui, locale, &status, "preview.hwp.noPages");
+                crate::preview_status::show_empty(
+                    ui,
+                    locale,
+                    &status,
+                    Lucide::FileWarning,
+                    "preview.hwp.noPages",
+                );
                 return false;
             }
             let page = cache.selection(tab).unwrap_or_default();
@@ -116,42 +117,29 @@ pub(crate) fn show_with_tooltips(
             let mut button = |ui: &mut Ui, key: &str, icon: Lucide, enabled: bool| {
                 toolbar.button(ui, control_id(viewport, tab, key), key, icon, enabled)
             };
-            let frame = egui::Frame::NONE
-                .fill(appearance.header)
-                .inner_margin(egui::Margin::symmetric(HEADER_PADDING_X, HEADER_PADDING_Y))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.spacing_mut().item_spacing.x = GAP;
-                    ui.horizontal(|ui| {
-                        ui.add_space(((ui.available_width() - width) / 2.0 - GAP).max(0.0));
-                        if button(
-                            ui,
-                            "preview.hwp.previousPage",
-                            Lucide::ChevronLeft,
-                            page > 0,
-                        )
-                        .clicked()
-                        {
-                            cache.change(tab, page - 1);
-                        }
-                        ui.label(egui::RichText::new(&label).size(TEXT_SIZE));
-                        if button(
-                            ui,
-                            "preview.hwp.nextPage",
-                            Lucide::ChevronRight,
-                            page + 1 < pages,
-                        )
-                        .clicked()
-                        {
-                            cache.change(tab, page + 1);
-                        }
-                    });
-                });
-            ui.painter().hline(
-                frame.response.rect.x_range(),
-                frame.response.rect.bottom(),
-                Stroke::new(DIVIDER_WIDTH, appearance.border),
-            );
+            bar(ui, appearance, width, |ui| {
+                if button(
+                    ui,
+                    "preview.hwp.previousPage",
+                    Lucide::ChevronLeft,
+                    page > 0,
+                )
+                .clicked()
+                {
+                    cache.change(tab, page - 1);
+                }
+                bar_label(ui, &label);
+                if button(
+                    ui,
+                    "preview.hwp.nextPage",
+                    Lucide::ChevronRight,
+                    page + 1 < pages,
+                )
+                .clicked()
+                {
+                    cache.change(tab, page + 1);
+                }
+            });
             if let Some(picture) = cache.picture(tab) {
                 taide_native_ui::ui_scroll::show(
                     ui,

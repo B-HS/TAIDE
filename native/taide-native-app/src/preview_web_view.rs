@@ -25,6 +25,22 @@ fn eligible(placement: &Placement, live: &HashMap<TabId, Url>) -> bool {
 }
 
 #[cfg(any(target_os = "macos", test))]
+fn uncovered(bounds: egui::Rect, cover: Option<egui::Rect>) -> Option<egui::Rect> {
+    let Some(cover) = cover.filter(|cover| cover.intersects(bounds)) else {
+        return Some(bounds);
+    };
+    let mut beside = [bounds; 4];
+    beside[0].max.y = cover.top();
+    beside[1].min.y = cover.bottom();
+    beside[2].max.x = cover.left();
+    beside[3].min.x = cover.right();
+    beside
+        .into_iter()
+        .filter(|rect| rect.is_positive())
+        .max_by(|left, right| left.area().total_cmp(&right.area()))
+}
+
+#[cfg(any(target_os = "macos", test))]
 fn allowed_navigation(source: &Url, candidate: &str) -> bool {
     Url::parse(candidate).is_ok_and(|candidate| {
         candidate.scheme() == source.scheme()
@@ -104,6 +120,9 @@ impl Views {
         &self.drags
     }
 
+    /// Opens, places, shows and hides the web views of `placements`. They are above everything egui
+    /// paints, so one that reaches into `cover` shrinks to its largest side the cover leaves free
+    /// and hides when none is left.
     #[cfg(target_os = "macos")]
     pub fn sync(
         &mut self,
@@ -111,8 +130,15 @@ impl Views {
         context: &egui::Context,
         live: &HashMap<TabId, Url>,
         placements: &[Placement],
+        cover: Option<egui::Rect>,
         enabled: bool,
     ) -> AppResult<()> {
+        let shown_area = |placement: &Placement| {
+            if !enabled || !eligible(placement, live) {
+                return None;
+            }
+            uncovered(placement.bounds, cover)
+        };
         self.children.retain(|tab, child| {
             let is_kept = live.get(tab) == Some(&child.source)
                 && placements
@@ -132,10 +158,9 @@ impl Views {
                 "preview web content process terminated".into(),
             ));
         }
-        let has_web_focus = enabled
-            && placements
-                .iter()
-                .any(|placement| placement.focused && eligible(placement, live));
+        let has_web_focus = placements
+            .iter()
+            .any(|placement| placement.focused && shown_area(placement).is_some());
         if !has_web_focus {
             for child in self.children.values_mut().filter(|child| child.focused) {
                 child.view.focus_parent().map_err(|_| {
@@ -145,10 +170,10 @@ impl Views {
             }
         }
         let scale = f64::from(context.pixels_per_point());
-        for placement in placements.iter().filter(|_| enabled) {
-            if !eligible(placement, live) {
+        for placement in placements {
+            let Some(area) = shown_area(placement) else {
                 continue;
-            }
+            };
             crate::preview_web_document::validate_document_source(&placement.source)?;
             if placement.source.scheme() != "http" {
                 return Err(crate::preview::invalid(
@@ -157,13 +182,13 @@ impl Views {
             }
             let bounds = wry::Rect {
                 position: wry::dpi::PhysicalPosition::new(
-                    f64::from(placement.bounds.min.x) * scale,
-                    f64::from(placement.bounds.min.y) * scale,
+                    f64::from(area.min.x) * scale,
+                    f64::from(area.min.y) * scale,
                 )
                 .into(),
                 size: wry::dpi::PhysicalSize::new(
-                    f64::from(placement.bounds.width()) * scale,
-                    f64::from(placement.bounds.height()) * scale,
+                    f64::from(area.width()) * scale,
+                    f64::from(area.height()) * scale,
                 )
                 .into(),
             };
@@ -249,10 +274,9 @@ impl Views {
             child.focused = placement.focused;
         }
         for (tab, child) in &mut self.children {
-            let is_visible = enabled
-                && placements
-                    .iter()
-                    .any(|placement| &placement.tab == tab && eligible(placement, live));
+            let is_visible = placements
+                .iter()
+                .any(|placement| &placement.tab == tab && shown_area(placement).is_some());
             if is_visible || !child.visible {
                 continue;
             }
@@ -278,6 +302,7 @@ impl Views {
         _: &egui::Context,
         _: &HashMap<TabId, Url>,
         placements: &[Placement],
+        _: Option<egui::Rect>,
         _: bool,
     ) -> AppResult<()> {
         if placements.is_empty() {
@@ -358,6 +383,38 @@ mod tests {
             placement.bounds = bounds;
             assert!(!eligible(&placement, &live));
         }
+    }
+
+    #[test]
+    fn 알림과_겹친_web_view는_겹치지_않는_가장_넓은_쪽으로_줄고_남는_곳이_없으면_숨는다() {
+        let bounds = egui::Rect::from_min_max(egui::pos2(300.0, 60.0), egui::pos2(1400.0, 860.0));
+        assert_eq!(uncovered(bounds, None), Some(bounds));
+        let elsewhere = egui::Rect::from_min_max(egui::pos2(0.0, 780.0), egui::pos2(280.0, 850.0));
+        assert_eq!(uncovered(bounds, Some(elsewhere)), Some(bounds));
+        let bottom_right =
+            egui::Rect::from_min_max(egui::pos2(1020.0, 780.0), egui::pos2(1376.0, 850.0));
+        assert_eq!(
+            uncovered(bounds, Some(bottom_right)),
+            Some(egui::Rect::from_min_max(
+                bounds.min,
+                egui::pos2(bounds.right(), bottom_right.top())
+            ))
+        );
+        let top_center = egui::Rect::from_min_max(egui::pos2(520.0, 24.0), egui::pos2(876.0, 94.0));
+        assert_eq!(
+            uncovered(bounds, Some(top_center)),
+            Some(egui::Rect::from_min_max(
+                egui::pos2(bounds.left(), top_center.bottom()),
+                bounds.max
+            ))
+        );
+        let narrow = egui::Rect::from_min_max(egui::pos2(300.0, 60.0), egui::pos2(700.0, 160.0));
+        let left = egui::Rect::from_min_max(egui::pos2(300.0, 60.0), egui::pos2(500.0, 160.0));
+        assert_eq!(
+            uncovered(narrow, Some(left)),
+            Some(egui::Rect::from_min_max(left.right_top(), narrow.max))
+        );
+        assert_eq!(uncovered(narrow, Some(narrow.expand(1.0))), None);
     }
 
     #[cfg(target_os = "macos")]

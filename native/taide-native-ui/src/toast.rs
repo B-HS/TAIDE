@@ -558,6 +558,15 @@ impl<A: Clone> Toasts<A> {
         self.push(Kind::Info, title, None, now);
     }
 
+    /// The part of the window the toasts of the last frame cover, `None` when there are none. Native
+    /// views the operating system puts above the egui surface have to leave it free.
+    pub fn covered_area(&self) -> Option<Rect> {
+        if self.entries.is_empty() {
+            return None;
+        }
+        self.bounds.iter().copied().reduce(Rect::union)
+    }
+
     pub fn is_showing(&self, kind: Kind, title: &str) -> bool {
         self.entries
             .iter()
@@ -1757,6 +1766,26 @@ mod tests {
             colors(ThemeType::Dark, Kind::Success).0,
             Color32::from_rgb(0, 31, 15)
         );
+    }
+
+    #[test]
+    fn 알림이_덮은_자리는_그린_알림의_자리이고_알림이_없으면_비어_있다() {
+        let context = egui::Context::default();
+        let now = Instant::now();
+        let mut toasts = Toasts::new().unwrap();
+        assert_eq!(toasts.covered_area(), None);
+        toasts.warning("Synthetic cover".into(), now);
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            toasts
+                .show(ui.ctx(), ThemeType::Dark, "bottom-right", now, true)
+                .unwrap();
+        });
+        output.textures_delta.clear();
+        let cover = toasts.covered_area().unwrap();
+        assert!(cover.is_positive());
+        assert!(toasts.bounds.iter().all(|rect| cover.contains_rect(*rect)));
+        toasts.clear();
+        assert_eq!(toasts.covered_area(), None);
     }
 
     #[test]

@@ -456,3 +456,124 @@ async fn shift_page와_입력은_xterm처럼_rows_빼기_1행씩_스크롤하고
     assert!(view.preedit.is_empty());
     fixture.finish().await;
 }
+
+fn attached_size(
+    fixture: &Fixture,
+    context: &egui::Context,
+    screen: egui::Vec2,
+) -> (Size, egui::FullOutput) {
+    let mut views = Views::default();
+    let mut commands = Vec::new();
+    let locale = ResolvedLocale {
+        id: "en".into(),
+        name: "English".into(),
+        warnings: Vec::new(),
+        messages: Default::default(),
+    };
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, screen)),
+            ..Default::default()
+        },
+        |ui| {
+            views
+                .show(
+                    ui,
+                    Request {
+                        pane: &PaneId::new(),
+                        tab: &TabId::new(),
+                        session_id: "",
+                        hub: &fixture.hub,
+                        services: &fixture.services,
+                        appearance: &waiting_appearance(),
+                        locale: &locale,
+                        request_focus: false,
+                        commands: &mut commands,
+                    },
+                )
+                .unwrap();
+        },
+    );
+    output.textures_delta.clear();
+    let Some(HostCommand::TerminalAgent(crate::domains::terminal_agent::Command::AttachTerminal {
+        size,
+        ..
+    })) = commands.pop()
+    else {
+        panic!("expected an attach command")
+    };
+    (size, output)
+}
+
+fn waiting_appearance() -> Appearance {
+    const COLOR: Rgb = Rgb {
+        r: 31,
+        g: 32,
+        b: 33,
+    };
+    Appearance {
+        command_colors: Default::default(),
+        font: FontId::monospace(WAITING_FONT_SIZE),
+        ansi: [COLOR; ANSI_COUNT],
+        foreground: COLOR,
+        background: WAITING_BACKGROUND,
+        cursor: COLOR,
+        selection: Color32::BLUE,
+        status: taide_native_ui::terminal_surface::StatusColors {
+            failed: Color32::RED,
+            exited: Color32::GRAY,
+        },
+    }
+}
+
+const WAITING_FONT_SIZE: f32 = 13.0;
+const WAITING_BACKGROUND: Rgb = Rgb { r: 7, g: 8, b: 9 };
+const WAITING_SCREEN: egui::Vec2 = vec2(1103.0, 811.0);
+
+#[tokio::test]
+async fn 칸_크기는_xterm처럼_폭을_물리_픽셀로_내리고_높이를_올려_열과_행_수를_정한다() {
+    const RETINA: f32 = 2.0;
+    let fixture = Fixture::new().await;
+    for scale in [1.0, RETINA] {
+        let context = egui::Context::default();
+        context.set_pixels_per_point(scale);
+        let mut advance = 0.0;
+        let mut height = 0.0;
+        context
+            .run_ui(egui::RawInput::default(), |ui| {
+                let font = waiting_appearance().font;
+                advance = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'W')) * scale;
+                height = ui.fonts_mut(|fonts| fonts.row_height(&font)) * scale;
+            })
+            .textures_delta
+            .clear();
+        let width = if scale < RETINA {
+            advance.round()
+        } else {
+            advance.floor()
+        };
+        assert!(advance.fract() > 0.0 && height.fract() > 0.0);
+        let (size, _) = attached_size(&fixture, &context, WAITING_SCREEN);
+        let columns = ((WAITING_SCREEN.x - crate::terminal_ruler::WIDTH as f32) * scale / width)
+            .floor() as u16;
+        let rows = (WAITING_SCREEN.y * scale / height.ceil()).floor() as u16;
+        assert_eq!((size.columns, size.rows), (columns, rows), "{scale}");
+    }
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn 셸이_붙기_전의_터미널은_원본처럼_터미널_배경색으로_가득_칠한다() {
+    let fixture = Fixture::new().await;
+    let context = egui::Context::default();
+    let (_, output) = attached_size(&fixture, &context, WAITING_SCREEN);
+    assert!(output.shapes.iter().any(|clipped| {
+        matches!(
+            &clipped.shape,
+            egui::Shape::Rect(rect)
+                if rect.fill == color32(WAITING_BACKGROUND)
+                    && rect.rect.size() == WAITING_SCREEN
+        )
+    }));
+    fixture.finish().await;
+}

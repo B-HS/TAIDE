@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use eframe::egui::emath::GuiRounding;
 use eframe::egui::{self, Rect, Ui};
 use taide_model::error::AppError;
 use taide_model::ids::{PaneId, ProjectId};
@@ -12,6 +13,8 @@ use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::ViewKey;
 use taide_native_ui::editor_markup::{Colors, Provider};
 use taide_native_ui::editor_surface::EditorAppearance;
+use taide_native_ui::lucide_icons::{self, Lucide};
+use taide_native_ui::ui_tokens::{RADIUS_SM, Tokens};
 use taide_runtime::AppServices;
 
 const UPDATE_DELAY: Duration = Duration::from_millis(200);
@@ -19,12 +22,12 @@ const INITIAL_FRACTION: f32 = 0.5;
 const MIN_FRACTION: f32 = 0.2;
 const MAX_FRACTION: f32 = 1.0 - MIN_FRACTION;
 const TOOLBAR_HEIGHT: f32 = 32.0;
+const TOOLBAR_BORDER: f32 = 1.0;
+const TOOLBAR_PADDING: f32 = 8.0;
 const PREVIEW_PADDING: egui::Margin = egui::Margin::symmetric(24, 16);
 const PREVIEW_FONT_SIZE: f32 = 14.0;
 const BUTTON_SIZE: f32 = 24.0;
 const ICON_SIZE: f32 = 16.0;
-const ICON_RADIUS: f32 = 2.0;
-const ICON_STROKE: f32 = 1.5;
 const PERCENT_ESCAPE_LENGTH: usize = 3;
 const HEX_RADIX: u32 = 16;
 const TOP_FRAGMENT: &str = "top";
@@ -246,7 +249,16 @@ impl State {
             .is_some_and(|entry| entry.enabled)
     }
 
-    pub(crate) fn toolbar(&mut self, ui: &mut Ui, pane: &PaneId, language: &str, label: &str) {
+    /// The row above a Markdown editor (`editor-pane.tsx` 548-564) and the tooltip its preview
+    /// toggle owns.
+    pub(crate) fn toolbar(
+        &mut self,
+        ui: &mut Ui,
+        pane: &PaneId,
+        language: &str,
+        label: &str,
+        colors: Colors,
+    ) -> Option<crate::tooltips::Trigger> {
         let key = (ui.ctx().viewport_id(), pane.clone());
         if language != "markdown" {
             if let Some(entry) = self.entries.get_mut(&key) {
@@ -254,48 +266,68 @@ impl State {
                 entry.preview = None;
                 entry.toggle = Rect::NOTHING;
             }
-            return;
+            return None;
         }
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let id = ui.id().with(("markdown-toggle", &key));
         let entry = self.entries.entry(key).or_default();
-        ui.allocate_ui_with_layout(
+        let (row, _) = ui.allocate_exact_size(
             egui::vec2(ui.available_width(), TOOLBAR_HEIGHT),
-            egui::Layout::right_to_left(egui::Align::Center),
-            |ui| {
-                let response = ui.add(
-                    egui::Button::new("")
-                        .selected(entry.enabled)
-                        .min_size(egui::vec2(BUTTON_SIZE, BUTTON_SIZE)),
-                );
-                response.widget_info(|| {
-                    egui::WidgetInfo::selected(
-                        egui::WidgetType::Button,
-                        ui.is_enabled(),
-                        entry.enabled,
-                        label,
-                    )
-                });
-                let icon = Rect::from_center_size(
-                    response.rect.center(),
-                    egui::vec2(ICON_SIZE, ICON_SIZE),
-                );
-                let stroke = egui::Stroke::new(ICON_STROKE, ui.visuals().text_color());
-                ui.painter().rect_stroke(
-                    icon,
-                    egui::CornerRadius::from(ICON_RADIUS),
-                    stroke,
-                    egui::StrokeKind::Inside,
-                );
-                ui.painter().vline(icon.center().x, icon.y_range(), stroke);
-                entry.toggle = response.rect;
-                if response.clicked() {
-                    entry.enabled = !entry.enabled;
-                    if !entry.enabled {
-                        entry.source = None;
-                    }
-                }
-                response.on_hover_text(label);
-            },
+            egui::Sense::hover(),
         );
+        ui.painter().rect_filled(
+            Rect::from_min_max(
+                egui::pos2(row.left(), row.bottom() - TOOLBAR_BORDER),
+                row.max,
+            ),
+            egui::CornerRadius::ZERO,
+            colors.border,
+        );
+        let button = Rect::from_min_size(
+            egui::pos2(
+                row.right() - TOOLBAR_PADDING - BUTTON_SIZE,
+                row.top() + (TOOLBAR_HEIGHT - TOOLBAR_BORDER - BUTTON_SIZE) / 2.0,
+            ),
+            egui::Vec2::splat(BUTTON_SIZE),
+        )
+        .round_to_pixels(ui.pixels_per_point());
+        let response = ui.interact(button, id, egui::Sense::click());
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::WidgetType::Button,
+                ui.is_enabled(),
+                entry.enabled,
+                label,
+            )
+        });
+        let tokens = Tokens::resolve(ui.ctx());
+        let color = if response.hovered() {
+            ui.painter()
+                .rect_filled(button, RADIUS_SM, colors.code_background);
+            tokens.foreground
+        } else {
+            tokens.muted_foreground
+        };
+        lucide_icons::paint(
+            ui.painter(),
+            Rect::from_center_size(button.center(), egui::Vec2::splat(ICON_SIZE)),
+            Lucide::Columns2,
+            color,
+        );
+        taide_native_ui::ui_focus::paint_outline(ui, &response, button, RADIUS_SM, tokens.ring);
+        entry.toggle = button;
+        if response.clicked() {
+            entry.enabled = !entry.enabled;
+            if !entry.enabled {
+                entry.source = None;
+            }
+        }
+        Some(crate::tooltips::Trigger {
+            response,
+            label: label.to_owned(),
+            align: egui::RectAlign::BOTTOM,
+            focus_target: None,
+        })
     }
 
     pub(crate) fn regions(
@@ -336,6 +368,15 @@ impl State {
         if pointer.dragged() && extent > 0.0 {
             entry.fraction = (entry.fraction + pointer.drag_delta().x / extent)
                 .clamp(MIN_FRACTION, MAX_FRACTION);
+        }
+        let is_double_clicked = pointer.contains_pointer()
+            && ui.input(|input| {
+                input
+                    .pointer
+                    .button_double_clicked(egui::PointerButton::Primary)
+            });
+        if is_double_clicked {
+            entry.fraction = INITIAL_FRACTION;
         }
         if response.has_focus() && extent > 0.0 {
             let delta = ui.input_mut(|input| {

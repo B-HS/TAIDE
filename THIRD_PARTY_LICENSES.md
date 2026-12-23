@@ -789,7 +789,7 @@ app.
 | `native/taide-native-app/LICENSE-SONNER`           | `sonner` (toast icons and presentation constants)                                       | MIT     |
 | `native/taide-native-app/LICENSE-LUCIDE`           | `lucide` icons; the icon folders in `native/taide-native-app/resources` keep the same text | ISC     |
 | `native/taide-native-app/LICENSE-MARKED`           | `marked` (GFM autolink and punctuation expressions)                                     | MIT     |
-| `native/taide-native-app/LICENSE-XTERM-LINKS`      | xterm.js 6.0.0 (terminal links, key encoding and scrollbar, see below)                  | MIT     |
+| `native/taide-native-app/LICENSE-XTERM-LINKS`      | xterm.js 6.0.0 (terminal links, glyphs, key encoding and scrollbar, see below)          | MIT     |
 | `native/taide-native-ui/license-command-score.txt` | the command-score algorithm distributed with `cmdk`, Copyright (c) 2022 Paco Coursey    | MIT     |
 | `native/taide-native-editor/emmet-license.txt`     | Emmet and `emmet-monaco-es`, see "Emmet" below                                          | MIT     |
 | `native/taide-native-editor/json-language-license.txt` | node-jsonc-parser, the VS Code JSON language service and vscode-uri                 | MIT     |
@@ -797,6 +797,9 @@ app.
 `LICENSE-XTERM-LINKS` covers the terminal code that follows xterm.js:
 
 - Links: `native/taide-native-app/src/terminal_links.rs`.
+- Box drawing, block and powerline characters:
+  `native/taide-native-app/src/terminal-glyphs.rs` keeps the character
+  definitions of `src/CustomGlyphs.ts` of `@xterm/addon-webgl` 0.19.0.
 - Key encoding: `native/taide-native-terminal/emulator/src/input.rs` and
   `native/taide-native-app/src/terminal_surface.rs` follow
   `src/common/input/Keyboard.ts`.

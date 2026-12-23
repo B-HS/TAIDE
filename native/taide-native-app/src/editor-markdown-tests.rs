@@ -1,7 +1,20 @@
 use super::*;
 
 const SCREEN: egui::Vec2 = egui::vec2(800.0, 600.0);
+const TOOLBAR_BORDER_COLOR: egui::Color32 = egui::Color32::from_rgb(1, 250, 1);
 const DIVIDER_COLORS: (egui::Color32, egui::Color32) = (egui::Color32::GRAY, egui::Color32::GRAY);
+
+fn colors() -> Colors {
+    Colors {
+        background: egui::Color32::BLACK,
+        foreground: egui::Color32::WHITE,
+        border: TOOLBAR_BORDER_COLOR,
+        highlight: egui::Color32::BLUE,
+        link: egui::Color32::BLUE,
+        code_background: egui::Color32::DARK_GRAY,
+        shadow: egui::Color32::BLACK,
+    }
+}
 
 fn frame(context: &egui::Context, state: &mut State, pane: &PaneId, events: Vec<egui::Event>) {
     let mut output = context.run_ui(
@@ -11,7 +24,7 @@ fn frame(context: &egui::Context, state: &mut State, pane: &PaneId, events: Vec<
             ..Default::default()
         },
         |ui| {
-            state.toolbar(ui, pane, "markdown", "Preview");
+            state.toolbar(ui, pane, "markdown", "Preview", colors());
             state.regions(ui, pane, "markdown", 1.0, DIVIDER_COLORS);
         },
     );
@@ -111,7 +124,7 @@ fn 분할_토글은_언어별로_표시하고_기존_폭과_비활성_상태를_
             ..Default::default()
         },
         |ui| {
-            state.toolbar(ui, &pane, "markdown", "Preview");
+            state.toolbar(ui, &pane, "markdown", "Preview", colors());
             let whole = state.regions(ui, &pane, "markdown", 1.0, DIVIDER_COLORS);
             assert!(whole.1.is_none());
             state.entries.get_mut(&key).unwrap().enabled = true;
@@ -120,14 +133,14 @@ fn 분할_토글은_언어별로_표시하고_기존_폭과_비활성_상태를_
             assert!((editor.width() - preview.width()).abs() < 1.0);
             assert_eq!(editor.right() + 1.0, preview.left());
             state.entries.get_mut(&key).unwrap().fraction = MIN_FRACTION;
-            state.toolbar(ui, &pane, "rust", "Preview");
+            state.toolbar(ui, &pane, "rust", "Preview", colors());
             assert!(
                 state
                     .regions(ui, &pane, "rust", 1.0, DIVIDER_COLORS)
                     .1
                     .is_none()
             );
-            state.toolbar(ui, &pane, "markdown", "Preview");
+            state.toolbar(ui, &pane, "markdown", "Preview", colors());
             assert!(
                 state
                     .regions(ui, &pane, "markdown", 1.0, DIVIDER_COLORS)
@@ -147,6 +160,90 @@ fn 분할_토글은_언어별로_표시하고_기존_폭과_비활성_상태를_
     .unwrap();
     state.reconcile(&context, &HashMap::new(), &store);
     assert!(state.entries.is_empty());
+}
+
+#[test]
+fn 마크다운_도구_줄은_원본처럼_32px_줄_아래_1px_선과_오른쪽_8px_안의_24px_단추이고_켜도_모양이_같다()
+ {
+    const RIGHT_PADDING: f32 = 8.0;
+    const DIVIDER: f32 = 1.0;
+    let context = egui::Context::default();
+    let pane = PaneId::new();
+    let key = (context.viewport_id(), pane.clone());
+    let mut state = State::default();
+    let paint = |state: &mut State| {
+        let mut body = 0.0;
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+                ..Default::default()
+            },
+            |ui| {
+                state.toolbar(ui, &pane, "markdown", "Preview", colors());
+                body = ui.available_rect_before_wrap().top();
+            },
+        );
+        output.textures_delta.clear();
+        let shapes = output
+            .shapes
+            .iter()
+            .map(|clipped| format!("{:?}", clipped.shape))
+            .collect::<Vec<_>>();
+        (output, shapes, body)
+    };
+    paint(&mut state);
+    let (output, resting, body) = paint(&mut state);
+    let toggle = state.entries[&key].toggle;
+    assert_eq!(body, TOOLBAR_HEIGHT);
+    assert_eq!(toggle.size(), egui::vec2(BUTTON_SIZE, BUTTON_SIZE));
+    assert_eq!(toggle.right(), SCREEN.x - RIGHT_PADDING);
+    let line = Rect::from_min_max(
+        egui::pos2(0.0, TOOLBAR_HEIGHT - DIVIDER),
+        egui::pos2(SCREEN.x, TOOLBAR_HEIGHT),
+    );
+    assert!(output.shapes.iter().any(
+        |clipped| matches!(&clipped.shape, egui::Shape::Rect(rect) if rect.rect == line && rect.fill == TOOLBAR_BORDER_COLOR)
+    ));
+    assert_eq!(output.shapes.len(), 2, "{resting:#?}");
+    state.entries.get_mut(&key).unwrap().enabled = true;
+    assert_eq!(paint(&mut state).1, resting);
+}
+
+#[test]
+fn 분할선을_두_번_누르면_원본_default_size처럼_반반으로_돌아간다() {
+    let context = egui::Context::default();
+    let pane = PaneId::new();
+    let key = (context.viewport_id(), pane.clone());
+    let mut state = State::default();
+    frame(&context, &mut state, &pane, Vec::new());
+    let entry = state.entries.get_mut(&key).unwrap();
+    entry.enabled = true;
+    entry.fraction = MIN_FRACTION;
+    frame(&context, &mut state, &pane, Vec::new());
+    let divider = egui::pos2(
+        state.entries[&key].editor.right(),
+        state.entries[&key].editor.center().y,
+    );
+    let press = |pressed| egui::Event::PointerButton {
+        pos: divider,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(
+        &context,
+        &mut state,
+        &pane,
+        vec![egui::Event::PointerMoved(divider)],
+    );
+    for pressed in [true, false] {
+        frame(&context, &mut state, &pane, vec![press(pressed)]);
+    }
+    assert_eq!(state.entries[&key].fraction, MIN_FRACTION);
+    for pressed in [true, false] {
+        frame(&context, &mut state, &pane, vec![press(pressed)]);
+    }
+    assert_eq!(state.entries[&key].fraction, INITIAL_FRACTION);
 }
 
 #[test]
@@ -186,7 +283,7 @@ fn 사라진_viewport의_분할_상태는_같은_pane이_남아도_회수한다(
                 ..Default::default()
             },
             |ui| {
-                state.toolbar(ui, &pane, "markdown", "Preview");
+                state.toolbar(ui, &pane, "markdown", "Preview", colors());
                 state
                     .entries
                     .get_mut(&(viewport, pane.clone()))

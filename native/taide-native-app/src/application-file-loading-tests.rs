@@ -10,6 +10,10 @@ const TEXT: &str = "class\n  body\nend";
 const BINARY: &[u8] = b"synthetic\0binary";
 const AUXILIARY_SLOT: u32 = 1;
 const TIER_LINE_WIDTH: usize = 1023;
+const NOTICE_TEXT_SIZE: f32 = 12.0;
+const NOTICE_LINE_HEIGHT: f32 = 16.0;
+const NOTICE_PADDING: egui::Vec2 = egui::vec2(12.0, 4.0);
+const NOTICE_ALPHA: f32 = 0.15;
 const RESTORE_PAUSE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
 
 struct RescanPause {
@@ -149,7 +153,28 @@ fn 실제_파일_크기_등급은_host_로딩과_본문_입력에서_편집_읽�
         let output = paint(application, context, Vec::new());
         if is_read_only {
             let label = presentation::message(&application.locale, "editor.readOnlyLargeFile", &[]);
-            assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text.contains(&label))));
+            let notice = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.job.text == label => Some(text),
+                    _ => None,
+                })
+                .unwrap();
+            let line = notice.galley.rect.translate(notice.pos.to_vec2());
+            assert_eq!(
+                notice.galley.job.sections[0].format.font_id.size,
+                NOTICE_TEXT_SIZE
+            );
+            assert_eq!(line.height(), NOTICE_LINE_HEIGHT);
+            let band = line.expand2(NOTICE_PADDING);
+            let fill = application
+                .editor_state
+                .banner_appearance
+                .warning
+                .gamma_multiply(NOTICE_ALPHA);
+            assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == fill && rect.rect.left_top() == band.left_top() && rect.rect.bottom() == band.bottom() && rect.rect.right() > band.right())));
+            assert!(taide_native_ui::button_audit::line_box_findings(&output, band).is_empty());
         }
         let focus = crate::editor_context_menu::body(context, view).unwrap();
         context.memory_mut(|memory| memory.request_focus(focus));

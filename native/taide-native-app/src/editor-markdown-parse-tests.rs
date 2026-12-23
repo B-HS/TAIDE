@@ -94,6 +94,34 @@ fn 앵커는_id를_name보다_먼저_찾고_최상위_블록_위치와_숨김_�
 }
 
 #[test]
+fn 정렬을_적지_않은_표는_원본_marked처럼_align이_없어_머리글만_가운데로_온다() {
+    use taide_native_editor::documentation::Alignment;
+    let document = parse(
+        "| a | b | c | d |\n| --- | :-- | --: | :-: |\n| 1 | 2 | 3 | 4 |",
+        None,
+    )
+    .unwrap();
+    let Block::Table {
+        layout: Some(layout),
+        ..
+    } = &document.blocks[0]
+    else {
+        panic!("expected table")
+    };
+    let alignments = layout
+        .cells
+        .iter()
+        .map(|row| row.iter().map(|cell| cell.alignment).collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    let explicit = [Alignment::Left, Alignment::Right, Alignment::Center];
+    assert_eq!(
+        alignments,
+        [Alignment::Center, Alignment::Default]
+            .map(|unset| [&[unset], explicit.as_slice()].concat())
+    );
+}
+
+#[test]
 fn 표_제목의_flow_구조와_셀없는_표의_이미지_링크를_보존한다() {
     let document = parse(
         "<table><caption><p>first</p><p>https://example.com/caption</p><ol start='-1'><li>item</li></ol><pre><code>first code\nsecond code</code></pre><blockquote><p><img src='./caption.png'><a href='./next.md'>next</a></p></blockquote></caption></table>",
