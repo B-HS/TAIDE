@@ -4,11 +4,14 @@ use serde::{Deserialize, Serialize};
 use taide_model::error::AppResult;
 use taide_model::ids::{PaneId, ProjectId, TabId};
 use taide_model::layout::{ProjectLayout, TabKind};
+use taide_native_editor::change_journal::ChangesSince;
 use taide_native_editor::document::{DocumentId, DocumentSnapshot, EditorError};
 use taide_native_editor::editing::line_content_range;
 use taide_native_editor::lsp::byte_to_position;
 use taide_native_editor::store::EditorStore;
-use taide_native_editor::view::{ScrollPosition, Selection, SelectionSet, ViewId, ViewKey};
+use taide_native_editor::view::{
+    ScrollPosition, Selection, SelectionSet, ViewId, ViewKey, ViewState,
+};
 use taide_native_ui::editor_geometry::EditorGeometry;
 use taide_runtime::{AppServices, AppState, EventSink};
 
@@ -17,7 +20,7 @@ const MAX_RESTORED_CURSORS: usize = 10_000;
 #[path = "editor-view-state-folding.rs"]
 mod folding;
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ModelPosition {
     line_number: Option<u64>,
@@ -109,7 +112,7 @@ impl PersistedViewState {
 struct ScrollAnchor {
     revision: u64,
     scroll: ScrollPosition,
-    byte: usize,
+    position: ModelPosition,
     delta_top: f32,
 }
 
@@ -262,11 +265,13 @@ impl State {
                 current.scroll.x == geometry.scroll.x && current.scroll.y == geometry.scroll.y
             })
             .and_then(|_| geometry.scroll_anchor())
-            .map(|(byte, delta_top)| ScrollAnchor {
-                revision: document.revision,
-                scroll: current.scroll.clone(),
-                byte,
-                delta_top,
+            .and_then(|(byte, delta_top)| {
+                Some(ScrollAnchor {
+                    revision: document.revision,
+                    scroll: current.scroll.clone(),
+                    position: ModelPosition::from_byte(&document, byte).ok()?,
+                    delta_top,
+                })
             });
         self.observed.insert(
             view,
@@ -336,9 +341,7 @@ impl State {
                     let anchor = observed.anchor.as_ref().filter(|anchor| {
                         anchor.revision == document.revision && anchor.scroll == current.scroll
                     });
-                    let first_position = anchor
-                        .map(|anchor| ModelPosition::from_byte(&document, anchor.byte))
-                        .transpose()?;
+                    let first_position = anchor.map(|anchor| anchor.position.clone());
                     let saved = PersistedViewState {
                         cursor_state,
                         contributions_state: Some(folding::capture(&document, current)),
@@ -388,6 +391,34 @@ impl State {
         Ok(captured)
     }
 
+    fn follow_replacement(
+        &self,
+        store: &mut EditorStore,
+        current: &ViewState,
+    ) -> Result<(), EditorError> {
+        let Some(anchor) = self
+            .observed
+            .get(&current.id)
+            .filter(|observed| observed.document == current.document)
+            .and_then(|observed| observed.anchor.as_ref())
+            .filter(|anchor| anchor.scroll == current.scroll)
+        else {
+            return Ok(());
+        };
+        if matches!(
+            store.changes_since(current.document, anchor.revision)?,
+            ChangesSince::Tracked(_)
+        ) {
+            return Ok(());
+        }
+        let document = store.documents().snapshot(current.document)?;
+        store.request_scroll_restore(
+            current.id,
+            Some(anchor.position.byte(&document)),
+            anchor.delta_top,
+        )
+    }
+
     pub(crate) fn restore(
         &mut self,
         store: &mut EditorStore,
@@ -400,7 +431,7 @@ impl State {
             .ok_or(EditorError::NotFound)?
             .clone();
         if self.restored.get(&view) == Some(&current.document) {
-            return Ok(());
+            return self.follow_replacement(store, &current);
         }
         let document = store.documents().snapshot(current.document)?;
         self.restored.insert(view, current.document);

@@ -1628,7 +1628,7 @@ impl NativeApplication {
         }
         let has_overlay = self.commands_state.keybindings.is_open()
             || self.commands_state.palette.is_open()
-            || self.editor_state.pending_tab_close.is_some()
+            || self.is_close_question_open()
             || self.explorer_search_state.pending_entry_delete.is_some()
             || self.shell_state.system_usage.detail_open
             || self.shell_state.open_path_dialog.is_open()
@@ -1769,20 +1769,33 @@ impl NativeApplication {
             .option_as_alt
             .remove(&window.viewport);
         let layouts = self.services.state.layouts.read();
-        let documents: Vec<DocumentId> = window
+        let documents: Vec<(TabId, DocumentId)> = window
             .layout(&layouts)
             .map(|layout| crate::tabs::tabs_in(&layout.root))
             .unwrap_or_default()
             .into_iter()
-            .filter_map(|tab| match &tab.kind {
-                TabKind::File { path } => self.files.get(path).map(|file| file.id),
-                TabKind::Untitled { .. } => self.untitled.get(&tab.id).map(|document| document.id),
-                _ => None,
+            .filter_map(|tab| {
+                let document = match &tab.kind {
+                    TabKind::File { path } => self.files.get(path).map(|file| file.id),
+                    TabKind::Untitled { .. } => {
+                        self.untitled.get(&tab.id).map(|document| document.id)
+                    }
+                    _ => None,
+                }?;
+                Some((tab.id.clone(), document))
             })
             .collect();
         drop(layouts);
-        for document in documents {
+        let mut undrafted = Vec::new();
+        for (tab, document) in documents {
             let Some(project) = self.draft_project(document) else {
+                undrafted.extend(
+                    self.store
+                        .documents()
+                        .snapshot(document)
+                        .is_ok_and(|snapshot| snapshot.dirty)
+                        .then_some(tab),
+                );
                 continue;
             };
             if let Ok(snapshot) = self.store.documents().snapshot(document)
@@ -1795,6 +1808,9 @@ impl NativeApplication {
             }
         }
         self.submit_auxiliary_window_returns();
+        self.editor_state
+            .pending_dirty
+            .extend(undrafted.into_iter().map(|tab| (tab, true)));
     }
 
     /// The menu bar's first `Open Recent` rows, read now like `build_file_submenu`'s
@@ -1844,6 +1860,9 @@ impl NativeApplication {
 #[path = "../application-data-path-tests.rs"]
 mod data_path_tests;
 #[cfg(all(test, unix))]
+#[path = "../application-document-lifecycle-tests.rs"]
+mod document_lifecycle_tests;
+#[cfg(all(test, unix))]
 #[path = "../application-external-open-tests.rs"]
 mod external_open_tests;
 #[cfg(all(test, unix))]
@@ -1882,6 +1901,9 @@ mod shell_tabs_rail_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-status-bar-layout-tests.rs"]
 mod status_bar_layout_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-tab-focus-tests.rs"]
+mod tab_focus_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-welcome-layout-tests.rs"]
 mod welcome_layout_tests;

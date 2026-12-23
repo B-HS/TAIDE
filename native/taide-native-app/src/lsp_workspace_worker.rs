@@ -168,8 +168,7 @@ async fn edit_unopened(
                 .documents()
                 .snapshot(document)
                 .map_err(editor_error)?
-                .rope
-                .to_string();
+                .file_text();
             file_actions::save_file_within_open_projects(&state, Path::new(&path_string), &content)
         })
         .await

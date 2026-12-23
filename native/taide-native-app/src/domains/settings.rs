@@ -1682,9 +1682,6 @@ impl AppSurfaces<'_> {
         tab: &Tab,
         intents: &mut Vec<ShellIntent>,
     ) {
-        if self.target == Some(pane) {
-            *self.focused = None;
-        }
         let settings = self.services.state.settings.read().clone();
         let is_perf_enabled = self.settings_views.sections_data().is_perf_enabled();
         let owner = crate::settings_view::Owner {

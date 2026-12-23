@@ -777,6 +777,22 @@ pub(crate) fn tracked_folds(
     folds
 }
 
+/// The collapsed ranges that still hide the same text on the same lines of a replaced document.
+pub(crate) fn kept_folds(before: &Rope, after: &Rope, folds: &[Range<usize>]) -> Vec<Range<usize>> {
+    folds
+        .iter()
+        .filter_map(|fold| {
+            let first = before.byte_to_line(fold.start);
+            let last = before.byte_to_line(fold.end);
+            if last >= after.len_lines() {
+                return None;
+            }
+            let kept = after.line_to_byte(first)..rope_line_content_range(after, last).end;
+            (before.byte_slice(fold.clone()) == after.byte_slice(kept.clone())).then_some(kept)
+        })
+        .collect()
+}
+
 fn shown_selection(rope: &Rope, hidden: &[Range<usize>], selection: &SelectionSet) -> SelectionSet {
     let shown = |offset: usize| {
         let line = rope.byte_to_line(offset);

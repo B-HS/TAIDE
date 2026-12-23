@@ -2977,6 +2977,19 @@ impl Views {
             .chord_status(context, now, cfg!(target_os = "macos"))
     }
 
+    /// Whether `tab` shows its ended or failed shell and a restart button instead of a terminal.
+    pub(crate) fn is_ended(&self, hub: &Hub, tab: &TabId, session: &str) -> bool {
+        !self.attaching.contains(tab)
+            && (self.failed.contains_key(tab)
+                || hub.get(session).is_some_and(|session| {
+                    session
+                        .snapshot(|snapshot| {
+                            matches!(snapshot.phase, Phase::Exited(_) | Phase::Failed(_))
+                        })
+                        .unwrap_or(false)
+                }))
+    }
+
     pub fn show_with_keymap(
         &mut self,
         ui: &mut Ui,

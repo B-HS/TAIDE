@@ -108,6 +108,18 @@ impl Models {
             .and_then(|cached| cached.project.clone())
     }
 
+    /// The cached file documents with their paths and owning projects.
+    pub(crate) fn files(
+        &self,
+    ) -> impl Iterator<Item = (DocumentId, String, Option<taide_model::ids::ProjectId>)> + '_ {
+        self.owned.iter().filter_map(|(document, cached)| {
+            let DocumentKey::File(path) = &cached.key else {
+                return None;
+            };
+            Some((*document, path.to_str()?.to_owned(), cached.project.clone()))
+        })
+    }
+
     pub(crate) fn owns(&self, document: DocumentId) -> bool {
         self.owned.contains_key(&document)
     }

@@ -20,12 +20,15 @@ use taide_native_ui::surfaces::editor::{EditorArea, EditorSurfaces};
 use taide_runtime::{AppServices, layout_actions, native_file_actions};
 
 use crate::application::{
-    AppSurfaces, Draft, DraftTarget, FileDocument, NativeApplication, PendingFormatSave,
-    PendingTabClose, TabClosePhase, UntitledDocument, WINDOW_LABEL, editor_error,
+    AppSurfaces, Draft, DraftTarget, ExitRequest, FileDocument, MAX_DOCUMENTS, NativeApplication,
+    PendingFormatSave, PendingTabClose, TabClosePhase, UntitledDocument, WINDOW_LABEL,
+    editor_error,
 };
 use crate::command_registry::{CommandContext, DocumentEdit, FoldCommand};
 use crate::host::{HostCommand, HostReply, HostWorker, open_file_tab, stopped};
 use crate::presentation;
+
+const RETAINED_DOCUMENTS: usize = MAX_DOCUMENTS / 2;
 
 pub(crate) type PendingEditorCommands = (Vec<(TabId, DocumentEdit)>, Vec<(TabId, FoldCommand)>);
 
@@ -318,9 +321,18 @@ pub(crate) struct State {
     pub(crate) persistence: crate::persistence::Persistence,
     pub(crate) last_edited_views: HashMap<DocumentId, ViewId>,
     pub(crate) pending_tab_close: Option<PendingTabClose>,
+    pub(crate) exit_request: Option<ExitRequest>,
     pub(crate) focused: Option<(PaneId, TabId)>,
+    pub(crate) tab_focus: HashMap<egui::ViewportId, crate::tab_focus::TabFocus>,
     pub(crate) document_edits: Vec<(TabId, DocumentEdit)>,
     pub(crate) fold_commands: Vec<(TabId, FoldCommand)>,
+}
+
+/// A file document with unsaved changes and the project whose drafts keep it, if one owns it.
+pub(crate) struct UnsavedFile {
+    pub(crate) document: DocumentId,
+    path: String,
+    project: Option<ProjectId>,
 }
 
 #[derive(Default)]
@@ -1332,15 +1344,11 @@ impl NativeApplication {
                         }));
                     }
                     Err(error) => {
-                        self.report(&error);
-                        if let Some(pending) = self
-                            .editor_state
-                            .pending_tab_close
-                            .as_mut()
-                            .filter(|pending| pending.tab.id == tab)
-                        {
-                            pending.phase = TabClosePhase::Confirm;
+                        if let Some(document) = self.untitled.get(&tab) {
+                            self.editor_state.persistence.submission_failed(document.id);
                         }
+                        self.report(&error);
+                        self.abandon_tab_close(&tab);
                     }
                 }
             }
@@ -1435,14 +1443,7 @@ impl NativeApplication {
                     }
                     Err(error) => {
                         self.report(&error);
-                        if let Some(pending) = self
-                            .editor_state
-                            .pending_tab_close
-                            .as_mut()
-                            .filter(|pending| pending.tab.id == tab)
-                        {
-                            pending.phase = TabClosePhase::Confirm;
-                        }
+                        self.abandon_tab_close(&tab);
                         if self.closing.is_none()
                             && !self.services.state.is_shutting_down()
                             && self.editor_state.missing_drafts.contains_key(&path)
@@ -1486,7 +1487,8 @@ impl NativeApplication {
                         self.editor_state.restore_notices.remove(&tab);
                         self.editor_state.pending_dirty.remove(&tab);
                         if let Err(error) = self.release_tab(closed, approved) {
-                            self.report_close_failure(batch.as_mut(), &error);
+                            self.failure_log
+                                .warn(format!("native closed tab release failed: {error}"));
                         }
                     }
                     Err(AppError::NotFound(_)) if batch.is_some() => (),
@@ -1513,14 +1515,7 @@ impl NativeApplication {
                 }
                 Err(error) => {
                     self.report(&error);
-                    if let Some(pending) = self
-                        .editor_state
-                        .pending_tab_close
-                        .as_mut()
-                        .filter(|pending| pending.tab.id == tab)
-                    {
-                        pending.phase = TabClosePhase::Confirm;
-                    }
+                    self.abandon_tab_close(&tab);
                 }
             },
             Reply::Opened {
@@ -1640,11 +1635,7 @@ impl NativeApplication {
                     }
                     Err(error) => {
                         self.report(&error);
-                        if let Some(pending) = self.editor_state.pending_tab_close.as_mut()
-                            && matches!(pending.phase, TabClosePhase::Saving(Some(id)) if id == document)
-                        {
-                            pending.phase = TabClosePhase::Confirm;
-                        }
+                        self.abandon_document_close(document);
                     }
                 }
                 if let Ok(snapshot) = self.store.documents().snapshot(document) {
@@ -2461,22 +2452,42 @@ impl NativeApplication {
     }
 
     fn formatted_document(&mut self, document: DocumentId) {
-        if let Ok(current) = self.store.documents().snapshot(document) {
-            let mirror = self.draft_project(current.id).is_some();
-            self.editor_state.persistence.changed(
-                current.id,
-                current.revision,
-                Instant::now(),
-                mirror,
-                Duration::ZERO,
-            );
-            for view in self.store.views().for_document(current.id) {
-                self.editor_state
-                    .pending_dirty
-                    .insert(view.key.tab.clone(), true);
-            }
-        }
+        self.record_document_edit(document);
         self.reconcile_lsp();
+    }
+
+    fn record_document_edit(&mut self, document: DocumentId) {
+        let Ok(snapshot) = self.store.documents().snapshot(document) else {
+            return;
+        };
+        let auto_save = if self.is_document_shown(document) {
+            self.auto_save_delay(document)
+        } else {
+            Duration::ZERO
+        };
+        self.editor_state.persistence.changed(
+            document,
+            snapshot.revision,
+            Instant::now(),
+            self.draft_project(document).is_some(),
+            auto_save,
+        );
+        for view in self.store.views().for_document(document) {
+            self.editor_state
+                .pending_dirty
+                .insert(view.key.tab.clone(), snapshot.dirty);
+        }
+    }
+
+    fn is_document_shown(&self, document: DocumentId) -> bool {
+        let layouts = self.services.state.layouts.read();
+        self.store.views().for_document(document).any(|view| {
+            layouts
+                .values()
+                .flat_map(taide_layout::service::all_roots)
+                .filter_map(|root| taide_native_ui::snapshot::active_tab(root, &view.key.pane))
+                .any(|tab| tab.id == view.key.tab)
+        })
     }
 
     pub(crate) fn save_formatting_options(
@@ -3926,7 +3937,7 @@ impl NativeApplication {
                 crate::lsp::Reply::RenamePrepare(event) => {
                     let result = if self.closing.is_some()
                         || self.workspace_busy()
-                        || self.editor_state.pending_tab_close.is_some()
+                        || self.is_close_question_open()
                         || self.editor_state.pending_disk_choice.is_some()
                         || self.editor_state.saving_missing_draft.is_some()
                         || self.editor_state.saving_untitled.is_some()
@@ -4040,7 +4051,7 @@ impl NativeApplication {
                 crate::lsp::Reply::DeletePrepare(event) => {
                     let result = if self.closing.is_some()
                         || self.workspace_busy()
-                        || self.editor_state.pending_tab_close.is_some()
+                        || self.is_close_question_open()
                         || self.editor_state.pending_disk_choice.is_some()
                         || self.editor_state.saving_missing_draft.is_some()
                         || self.editor_state.saving_untitled.is_some()
@@ -4074,7 +4085,7 @@ impl NativeApplication {
                 | crate::lsp::Reply::ExplorerMovePrepare(event) => {
                     let result = if self.closing.is_some()
                         || self.workspace_busy()
-                        || self.editor_state.pending_tab_close.is_some()
+                        || self.is_close_question_open()
                         || self.editor_state.pending_disk_choice.is_some()
                         || self.editor_state.saving_missing_draft.is_some()
                         || self.editor_state.saving_untitled.is_some()
@@ -4229,21 +4240,7 @@ impl NativeApplication {
                     }
                     let outcome = crate::lsp_workspace::apply_open(&mut self.store, &event);
                     for document in outcome.changed {
-                        if let Ok(snapshot) = self.store.documents().snapshot(document) {
-                            let mirror = self.draft_project(document).is_some();
-                            self.editor_state.persistence.changed(
-                                document,
-                                snapshot.revision,
-                                Instant::now(),
-                                mirror,
-                                Duration::ZERO,
-                            );
-                            for view in self.store.views().for_document(document) {
-                                self.editor_state
-                                    .pending_dirty
-                                    .insert(view.key.tab.clone(), snapshot.dirty);
-                            }
-                        }
+                        self.record_document_edit(document);
                     }
                     self.reconcile_lsp();
                     let applied = outcome.failure.is_none();
@@ -4393,11 +4390,7 @@ impl NativeApplication {
                         self.editor_state.saving_untitled = None;
                     }
                     self.editor_state.persistence.submission_failed(document);
-                    if let Some(close) = self.editor_state.pending_tab_close.as_mut()
-                        && matches!(close.phase, TabClosePhase::Saving(Some(id)) if id == document)
-                    {
-                        close.phase = TabClosePhase::Confirm;
-                    }
+                    self.abandon_document_close(document);
                 }
             }
             Err(error) => {
@@ -4407,11 +4400,7 @@ impl NativeApplication {
                 }
                 self.editor_state.persistence.submission_failed(document);
                 self.report_save_failure(error, pending.auto_save);
-                if let Some(close) = self.editor_state.pending_tab_close.as_mut()
-                    && matches!(close.phase, TabClosePhase::Saving(Some(id)) if id == document)
-                {
-                    close.phase = TabClosePhase::Confirm;
-                }
+                self.abandon_document_close(document);
             }
         }
     }
@@ -4844,7 +4833,7 @@ impl NativeApplication {
     }
 
     pub(crate) fn request_tab_close(&mut self, tab: TabId) {
-        if self.editor_state.pending_tab_close.is_some() {
+        if self.is_close_question_open() {
             return;
         }
         let snapshot = self.controller.snapshot();
@@ -4908,7 +4897,7 @@ impl NativeApplication {
     }
 
     pub(crate) fn request_close_tabs(&mut self, ids: Vec<TabId>) {
-        if self.editor_state.pending_tab_close.is_some() {
+        if self.is_close_question_open() {
             return;
         }
         let snapshot = self.controller.snapshot();
@@ -4971,6 +4960,24 @@ impl NativeApplication {
         {
             self.editor_state.pending_tab_close = None;
         }
+    }
+
+    fn abandon_tab_close(&mut self, tab: &TabId) {
+        self.editor_state
+            .pending_tab_close
+            .take_if(|pending| &pending.tab.id == tab);
+    }
+
+    fn abandon_document_close(&mut self, document: DocumentId) {
+        self.editor_state.pending_tab_close.take_if(
+            |pending| matches!(pending.phase, TabClosePhase::Saving(Some(id)) if id == document),
+        );
+    }
+
+    fn abandon_unsaved_close(&mut self) {
+        self.editor_state
+            .pending_tab_close
+            .take_if(|pending| pending.is_asking());
     }
 
     pub(crate) fn request_tab_save(
@@ -5074,7 +5081,7 @@ impl NativeApplication {
             .store
             .views()
             .for_document(document)
-            .filter(|view| view.key.tab == closed.tab.id)
+            .filter(|view| !closed.has_remaining_file || view.key.tab == closed.tab.id)
             .map(|view| view.id)
             .collect();
         for view in views {
@@ -5101,11 +5108,102 @@ impl NativeApplication {
                 .release_document(document)
                 .map_err(editor_error)?;
         }
+        self.forget_file_document(document);
+        self.editor_state.failed.remove(path);
+        Ok(())
+    }
+
+    fn forget_file_document(&mut self, document: DocumentId) {
         self.files.retain(|_, file| file.id != document);
         self.editor_state.persistence.settled(document);
         self.editor_state.last_edited_views.remove(&document);
-        self.editor_state.failed.remove(path);
-        Ok(())
+        self.editor_state.lsp_diagnostics.remove_document(document);
+        self.editor_state.observing_files.remove(&document);
+        self.editor_state
+            .pending_file_observations
+            .remove(&document);
+    }
+
+    /// Lets go of what a preview tab leaves behind when another file takes its place: its views at
+    /// once, and its document only past [`RETAINED_DOCUMENTS`], so going back to a file keeps its
+    /// text and scroll while browsing files never fills the store.
+    pub(crate) fn tick_editor_replaced_tabs(&mut self) {
+        let snapshot = self.controller.snapshot();
+        let layouts = self.services.state.layouts.read();
+        let tabs = layouts
+            .values()
+            .chain(snapshot.layouts.values())
+            .flat_map(taide_layout::service::all_roots)
+            .flat_map(crate::tabs::tabs_in)
+            .collect::<Vec<_>>();
+        let live = tabs.iter().map(|tab| &tab.id).collect::<HashSet<_>>();
+        let files = self
+            .files
+            .values()
+            .map(|file| file.id)
+            .collect::<HashSet<_>>();
+        let previews = self.editor_state.editor_locations.owned_previews();
+        let closing = self
+            .editor_state
+            .pending_tab_close
+            .as_ref()
+            .map(|pending| &pending.tab.id);
+        let replaced = self
+            .store
+            .views()
+            .iter()
+            .filter(|view| {
+                files.contains(&view.document)
+                    && !live.contains(&view.key.tab)
+                    && closing != Some(&view.key.tab)
+                    && !previews.contains(&view.id)
+            })
+            .map(|view| view.id)
+            .collect::<Vec<_>>();
+        let excess = self
+            .store
+            .documents()
+            .len()
+            .saturating_sub(RETAINED_DOCUMENTS);
+        let mut unused = Vec::new();
+        if excess > 0 {
+            let open = tabs
+                .iter()
+                .filter_map(|tab| match &tab.kind {
+                    TabKind::File { path } => self.files.get(path).map(|file| file.id),
+                    _ => None,
+                })
+                .collect::<HashSet<_>>();
+            unused.extend(files.into_iter().filter(|document| {
+                !open.contains(document)
+                    && !self.is_document_saving(*document)
+                    && !self.editor_state.observing_files.contains(document)
+            }));
+            unused.sort_unstable();
+        }
+        drop(layouts);
+        for view in replaced {
+            if let Err(error) = self.store.detach_view(view) {
+                self.failure_log
+                    .warn(format!("native replaced tab view detach failed: {error:?}"));
+            }
+        }
+        let released = unused
+            .into_iter()
+            .filter(|document| self.store.release_document(*document).is_ok())
+            .take(excess)
+            .collect::<Vec<_>>();
+        for document in released {
+            self.forget_file_document(document);
+        }
+    }
+
+    pub(crate) fn is_document_saving(&self, document: DocumentId) -> bool {
+        self.editor_state.persistence.is_saving(document)
+            || self
+                .editor_state
+                .pending_format_saves
+                .contains_key(&document)
     }
 
     pub(crate) fn tab_close_dialog(&mut self, context: &egui::Context, frame: &eframe::Frame) {
@@ -5199,14 +5297,14 @@ impl NativeApplication {
             Some(crate::close_dialog::CloseChoice::Save) => {
                 if matches!(tab.kind, TabKind::Untitled { .. }) {
                     self.save_untitled(&tab.id, frame);
-                    self.cancel_failed_batch_prepare();
+                    self.abandon_unsaved_close();
                     return;
                 }
                 if let TabKind::File { path } = &tab.kind
                     && self.editor_state.missing_drafts.contains_key(path)
                 {
                     self.save_missing_draft(&tab.id, frame);
-                    self.cancel_failed_batch_prepare();
+                    self.abandon_unsaved_close();
                     return;
                 }
                 let result = match &tab.kind {
@@ -5255,6 +5353,7 @@ impl NativeApplication {
                     }
                     Err(error) => self.report(&error),
                 }
+                self.abandon_unsaved_close();
             }
             None => {}
         }
@@ -5702,57 +5801,156 @@ impl NativeApplication {
                 self.report(&editor_error(error));
                 continue;
             }
-            self.files.retain(|_, file| file.id != document);
             self.untitled.retain(|_, draft| draft.id != document);
-            self.editor_state.persistence.settled(document);
-            self.editor_state.last_edited_views.remove(&document);
-            self.editor_state.lsp_diagnostics.remove_document(document);
-            self.editor_state.observing_files.remove(&document);
-            self.editor_state
-                .pending_file_observations
-                .remove(&document);
+            self.forget_file_document(document);
         }
     }
 
-    pub(crate) fn drafts(&self) -> AppResult<Vec<Draft>> {
+    /// Every unsaved document a project can keep a draft of. Files outside every project have no
+    /// draft; [`NativeApplication::unsaved_outside_files`] asks about those instead.
+    pub(crate) fn drafts(&self) -> Vec<Draft> {
+        let files = self.unsaved_files().into_iter().filter_map(|file| {
+            Some(Draft {
+                project: file.project?,
+                target: DraftTarget::File(file.path),
+                content: self.unsaved_text(file.document)?,
+            })
+        });
+        let untitled = self.untitled.iter().filter_map(|(tab, document)| {
+            Some(Draft {
+                project: document.project.clone(),
+                target: DraftTarget::Untitled(tab.clone()),
+                content: self.unsaved_text(document.id)?,
+            })
+        });
+        files.chain(untitled).collect()
+    }
+
+    /// The unsaved files no project owns, which a closing app would lose, in path order.
+    pub(crate) fn unsaved_outside_files(&self) -> Vec<UnsavedFile> {
+        let mut files = self.unsaved_files();
+        files.retain(|file| file.project.is_none());
+        files.sort_unstable_by(|left, right| left.path.cmp(&right.path));
+        files
+    }
+
+    fn unsaved_files(&self) -> Vec<UnsavedFile> {
         let mut seen = HashSet::new();
-        let mut drafts = Vec::new();
-        for (path, document) in &self.files {
-            if !seen.insert(document.id) {
-                continue;
-            }
-            let snapshot = self
-                .store
-                .documents()
-                .snapshot(document.id)
-                .map_err(editor_error)?;
-            if !snapshot.dirty {
-                continue;
-            }
-            let project = document.project.clone().ok_or_else(|| {
-                AppError::Forbidden("save the external native document before closing".into())
-            })?;
-            drafts.push(Draft {
+        self.files
+            .iter()
+            .map(|(path, file)| (file.id, path.clone(), file.project.clone()))
+            .chain(self.editor_state.peek_models.files())
+            .filter(|(document, _, _)| {
+                seen.insert(*document)
+                    && self
+                        .store
+                        .documents()
+                        .snapshot(*document)
+                        .is_ok_and(|snapshot| snapshot.dirty)
+            })
+            .map(|(document, path, project)| UnsavedFile {
+                document,
+                path,
                 project,
-                target: DraftTarget::File(path.clone()),
-                content: snapshot.rope.to_string(),
-            });
+            })
+            .collect()
+    }
+
+    fn unsaved_text(&self, document: DocumentId) -> Option<String> {
+        self.store
+            .documents()
+            .snapshot(document)
+            .ok()
+            .filter(|snapshot| snapshot.dirty)
+            .map(|snapshot| snapshot.file_text())
+    }
+
+    /// Whether a question about unsaved work covers the windows: closing a tab, or leaving the app
+    /// with files no draft can keep.
+    pub(crate) fn is_close_question_open(&self) -> bool {
+        self.editor_state.pending_tab_close.is_some()
+            || matches!(
+                self.editor_state.exit_request,
+                Some(ExitRequest::Confirm | ExitRequest::Saving)
+            )
+    }
+
+    /// Asks whether to save the files no draft can keep before the app exits.
+    pub(crate) fn exit_dialog(&mut self, context: &egui::Context) {
+        let is_saving = match self.editor_state.exit_request {
+            Some(ExitRequest::Confirm) => false,
+            Some(ExitRequest::Saving) => true,
+            Some(ExitRequest::Waiting { .. }) | None => return,
+        };
+        let files = self.unsaved_outside_files();
+        if files.is_empty() {
+            return;
         }
-        for (tab, document) in &self.untitled {
-            let snapshot = self
-                .store
-                .documents()
-                .snapshot(document.id)
-                .map_err(editor_error)?;
-            if snapshot.dirty {
-                drafts.push(Draft {
-                    project: document.project.clone(),
-                    target: DraftTarget::Untitled(tab.clone()),
-                    content: snapshot.rope.to_string(),
-                });
+        let titles = files
+            .iter()
+            .map(|file| {
+                std::path::Path::new(&file.path).file_name().map_or_else(
+                    || file.path.clone(),
+                    |name| name.to_string_lossy().into_owned(),
+                )
+            })
+            .collect::<Vec<_>>();
+        let Some(Some(choice)) = taide_native_ui::error_boundary::catch_outside(
+            context,
+            self.shell.root_boundary(),
+            || crate::close_dialog::show_titles(context, &self.locale, &titles, is_saving),
+        ) else {
+            return;
+        };
+        self.editor_state.exit_request = match choice {
+            crate::close_dialog::CloseChoice::Cancel => None,
+            crate::close_dialog::CloseChoice::Discard => {
+                self.mark_tabs_saved(&files);
+                Some(ExitRequest::Waiting {
+                    discards_outside_files: true,
+                })
+            }
+            crate::close_dialog::CloseChoice::Save => {
+                self.save_outside_files(files);
+                Some(ExitRequest::Saving)
+            }
+        };
+        context.request_repaint();
+    }
+
+    fn mark_tabs_saved(&mut self, files: &[UnsavedFile]) {
+        let documents = files
+            .iter()
+            .map(|file| file.document)
+            .collect::<HashSet<_>>();
+        let tabs = self
+            .services
+            .state
+            .layouts
+            .read()
+            .values()
+            .flat_map(taide_layout::service::all_roots)
+            .flat_map(crate::tabs::tabs_in)
+            .filter(|tab| {
+                matches!(&tab.kind, TabKind::File { path }
+                    if self.files.get(path).is_some_and(|file| documents.contains(&file.id)))
+            })
+            .map(|tab| tab.id.clone())
+            .collect::<Vec<_>>();
+        for tab in tabs {
+            self.editor_state.pending_dirty.insert(tab, false);
+        }
+    }
+
+    fn save_outside_files(&mut self, files: Vec<UnsavedFile>) {
+        for UnsavedFile { document, path, .. } in files {
+            match self.store.save_snapshot(document) {
+                Ok(snapshot) => {
+                    self.submit(HostCommand::Editor(Command::Save { path, snapshot }));
+                }
+                Err(error) => self.report_save_failure(error, false),
             }
         }
-        Ok(drafts)
     }
 
     pub(crate) fn choose_disk(&mut self, tab: &TabId, action: BannerAction) {
@@ -5760,9 +5958,7 @@ impl NativeApplication {
             self.editor_state.restore_notices.remove(tab);
             return;
         }
-        if self.editor_state.pending_disk_choice.is_some()
-            || self.editor_state.pending_tab_close.is_some()
-        {
+        if self.editor_state.pending_disk_choice.is_some() || self.is_close_question_open() {
             return;
         }
         let selected = self
@@ -5836,7 +6032,7 @@ impl NativeApplication {
             || self.is_exit_ready
             || self.services.state.is_shutting_down()
             || self.editor_state.pending_disk_choice.is_some()
-            || self.editor_state.pending_tab_close.is_some()
+            || self.is_close_question_open()
             || self.editor_state.saving_untitled.is_some()
             || self.editor_state.saving_missing_draft.is_some()
         {
@@ -5925,7 +6121,8 @@ impl NativeApplication {
         if self.closing.is_some()
             || self.is_exit_ready
             || self.services.state.is_shutting_down()
-            || self.editor_state.pending_tab_close.is_some()
+            || self.is_close_question_open()
+            || self.editor_state.exit_request.is_some()
             || self.editor_state.pending_disk_choice.is_some()
             || self.editor_state.saving_untitled.is_some()
             || self.editor_state.saving_missing_draft.is_some()
@@ -6035,6 +6232,12 @@ impl NativeApplication {
         {
             self.toasts.ipc_error(&self.locale, &error, Instant::now());
         }
+        for (document, view) in self.editor_state.editor_rename.take_edited() {
+            if let Some(view) = view {
+                self.editor_state.last_edited_views.insert(document, view);
+            }
+            self.record_document_edit(document);
+        }
         if let Some(lsp) = &self.editor_state.lsp {
             self.editor_state
                 .editor_code_actions
@@ -6056,6 +6259,10 @@ impl NativeApplication {
             if let Some(finished) = finished {
                 self.consume_code_action_navigation(finished);
             }
+        }
+        if let Some((document, view)) = self.editor_state.editor_code_actions.take_edited() {
+            self.editor_state.last_edited_views.insert(document, view);
+            self.record_document_edit(document);
         }
     }
 
@@ -6730,16 +6937,30 @@ impl EditorSurfaces for AppSurfaces<'_> {
     fn begin_editor_region(&mut self, _: &ProjectId, _: &PaneId, area: EditorArea) {
         self.editor_state.editor_area = Some(area);
     }
-    fn finish_editor_region(&mut self, _: &ProjectId, _: &PaneId) {
+    fn finish_editor_region(&mut self, _: &ProjectId, pane: &PaneId) {
         self.editor_state.editor_area = None;
+        if self.target == Some(pane) {
+            self.tab_focus.finish(self.focused);
+        }
     }
     fn discard_editor_region(&mut self, _: &ProjectId, pane: &PaneId) {
         self.editor_state.editor_area = None;
         self.close_pane_widgets(pane);
+        if self.target == Some(pane) {
+            *self.focused = None;
+        }
     }
 }
 
 impl AppSurfaces<'_> {
+    /// Whether the text editor or terminal `tab` shows in `pane` takes the keyboard now.
+    pub(crate) fn takes_keyboard(&mut self, ui: &Ui, pane: &PaneId, tab: &TabId) -> bool {
+        self.target == Some(pane)
+            && self
+                .tab_focus
+                .mount(ui, (pane.clone(), tab.clone()), self.focused)
+    }
+
     /// Closes the editor widget sessions of the pane's views (find, message, color picker,
     /// replaced value outline, completion, AI edit and inline suggestion, rename, code action
     /// menu, problem widget, peek, hover and signature), as a
@@ -7015,6 +7236,7 @@ impl AppSurfaces<'_> {
             pane: pane.clone(),
             tab: tab.id.clone(),
         };
+        let is_attached = self.store.views().find(&key).is_some();
         let result = self
             .store
             .attach_view(key, document)
@@ -7031,6 +7253,12 @@ impl AppSurfaces<'_> {
                     .documents()
                     .snapshot(document)
                     .map_err(editor_error)?;
+                if !is_attached && snapshot.dirty && !tab.dirty {
+                    self.commands.push(HostCommand::Editor(Command::SetDirty {
+                        tab: tab.id.clone(),
+                        dirty: true,
+                    }));
+                }
                 let context = ui.ctx().clone();
                 let boundary = self
                     .editor_state
@@ -7048,11 +7276,7 @@ impl AppSurfaces<'_> {
                     return Ok(());
                 };
                 let breadcrumbs = breadcrumbs?;
-                let mut focus = Some(pane) == self.target
-                    && self
-                        .focused
-                        .as_ref()
-                        .is_none_or(|(old_pane, old_tab)| old_pane != pane || old_tab != &tab.id);
+                let mut focus = self.takes_keyboard(ui, pane, &tab.id);
                 let body_tokens = self.editor_syntax.tokens(self.store, document);
                 let unicode_highlights = self.editor_state.unicode_highlight.display(self.store, document, body_tokens,
                     &self.editor_highlight_colors, ui.ctx(), Instant::now());
@@ -7807,7 +8031,9 @@ impl AppSurfaces<'_> {
                         }
                     }
                 }
-                if find_output.focused { *self.focused = Some((pane.clone(), tab.id.clone())); }
+                if find_output.focused || ui.memory(|memory| output.focus_ids.iter().any(|id| memory.has_focus(*id))) {
+                    *self.focused = Some((pane.clone(), tab.id.clone()));
+                }
                 let before_find_clicks = document_revision(self.store);
                 let find = self.editor_find.entry(view).or_default();
                 taide_native_ui::editor_find_widget::apply(find, self.find_history, self.store, view, &compiler, rules, find_clicks)
@@ -7866,7 +8092,8 @@ impl AppSurfaces<'_> {
                 if output.response.clicked() {
                     intents.push(ShellIntent::Mutate(ShellMutation::FocusPane(pane.clone())));
                 }
-                if output.changed || edited || find_edited || self.changed_documents.contains_key(&document) {
+                let is_edited = document_revision(self.store) != revision_before_editor;
+                if is_edited || edited || find_edited || self.changed_documents.contains_key(&document) {
                     self.report_document_change(tab, document, view)?;
                 }
                 for error in output.errors {

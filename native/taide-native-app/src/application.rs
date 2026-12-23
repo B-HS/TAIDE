@@ -36,8 +36,10 @@ pub mod domains;
 
 const WINDOW_LABEL: &str = "native-main";
 const APPLICATION_NAME: &str = "TAIDE";
-const MAX_DOCUMENTS: usize = 256;
+pub(crate) const MAX_DOCUMENTS: usize = 256;
 const MAX_VIEWS: usize = 512;
+const EXIT_RETRY_INTERVAL: Duration = Duration::from_millis(50);
+const EXIT_OWNER_STOPPED: &str = "native exit owner stopped before completion";
 const MAX_UNDO_GROUPS: usize = 200;
 const MAX_TERMINAL_SESSIONS: usize = 64;
 const TERMINAL_FRAME_BYTES: usize = 4 * 1024 * 1024;
@@ -105,14 +107,27 @@ pub(crate) struct PendingTabClose {
 }
 
 impl PendingTabClose {
+    fn is_asking(&self) -> bool {
+        matches!(self.phase, TabClosePhase::Confirm) && self.automatic_choice.is_none()
+    }
+
     fn failed_batch_prepare(&self) -> bool {
-        matches!(self.phase, TabClosePhase::Confirm)
-            && self.automatic_choice.is_none()
+        self.is_asking()
             && self
                 .batch
                 .as_ref()
                 .is_some_and(|batch| batch.is_preparing())
     }
+}
+
+/// A close of the main window whose exit has not started yet.
+pub(crate) enum ExitRequest {
+    /// Retried until the work in progress, a save or a closing tab, lets the exit start.
+    Waiting { discards_outside_files: bool },
+    /// Asks about the unsaved files outside every project, which no draft can keep.
+    Confirm,
+    /// Writes those files before the exit starts.
+    Saving,
 }
 
 pub(crate) struct PendingFormatSave {
@@ -567,7 +582,9 @@ impl NativeApplication {
                 persistence: crate::persistence::Persistence::default(),
                 last_edited_views: HashMap::new(),
                 pending_tab_close: None,
+                exit_request: None,
                 focused: None,
+                tab_focus: HashMap::new(),
                 document_edits: Vec::new(),
                 fold_commands: Vec::new(),
             },
@@ -964,22 +981,69 @@ impl NativeApplication {
             .and_then(|bridge| bridge.submit(command))
     }
 
-    fn close(&mut self, context: &egui::Context) {
-        if self.closing.is_some()
-            || self.workspace_busy()
-            || self.is_exit_ready
+    fn request_exit(&mut self) {
+        if self.closing.is_none() && self.editor_state.exit_request.is_none() {
+            self.editor_state.exit_request = Some(ExitRequest::Waiting {
+                discards_outside_files: false,
+            });
+        }
+    }
+
+    fn advance_exit(&mut self, context: &egui::Context) {
+        if matches!(
+            self.editor_state.exit_request,
+            Some(ExitRequest::Confirm | ExitRequest::Saving)
+        ) && self.unsaved_outside_files().is_empty()
+        {
+            self.editor_state.exit_request = Some(ExitRequest::Waiting {
+                discards_outside_files: false,
+            });
+        }
+        let discards_outside_files = match self.editor_state.exit_request {
+            None | Some(ExitRequest::Confirm) => return,
+            Some(ExitRequest::Waiting {
+                discards_outside_files,
+            }) => discards_outside_files,
+            Some(ExitRequest::Saving) => false,
+        };
+        if self
+            .editor_state
+            .pending_tab_close
+            .as_ref()
+            .is_some_and(PendingTabClose::is_asking)
+        {
+            self.editor_state.pending_tab_close = None;
+        }
+        if self.is_exit_blocked() || (self.bridge.is_some() && !self.flush_dirty()) {
+            context.request_repaint_after(EXIT_RETRY_INTERVAL);
+            return;
+        }
+        if !discards_outside_files && !self.unsaved_outside_files().is_empty() {
+            self.editor_state.exit_request = Some(ExitRequest::Confirm);
+            for command in [
+                egui::ViewportCommand::Minimized(false),
+                egui::ViewportCommand::Focus,
+            ] {
+                context.send_viewport_cmd_to(self.shell_state.overlay_viewport, command);
+            }
+            context.request_repaint();
+            return;
+        }
+        self.editor_state.exit_request = None;
+        self.close(context);
+    }
+
+    fn is_exit_blocked(&self) -> bool {
+        self.workspace_busy()
             || self.editor_state.pending_tab_close.is_some()
             || self.editor_state.saving_missing_draft.is_some()
             || self.editor_state.saving_untitled.is_some()
             || self.editor_state.pending_disk_choice.is_some()
             || !self.editor_state.pending_format_saves.is_empty()
-        {
-            return;
-        }
-        if !self.flush_dirty() {
-            context.request_repaint();
-            return;
-        }
+            || self.editor_state.persistence.has_saving()
+    }
+
+    fn close(&mut self, context: &egui::Context) {
         let view_states = self.capture_view_states();
         self.editor_state
             .view_state_flush
@@ -1038,7 +1102,7 @@ impl NativeApplication {
             && !self.shell_state.system_usage.detail_open
             && !self.commands_state.keybindings.is_open()
             && !self.commands_state.palette.is_open()
-            && self.editor_state.pending_tab_close.is_none()
+            && !self.is_close_question_open()
             && self.explorer_search_state.pending_entry_delete.is_none()
     }
 
@@ -1130,20 +1194,30 @@ impl NativeApplication {
             .chord_status(context, Instant::now());
         self.tick_shell_system_usage(context);
         self.tick_editor_suspended_documents();
+        self.tick_editor_replaced_tabs();
         self.fulfill_view_states();
         if let Some(receiver) = &mut self.closing {
-            match receiver.try_recv() {
-                Ok(Ok(())) => {
+            let finished = match receiver.try_recv() {
+                Ok(result) => Some(result),
+                Err(oneshot::error::TryRecvError::Empty) => None,
+                Err(oneshot::error::TryRecvError::Closed) => {
+                    self.failure_log.warn(EXIT_OWNER_STOPPED.into());
+                    Some(Err(AppError::Internal(EXIT_OWNER_STOPPED.into())))
+                }
+            };
+            match finished {
+                Some(Ok(())) => {
                     self.is_exit_ready = true;
                     self.closing = None;
                     context.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
-                Ok(Err(error)) => {
+                Some(Err(error)) => {
                     self.failure_log
                         .warn(format!("native exit failed: {:?}", error.kind()));
                     self.closing = None;
                     self.editor_state.view_state_flush.resume();
                     if !self.services.state.is_shutting_down() {
+                        self.report(&error);
                         self.editor_state.loading.clear();
                         self.reconnect_explorer_search();
                         self.reconnect_git();
@@ -1210,6 +1284,11 @@ impl NativeApplication {
                                             mirror,
                                             Duration::ZERO,
                                         );
+                                        for view in self.store.views().for_document(document) {
+                                            self.editor_state
+                                                .pending_dirty
+                                                .insert(view.key.tab.clone(), true);
+                                        }
                                     }
                                 }
                             }
@@ -1217,14 +1296,12 @@ impl NativeApplication {
                                 .failure_log
                                 .warn(format!("native host reconnect failed: {:?}", error.kind())),
                         }
+                    } else {
+                        self.is_exit_ready = true;
+                        context.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 }
-                Err(oneshot::error::TryRecvError::Empty) => {}
-                Err(oneshot::error::TryRecvError::Closed) => {
-                    self.closing = None;
-                    self.failure_log
-                        .warn("native exit owner stopped before completion".into());
-                }
+                None => {}
             }
         }
         let zoom_factor = context.zoom_factor();
@@ -1239,11 +1316,12 @@ impl NativeApplication {
             context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if !self.close_request_active {
                 self.close_request_active = true;
-                self.close(context);
+                self.request_exit();
             }
         } else if !close_requested {
             self.close_request_active = false;
         }
+        self.advance_exit(context);
         let snapshot = self.controller.snapshot();
         self.tick_commands_files(&snapshot);
         if self.closing.is_none() && !self.is_exit_ready && !self.services.state.is_shutting_down()
@@ -1718,6 +1796,17 @@ impl NativeApplication {
                 .auxiliary_windows
                 .focused_editor(context.viewport_id())
         };
+        let tab_focus = self
+            .editor_state
+            .tab_focus
+            .entry(context.viewport_id())
+            .or_default();
+        tab_focus.follow(
+            focused_view
+                .as_ref()
+                .map(|view| (view.pane.clone(), view.tab.clone())),
+            &mut new_focus,
+        );
         let is_workspace_busy = self.workspace_busy();
         let is_enabled = self.closing.is_none()
             && !self.shell_state.system_usage.detail_open
@@ -1725,7 +1814,7 @@ impl NativeApplication {
             && !self.explorer_search_state.deleting_entry
             && !is_workspace_busy
             && !self.services.state.is_shutting_down()
-            && self.editor_state.pending_tab_close.is_none()
+            && !self.is_close_question_open()
             && self.editor_state.saving_missing_draft.is_none()
             && self.editor_state.saving_untitled.is_none()
             && self.editor_state.pending_disk_choice.is_none();
@@ -1987,6 +2076,11 @@ impl NativeApplication {
             load_files: &mut load_files,
             target: target.as_ref(),
             focused: &mut new_focus,
+            tab_focus: self
+                .editor_state
+                .tab_focus
+                .entry(context.viewport_id())
+                .or_default(),
             reveals: &mut self.reveals,
             navigation: &mut self.navigation,
             failure_log: &mut self.failure_log,
@@ -2264,7 +2358,7 @@ impl NativeApplication {
                     && !self.commands_state.palette.is_open()
                     && !is_project_display_open
                     && !is_project_group_open
-                    && self.editor_state.pending_tab_close.is_none()
+                    && !self.is_close_question_open()
                     && self.explorer_search_state.pending_entry_delete.is_none()
                     && !self.explorer_search_state.deleting_entry
                     && self.editor_state.saving_missing_draft.is_none()
@@ -2298,6 +2392,7 @@ impl NativeApplication {
         self.finish_tooltips(context);
         self.show_explorer_search_delete_dialog(context);
         self.tab_close_dialog(context, frame);
+        self.exit_dialog(context);
         self.show_shell_dialogs(context, snapshot);
     }
 
@@ -2438,7 +2533,7 @@ async fn shutdown(
     bridge: Option<tokio::task::JoinHandle<()>>,
     lsp: Option<tokio::task::JoinHandle<()>>,
     web: Option<tokio::task::JoinHandle<()>>,
-    drafts: AppResult<Vec<Draft>>,
+    drafts: Vec<Draft>,
     view_states: crate::editor_view_state_sync::Captures,
 ) -> AppResult<()> {
     let (host_result, lsp_result, web_result) = tokio::join!(
@@ -2481,12 +2576,9 @@ async fn shutdown(
     drain_services(&services).await
 }
 
-async fn mirror_drafts(
-    services: &Arc<AppServices>,
-    drafts: AppResult<Vec<Draft>>,
-) -> AppResult<()> {
+async fn mirror_drafts(services: &Arc<AppServices>, drafts: Vec<Draft>) -> AppResult<()> {
     let mut first_error = None;
-    for draft in drafts? {
+    for draft in drafts {
         let project = draft.project.clone();
         if let Err(error) = mirror_draft(services, draft).await {
             log::warn!(
@@ -2741,6 +2833,7 @@ struct AppSurfaces<'a> {
     load_files: &'a mut Vec<(String, TabId)>,
     target: Option<&'a PaneId>,
     focused: &'a mut Option<(PaneId, TabId)>,
+    tab_focus: &'a mut crate::tab_focus::TabFocus,
     reveals: &'a mut crate::editor_reveal::Reveals,
     navigation: &'a mut crate::navigation_history::Windows,
     failure_log: &'a mut FailureLog,

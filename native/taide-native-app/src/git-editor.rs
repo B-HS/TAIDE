@@ -444,7 +444,7 @@ impl NativeApplication {
         self.submit(HostCommand::Git(Command::ResolveConflict {
             project,
             path,
-            content,
+            content: snapshot.file_text(),
             snapshot,
         }));
         Ok(())

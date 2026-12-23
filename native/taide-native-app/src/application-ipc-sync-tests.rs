@@ -248,7 +248,6 @@ fn 실제_app은_앱_밖에서_닫힌_프로젝트의_문서와_탐색기_캐시
     assert!(
         application
             .drafts()
-            .unwrap()
             .iter()
             .all(|draft| draft.project != project)
     );

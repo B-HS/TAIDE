@@ -143,7 +143,7 @@ async fn 종료_저장은_한_초안의_mirror가_실패해도_나머지_초안�
         None,
         None,
         None,
-        Ok(vec![failing, fixture.untitled(&saved)]),
+        vec![failing, fixture.untitled(&saved)],
         Ok(Arc::from(Vec::new())),
     )
     .await;
@@ -174,7 +174,7 @@ async fn 종료_저장은_host_worker가_실패해도_초안과_배치를_저장
         Some(host),
         None,
         None,
-        Ok(vec![fixture.untitled(&saved)]),
+        vec![fixture.untitled(&saved)],
         Ok(Arc::from(Vec::new())),
     )
     .await;
@@ -199,7 +199,7 @@ async fn 종료_정리는_진행중인_검색_세션을_모두_취소한다() {
         None,
         None,
         None,
-        Ok(Vec::new()),
+        Vec::new(),
         Ok(Arc::from(Vec::new())),
     )
     .await
@@ -214,7 +214,7 @@ async fn 종료_정리는_진행중인_검색_세션을_모두_취소한다() {
     assert_eq!(services.tasks.tracked_count(), 0);
 }
 
-fn close_frame(application: &mut NativeApplication, context: &egui::Context) {
+pub(super) fn close_frame(application: &mut NativeApplication, context: &egui::Context) {
     let mut output = context.run_ui(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -343,6 +343,14 @@ fn 실제_app_창_닫기는_초안_mirror가_실패해도_배치를_저장하고
 
     assert!(!application.is_exit_ready);
     assert!(!application.services.state.is_shutting_down());
+    assert!(
+        application
+            .toasts
+            .inspection()
+            .iter()
+            .any(|toast| toast.kind == taide_native_ui::toast::Kind::Error),
+        "a close the app refuses must say so"
+    );
     assert_eq!(
         pane_files(&saved(application, &project).root),
         expected,

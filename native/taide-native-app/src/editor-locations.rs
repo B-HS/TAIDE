@@ -717,6 +717,13 @@ impl State {
             .collect()
     }
 
+    /// Every view a peek attached and still answers for, retired ones waiting to detach included.
+    pub(crate) fn owned_previews(&self) -> HashSet<ViewId> {
+        let mut previews = self.preview_views();
+        previews.extend(&self.retired_previews);
+        previews
+    }
+
     pub(crate) fn preview_bindings(&self, store: &EditorStore) -> Vec<(ProjectId, DocumentId)> {
         self.sessions
             .values()

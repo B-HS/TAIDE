@@ -533,6 +533,15 @@ fn 실제_workspace_worker는_미열림_파일과_비활성_버퍼를_구분하�
             .unwrap();
             assert_eq!(std::fs::read_to_string(&path).unwrap(), "a末한\r\nend");
             assert!(store.documents().is_empty());
+            let marked = root.join("marked.txt");
+            std::fs::write(&marked, "\u{feff}first\n").unwrap();
+            apply(&services, &mut store, edit(&marked, 0, 0, "server:"), None)
+                .await
+                .unwrap();
+            assert_eq!(
+                std::fs::read_to_string(&marked).unwrap(),
+                "\u{feff}server:first\n"
+            );
             let background = root.join("background.txt");
             std::fs::write(&background, "background disk").unwrap();
             let file = taide_file::service::open_file(&background, &[], false).unwrap();

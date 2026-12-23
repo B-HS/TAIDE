@@ -127,7 +127,7 @@ pub fn preserve_drafts(
                 .iter()
                 .find(|document| document.key == DocumentKey::File(canonical.clone()))
             {
-                document.rope.to_string()
+                document.file_text()
             } else if let Some(mirror) = existing {
                 mirror.content
             } else {

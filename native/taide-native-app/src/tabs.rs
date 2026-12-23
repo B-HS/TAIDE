@@ -189,11 +189,12 @@ pub async fn save_mirrored(services: &Arc<AppServices>, tab: TabId) -> AppResult
                 "resolve the native mirror conflict or Save As before closing".into(),
             ));
         }
+        let disk = taide_file::service::open_file(&canonical, &[], false)?;
         taide_runtime::file_actions::file_save(
             &services.state,
             &services.tasks,
             path,
-            mirror.content,
+            taide_native_editor::document::draft_file_text(&disk.content, &mirror.content),
         )
         .await?;
     }
