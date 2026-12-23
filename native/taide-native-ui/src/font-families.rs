@@ -7,6 +7,9 @@ pub const CODE_BOLD_FAMILY: &str = "taide-ui-code-bold";
 pub const CODE_SEMIBOLD_FAMILY: &str = "taide-ui-code-semibold";
 pub const EDITOR_FAMILY: &str = "taide-editor";
 pub const EDITOR_BOLD_FAMILY: &str = "taide-editor-bold";
+/// Monaco's own editor font (Menlo), which the diff surfaces keep whatever the editor font is.
+pub const DIFF_FAMILY: &str = "taide-diff";
+pub const DIFF_BOLD_FAMILY: &str = "taide-diff-bold";
 pub const CODICON_FAMILY: &str = "taide-monaco-codicons";
 
 pub fn codicons(ui: &Ui) -> FontFamily {
@@ -31,6 +34,14 @@ pub fn bold(ui: &Ui) -> FontFamily {
 
 pub fn editor_bold(ui: &Ui) -> FontFamily {
     let family = FontFamily::Name(EDITOR_BOLD_FAMILY.into());
+    if ui.fonts(|fonts| fonts.definitions().families.contains_key(&family)) {
+        return family;
+    }
+    FontFamily::Monospace
+}
+
+pub fn diff(ui: &Ui) -> FontFamily {
+    let family = FontFamily::Name(DIFF_FAMILY.into());
     if ui.fonts(|fonts| fonts.definitions().families.contains_key(&family)) {
         return family;
     }

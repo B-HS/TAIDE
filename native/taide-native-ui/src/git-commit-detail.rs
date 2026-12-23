@@ -6,7 +6,9 @@ use taide_model::git::{CommitFile, GitChangeKind, LogEntry};
 use taide_model::layout::TabKind;
 
 use crate::git_graph::short_hash;
-use crate::git_scm::{Icon, PaintGitIcon, View};
+use crate::git_scm::{CountBadge, Icon, Line, PaintGitIcon, View};
+use crate::ui_focus;
+use crate::ui_tokens::RADIUS_SM;
 
 const MARGIN_TOP: f32 = 4.0;
 const BORDER_WIDTH: f32 = 1.0;
@@ -16,17 +18,12 @@ const GAP: f32 = 6.0;
 const TITLE_PADDING_Y: f32 = 4.0;
 const CLOSE_SIZE: f32 = 20.0;
 const CLOSE_ICON_SIZE: f32 = 14.0;
-const CLOSE_RADIUS: u8 = 2;
 const TITLE_HEIGHT: f32 = 2.0 * TITLE_PADDING_Y + CLOSE_SIZE;
 const ROW_HEIGHT: f32 = 24.0;
 const NOTICE_HEIGHT: f32 = 28.0;
 const TEXT_SIZE: f32 = 12.0;
 const HASH_TEXT_SIZE: f32 = 10.0;
 const LETTER_WIDTH: f32 = 12.0;
-const BADGE_HEIGHT: f32 = 16.0;
-const BADGE_PADDING_X: f32 = 4.0;
-const BADGE_TEXT_SIZE: f32 = 10.0;
-const ELLIPSIS: char = '…';
 const DETAIL_ID: &str = "git-commit-detail";
 
 /// The detail panel's natural height: top margin and border, title row, files header, the loading
@@ -67,20 +64,6 @@ pub fn file_tab(commit: &LogEntry, file: &CommitFile) -> (TabKind, String) {
         },
         format!("{name} @ {}", short_hash(&commit.id)),
     )
-}
-
-fn truncated(
-    ui: &Ui,
-    text: String,
-    font: FontId,
-    color: egui::Color32,
-    width: f32,
-) -> std::sync::Arc<egui::Galley> {
-    let mut job = egui::text::LayoutJob::simple(text, font, color, width.max(0.0));
-    job.wrap.max_rows = 1;
-    job.wrap.break_anywhere = true;
-    job.wrap.overflow_character = Some(ELLIPSIS);
-    ui.painter().layout_job(job)
 }
 
 /// `CommitDetailPanel`: summary, short hash and close button, the changed files header with its
@@ -127,33 +110,23 @@ pub fn show(
                 ),
                 vec2(CLOSE_SIZE, CLOSE_SIZE),
             );
-            let hash = ui.painter().layout_no_wrap(
+            let hash = Line::fixed(
+                ui,
                 short_hash(&commit.id).to_owned(),
                 FontId::monospace(HASH_TEXT_SIZE),
                 appearance.muted,
             );
             let left = title.left() + PADDING_X;
-            let summary = truncated(
+            let summary = Line::truncated(
                 ui,
                 commit.summary.clone(),
                 FontId::new(TEXT_SIZE, crate::font_families::medium(ui)),
                 appearance.foreground,
-                close.left() - GAP - hash.size().x - GAP - left,
+                close.left() - GAP - hash.width - GAP - left,
             );
-            let summary_width = summary.size().x;
-            ui.painter().galley(
-                pos2(left, title.center().y - summary.size().y / 2.0),
-                summary,
-                appearance.foreground,
-            );
-            ui.painter().galley(
-                pos2(
-                    left + summary_width + GAP,
-                    title.center().y - hash.size().y / 2.0,
-                ),
-                hash,
-                appearance.muted,
-            );
+            let hash_left = left + summary.width + GAP;
+            summary.paint(ui, left, title.center().y, appearance.foreground);
+            hash.paint(ui, hash_left, title.center().y, appearance.muted);
             let label = view.text("common.close");
             let closed = ui.interact(close, id.with("close"), Sense::click());
             closed
@@ -165,9 +138,9 @@ pub fn show(
                 view.tooltip_appearance,
             );
             if closed.hovered() {
-                ui.painter()
-                    .rect_filled(close, CLOSE_RADIUS, appearance.hover);
+                ui.painter().rect_filled(close, RADIUS_SM, appearance.hover);
             }
+            view.paint_focus(ui, &closed, close);
             icons.paint_git_icon(
                 ui,
                 Rect::from_center_size(close.center(), vec2(CLOSE_ICON_SIZE, CLOSE_ICON_SIZE)),
@@ -184,41 +157,17 @@ pub fn show(
             }
             let header = Rect::from_x_y_ranges(x, title.bottom()..=title.bottom() + ROW_HEIGHT);
             let count = files.and_then(Result::ok).map_or(0, <[CommitFile]>::len);
-            let badge_text = ui.painter().layout_no_wrap(
-                count.to_string(),
-                FontId::proportional(BADGE_TEXT_SIZE),
-                appearance.header,
-            );
-            let badge_width = (badge_text.size().x + 2.0 * BADGE_PADDING_X).max(BADGE_HEIGHT);
+            let badge = CountBadge::new(ui, count, appearance.header);
             let heading = crate::git_scm::heading(
                 ui,
                 &view.text("git.changedFiles"),
                 appearance.header,
-                header.right() - PADDING_X - badge_width - GAP - (header.left() + PADDING_X),
+                header.right() - PADDING_X - badge.width - GAP - (header.left() + PADDING_X),
             );
-            let heading_width = heading.size().x;
-            ui.painter().galley(
-                pos2(
-                    header.left() + PADDING_X,
-                    header.center().y - heading.size().y / 2.0,
-                ),
-                heading,
-                appearance.header,
-            );
-            let badge = Rect::from_min_size(
-                pos2(
-                    header.left() + PADDING_X + heading_width + GAP,
-                    header.center().y - BADGE_HEIGHT / 2.0,
-                ),
-                vec2(badge_width, BADGE_HEIGHT),
-            );
-            ui.painter()
-                .rect_filled(badge, BADGE_HEIGHT / 2.0, appearance.badge);
-            ui.painter().galley(
-                badge.center() - badge_text.size() / 2.0,
-                badge_text,
-                appearance.header,
-            );
+            let heading_left = header.left() + PADDING_X;
+            let badge_left = heading_left + heading.width + GAP;
+            heading.paint(ui, heading_left, header.center().y, appearance.header);
+            badge.paint(ui, badge_left, header.center().y, appearance);
             let mut top = header.bottom();
             let notice = match files {
                 Some(Err(_)) => Some((view.text("editor.diffLoadFailed"), appearance.error)),
@@ -226,11 +175,10 @@ pub fn show(
                 Some(Ok(_)) => None,
             };
             if let Some((text, color)) = notice {
-                ui.painter().text(
-                    pos2(x.min + PADDING_X, top + NOTICE_HEIGHT / 2.0),
-                    egui::Align2::LEFT_CENTER,
-                    text,
-                    FontId::proportional(TEXT_SIZE),
+                Line::fixed(ui, text, FontId::proportional(TEXT_SIZE), color).paint(
+                    ui,
+                    x.min + PADDING_X,
+                    top + NOTICE_HEIGHT / 2.0,
                     color,
                 );
                 top += NOTICE_HEIGHT;
@@ -245,25 +193,26 @@ pub fn show(
                     ui.painter().rect_filled(row, 0.0, appearance.hover);
                 }
                 let right = row.right() - PADDING_X;
-                ui.painter().text(
+                crate::git_scm::status_letter(
+                    ui,
                     pos2(right - LETTER_WIDTH / 2.0, row.center().y),
-                    egui::Align2::CENTER_CENTER,
-                    crate::git_scm_model::status_letter(file.kind),
-                    FontId::new(TEXT_SIZE, crate::font_families::semibold(ui)),
-                    appearance.status(file.kind),
+                    file.kind,
+                    appearance,
                 );
-                let path = truncated(
+                Line::truncated(
                     ui,
                     file.path.clone(),
                     FontId::proportional(TEXT_SIZE),
                     appearance.foreground,
                     right - LETTER_WIDTH - GAP - (row.left() + PADDING_X),
-                );
-                ui.painter().galley(
-                    pos2(row.left() + PADDING_X, row.center().y - path.size().y / 2.0),
-                    path,
+                )
+                .paint(
+                    ui,
+                    row.left() + PADDING_X,
+                    row.center().y,
                     appearance.foreground,
                 );
+                ui_focus::paint_outline(ui, &response, row, 0.0, appearance.focus_border);
                 if response.clicked() {
                     let (kind, title) = file_tab(commit, file);
                     intents.push(ShellIntent::Git(Intent::OpenCommitFile {

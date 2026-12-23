@@ -49,6 +49,8 @@ struct Harness {
     replaces: Vec<Replace>,
     editors: Vec<SearchQuery>,
     cleared: usize,
+    screen: egui::Vec2,
+    tooltips: Vec<String>,
     icon_caches: Option<(crate::icons::glyphs::Icons, crate::navigation_icons::Icons)>,
 }
 
@@ -78,6 +80,8 @@ impl Harness {
             replaces: Vec::new(),
             editors: Vec::new(),
             cleared: 0,
+            screen: SCREEN,
+            tooltips: Vec::new(),
             icon_caches: None,
         };
         harness.frame(Vec::new());
@@ -98,7 +102,7 @@ impl Harness {
         let mut result = None;
         let mut output = self.context.run_ui(
             egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.screen)),
                 time: Some(self.time),
                 events,
                 ..Default::default()
@@ -135,6 +139,7 @@ impl Harness {
         self.replaces.extend(result.replace);
         self.editors.extend(result.open_editor);
         self.cleared += usize::from(result.clear_scope);
+        self.tooltips = result.tooltips.into_iter().map(|(_, text)| text).collect();
         self.last = Some(output);
         self.last.as_ref().unwrap()
     }
@@ -328,7 +333,8 @@ fn 머리_영역은_24px_버튼과_입력_상자_테두리와_아래_구분선�
         &clipped.shape,
         egui::Shape::LineSegment { points, stroke }
             if stroke.color == colors.border
-                && points[0].y == exclude_box.bottom() + PADDING_Y
+                && (points[0].y - BORDER_WIDTH / 2.0 - exclude_box.bottom() - PADDING_Y).abs()
+                    <= INPUT_TOLERANCE
     )));
     assert!(output.shapes.iter().any(|clipped| matches!(
         &clipped.shape,
@@ -1213,7 +1219,7 @@ fn results_body(harness: &Harness, output: &egui::FullOutput) -> egui::Rect {
         })
         .next_back()
         .expect("the separator under the search header");
-    egui::Rect::from_min_max(pos2(0.0, separator + BORDER_WIDTH), SCREEN.to_pos2())
+    egui::Rect::from_min_max(pos2(0.0, separator + BORDER_WIDTH / 2.0), SCREEN.to_pos2())
 }
 
 fn text_box(
@@ -1278,7 +1284,7 @@ fn 검색_안내와_결과_없음과_실패_글은_원본_search_panel처럼_본
             failures.push(format!("{case}: the message is not drawn"));
             continue;
         };
-        if text.height() != LINE_HEIGHT * rows as f32 {
+        if (text.height() - LINE_HEIGHT * rows as f32).abs() > INPUT_TOLERANCE {
             failures.push(format!(
                 "{case}: text-xs lines of {text:?} are not {LINE_HEIGHT}"
             ));
@@ -1326,4 +1332,478 @@ fn 검색_안내와_결과_없음과_실패_글은_원본_search_panel처럼_본
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+const ORIGINAL_INPUT_INSET: f32 = 9.0;
+const ORIGINAL_CONTEXT_INPUT_INSET: f32 = 7.0;
+const ORIGINAL_TEXT_LINE_HEIGHT: f32 = 16.0;
+const INPUT_TOLERANCE: f32 = 0.05;
+const DEFAULT_SIDEBAR_WIDTH: f32 = 240.0;
+const REPLACE_ARROW_SECONDS: f64 = 0.15;
+
+fn input_boxes(output: &egui::FullOutput) -> Vec<egui::Rect> {
+    let mut boxes = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(shape) if shape.stroke.width == BORDER_WIDTH => Some(shape.rect),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    boxes.sort_by(|a, b| {
+        (a.top(), a.left())
+            .partial_cmp(&(b.top(), b.left()))
+            .unwrap()
+    });
+    boxes
+}
+
+fn drawn_line(output: &egui::FullOutput, text: &str) -> Option<(egui::Rect, Color32, f32)> {
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => {
+                let format = &shape.galley.job.sections.first()?.format;
+                Some((
+                    shape.galley.rect.translate(shape.pos.to_vec2()),
+                    shape.override_text_color.unwrap_or(format.color),
+                    format.font_id.size,
+                ))
+            }
+            _ => None,
+        })
+}
+
+fn key_events(key: Key) -> Vec<Event> {
+    [true, false]
+        .into_iter()
+        .map(|pressed| Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        })
+        .collect()
+}
+
+fn click_at(harness: &mut Harness, position: egui::Pos2) {
+    let button = |pressed| Event::PointerButton {
+        pos: position,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.frame(vec![Event::PointerMoved(position), button(true)]);
+    harness.frame(vec![button(false)]);
+}
+
+fn context_editor() -> Harness {
+    let mut harness = Harness::with_icons(false);
+    harness.panel = Panel::editor(harness.panel.session.clone(), &panel_query());
+    harness.frame(Vec::new());
+    harness.frame(Vec::new());
+    harness
+}
+
+fn context_input(harness: &Harness) -> egui::Rect {
+    let boxes = input_boxes(harness.last.as_ref().unwrap());
+    boxes
+        .into_iter()
+        .find(|rect| rect.width() == CONTEXT_INPUT_WIDTH)
+        .expect("the context line count input")
+}
+
+#[test]
+fn 검색_입력의_안내_글과_글은_원본_placeholder_50퍼센트와_text_xs이고_테두리와_px_2를_더한_9px에서_시작한다()
+ {
+    let mut failures = Vec::new();
+    for surface in [Surface::Sidebar, Surface::Editor] {
+        let mut harness = Harness::with_icons(false);
+        harness.panel.surface = surface;
+        harness.panel.replace_open = true;
+        harness.frame(Vec::new());
+        let empty = harness.frame(Vec::new()).clone();
+        let placeholder = Tokens::resolve(&harness.context).placeholder();
+        let foreground = harness.appearance.search().foreground;
+        let boxes = input_boxes(&empty);
+        let mut check = |output: &egui::FullOutput, text: &str, color: Color32, inset: f32| {
+            let Some((line, found, size)) = drawn_line(output, text) else {
+                return failures.push(format!("{surface:?} {text}: not drawn"));
+            };
+            let Some(input) = boxes.iter().find(|rect| rect.contains(line.left_center())) else {
+                return failures.push(format!("{surface:?} {text}: {line:?} is in no input"));
+            };
+            if found != color
+                || size != ORIGINAL_TEXT_XS
+                || (line.left() - input.left() - inset).abs() > INPUT_TOLERANCE
+                || (line.center().y - input.center().y).abs() > INPUT_TOLERANCE
+                || (line.height() - ORIGINAL_TEXT_LINE_HEIGHT).abs() > INPUT_TOLERANCE
+            {
+                failures.push(format!(
+                    "{surface:?} {text}: {line:?} {found:?} {size} in {input:?}, wanted {color:?}"
+                ));
+            }
+        };
+        let mut keys = vec!["search.placeholder", "search.excludeGlobPlaceholder"];
+        if surface == Surface::Sidebar {
+            keys.push("search.replacePlaceholder");
+        }
+        for key in keys {
+            let text = message(&harness.locale, key);
+            check(&empty, &text, placeholder, ORIGINAL_INPUT_INSET);
+        }
+        if surface == Surface::Editor {
+            check(&empty, "0", foreground, ORIGINAL_CONTEXT_INPUT_INSET);
+        }
+        harness.panel.query = "needle".into();
+        let typed = harness.frame(Vec::new()).clone();
+        check(&typed, "needle", foreground, ORIGINAL_INPUT_INSET);
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 검색_입력_상자는_원본_px_2_py_1_5처럼_테두리_안쪽_어디를_눌러도_입력에_초점이_간다() {
+    let mut harness = Harness::with_icons(false);
+    harness.panel.replace_open = true;
+    harness.frame(Vec::new());
+    let output = harness.frame(Vec::new()).clone();
+    let boxes = input_boxes(&output);
+    let id = Id::new("search-panel-test");
+    let mut failures = Vec::new();
+    for (index, name) in ["query", "replace", "exclude"].into_iter().enumerate() {
+        let inner = boxes[index].shrink(BORDER_WIDTH);
+        for corner in [
+            inner.left_top() + egui::vec2(0.5, 0.5),
+            pos2(inner.left() + 0.5, inner.bottom() - 0.5),
+        ] {
+            harness
+                .context
+                .memory_mut(|memory| memory.request_focus(Id::new("elsewhere")));
+            harness.frame(Vec::new());
+            click_at(&mut harness, corner);
+            let focused = harness.context.memory(|memory| memory.focused());
+            if focused != Some(id.with(name)) {
+                failures.push(format!("{name} {corner:?} focuses {focused:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 잘린_결과_안내는_원본_div처럼_기본_사이드바_폭에서_줄임표_없이_16px_줄로_줄바꿈하고_머리가_그만큼_길어진다()
+ {
+    let mut harness = Harness::with_icons(false);
+    harness.screen.x = DEFAULT_SIDEBAR_WIDTH;
+    harness.typed("needle");
+    show_results(&mut harness, &[("/repo/a.txt", 1)]);
+    let one_line = results_top(&harness);
+    harness.panel.total = SEARCH_MATCH_LIMIT;
+    let output = harness.frame(Vec::new()).clone();
+    let limit = SEARCH_MATCH_LIMIT.to_string();
+    let text =
+        crate::presentation::message(&harness.locale, "search.truncated", &[("limit", &limit)]);
+    let (rows, is_elided, height) = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => Some((
+                shape.galley.rows.len(),
+                shape.galley.elided,
+                shape.galley.size().y,
+            )),
+            _ => None,
+        })
+        .expect("the truncated results notice");
+    assert!(rows > 1 && !is_elided, "{rows} rows, elided {is_elided}");
+    assert_eq!(height, ORIGINAL_TEXT_LINE_HEIGHT * rows as f32);
+    let grown = results_top(&harness) - one_line;
+    let wanted = SECTION_GAP + ORIGINAL_TEXT_LINE_HEIGHT * rows as f32;
+    assert!(
+        (grown - wanted).abs() <= INPUT_TOLERANCE,
+        "{grown} instead of {wanted}"
+    );
+}
+
+fn results_top(harness: &Harness) -> f32 {
+    let output = harness.last.as_ref().unwrap();
+    let border = harness.appearance.search().border;
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::LineSegment { points, stroke } if stroke.color == border => {
+                Some(points[0].y)
+            }
+            _ => None,
+        })
+        .expect("the separator under the search header")
+}
+
+#[test]
+fn 비활성_모두_바꾸기_버튼도_원본_icon_button처럼_툴팁을_내고_비활성_최근_검색은_내지_않는다() {
+    let mut harness = Harness::with_icons(false);
+    harness.panel.replace_open = true;
+    harness.frame(Vec::new());
+    let replace_all = message(&harness.locale, "search.replaceAll");
+    let recent = message(&harness.locale, "search.recentSearches");
+    assert_eq!(harness.node(&replace_all).map(|node| node.2), Some(true));
+    assert!(harness.tooltips.contains(&replace_all));
+    assert!(!harness.tooltips.contains(&recent));
+}
+
+#[derive(Default)]
+struct ArrowAngle(Option<f32>);
+
+impl PaintIcon<Glyph> for ArrowAngle {
+    fn paint(&mut self, _: &Ui, _: Rect, icon: Glyph, _: Color32, angle: f32) -> AppResult<()> {
+        if icon == Glyph::ChevronRight {
+            self.0.get_or_insert(angle);
+        }
+        Ok(())
+    }
+}
+
+impl PaintIcon<Icon> for ArrowAngle {
+    fn paint(&mut self, _: &Ui, _: Rect, _: Icon, _: Color32, _: f32) -> AppResult<()> {
+        Ok(())
+    }
+}
+
+fn arrow_angle(harness: &mut Harness, after: f64) -> f32 {
+    harness.time += after;
+    let mut icons = ArrowAngle::default();
+    let mut output = harness.context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            time: Some(harness.time),
+            ..Default::default()
+        },
+        |ui| {
+            harness
+                .panel
+                .show(
+                    ui,
+                    Id::new("search-panel-test"),
+                    Inputs {
+                        request: None,
+                        nonce: 0,
+                        settings: harness.settings,
+                        history: &harness.history,
+                        streams: &harness.streams,
+                        appearance: &harness.appearance,
+                        locale: &harness.locale,
+                    },
+                    &mut icons,
+                )
+                .unwrap();
+        },
+    );
+    output.textures_delta.clear();
+    icons.0.expect("the replace arrow")
+}
+
+#[test]
+fn 바꾸기_화살표는_원본_transition_transform처럼_150ms에_걸쳐_돌고_동작_줄이기에서는_바로_돈다() {
+    const QUARTER_TURN: f32 = std::f32::consts::FRAC_PI_2;
+    let mut harness = Harness::new(false);
+    assert_eq!(arrow_angle(&mut harness, FRAME_SECONDS), 0.0);
+    harness.panel.replace_open = true;
+    arrow_angle(&mut harness, FRAME_SECONDS);
+    let middle = arrow_angle(&mut harness, REPLACE_ARROW_SECONDS / 2.0);
+    assert!(0.0 < middle && middle < QUARTER_TURN, "{middle}");
+    assert_eq!(
+        arrow_angle(&mut harness, REPLACE_ARROW_SECONDS),
+        QUARTER_TURN
+    );
+
+    crate::css_motion::set_reduced_motion(&harness.context, true);
+    harness.panel.replace_open = false;
+    assert_eq!(arrow_angle(&mut harness, FRAME_SECONDS), 0.0);
+
+    let mut opened = Harness::new(false);
+    opened.panel.replace_open = true;
+    opened.context = egui::Context::default();
+    assert_eq!(arrow_angle(&mut opened, FRAME_SECONDS), QUARTER_TURN);
+}
+
+#[test]
+fn 검색_중_회전_표시는_원본_animate_spin처럼_매_프레임_다시_그리기를_요청하고_끝나면_멈춘다() {
+    let mut harness = Harness::with_icons(false);
+    harness.typed("needle");
+    harness.enter();
+    harness.context.memory_mut(|memory| {
+        let focused = memory.focused().expect("the query input");
+        memory.surrender_focus(focused);
+    });
+    let delay = |harness: &mut Harness| {
+        harness.wait(RESULT_FLUSH_INTERVAL);
+        harness.frame(Vec::new()).viewport_output[&egui::ViewportId::ROOT].repaint_delay
+    };
+    assert_eq!(harness.panel.status(), Status::Running);
+    assert_eq!(delay(&mut harness), std::time::Duration::ZERO);
+    let generation = harness.runs[0].generation;
+    harness.panel.finish(&harness.streams, generation, Ok(0));
+    harness.wait(DIALOG_EXIT_SECONDS);
+    assert!(delay(&mut harness) > std::time::Duration::ZERO);
+}
+
+#[test]
+fn 컨텍스트_줄_수는_원본_number_input처럼_위아래_키와_증감_버튼으로_1씩_바뀌고_0과_10에서_멈춘다() {
+    let mut harness = context_editor();
+    let input = context_input(&harness);
+    click_at(&mut harness, input.center());
+    for (key, wanted) in [
+        (Key::ArrowDown, 0),
+        (Key::ArrowUp, 1),
+        (Key::ArrowUp, 2),
+        (Key::ArrowDown, 1),
+    ] {
+        harness.frame(key_events(key));
+        assert_eq!(harness.panel.context_lines(), wanted, "{key:?}");
+    }
+    for _ in 0..MAX_CONTEXT_LINES {
+        harness.frame(key_events(Key::ArrowUp));
+    }
+    assert_eq!(harness.panel.context_lines(), MAX_CONTEXT_LINES);
+    let context_id = Id::new("search-panel-test").with("context-lines");
+    assert_eq!(
+        harness.context.memory(|memory| memory.focused()),
+        Some(context_id)
+    );
+
+    let step = input.right() - BORDER_WIDTH - f32::from(CONTEXT_INPUT_PADDING_X) - 1.0;
+    let quarter = input.height() / 4.0;
+    for (y, wanted) in [
+        (input.center().y - quarter / 2.0, MAX_CONTEXT_LINES),
+        (input.center().y + quarter / 2.0, MAX_CONTEXT_LINES - 1),
+        (input.center().y + quarter / 2.0, MAX_CONTEXT_LINES - 2),
+        (input.center().y - quarter / 2.0, MAX_CONTEXT_LINES - 1),
+    ] {
+        click_at(&mut harness, pos2(step, y));
+        assert_eq!(harness.panel.context_lines(), wanted, "at {y}");
+        assert_eq!(
+            harness.context.memory(|memory| memory.focused()),
+            Some(context_id),
+            "at {y}"
+        );
+    }
+}
+
+#[test]
+fn 컨텍스트_줄_수의_라벨_글을_누르면_원본_label처럼_입력에_초점이_간다() {
+    let mut harness = context_editor();
+    let label = message(&harness.locale, "searchEditor.contextLinesLabel");
+    let (line, ..) = drawn_line(harness.last.as_ref().unwrap(), &label).expect("the label");
+    click_at(&mut harness, line.center());
+    harness.frame(Vec::new());
+    assert_eq!(
+        harness.context.memory(|memory| memory.focused()),
+        Some(Id::new("search-panel-test").with("context-lines"))
+    );
+}
+
+#[test]
+fn 검색_결과_행과_검색_머리_버튼의_키보드_초점은_원본처럼_hover_바탕_없이_app_focus_border_테두리만_그린다()
+ {
+    let mut harness = Harness::with_icons(false);
+    crate::ui_focus::install(&harness.context);
+    harness.typed("needle");
+    show_results(&mut harness, &[("/repo/a.txt", 1)]);
+    let id = Id::new("search-panel-test");
+    let results = id.with("results");
+    let (hover, focus) = {
+        let colors = harness.appearance.search();
+        (colors.hover, colors.focus_border)
+    };
+    let mut failures = Vec::new();
+    for (name, target) in [
+        ("match row", results.with("match:/repo/a.txt:1:3")),
+        ("file header", results.with("group:/repo/a.txt")),
+        ("replace toggle", id.with("replace-toggle")),
+        ("search editor", id.with("open-editor")),
+        ("match case", id.with("search.caseSensitive")),
+    ] {
+        harness
+            .context
+            .memory_mut(|memory| memory.request_focus(target));
+        harness.frame(Vec::new());
+        let output = harness.frame(Vec::new()).clone();
+        let rects = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(shape) => Some(shape.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let outlines = rects
+            .iter()
+            .filter(|shape| shape.stroke == egui::Stroke::new(BORDER_WIDTH, focus))
+            .count();
+        let fills = rects.iter().filter(|shape| shape.fill == hover).count();
+        if (outlines, fills) != (1, 0) {
+            failures.push(format!("{name}: {outlines} outlines, {fills} hover fills"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 검색_패널의_줄마다_글은_원본_16px_줄_상자_가운데에_그린다() {
+    let mut harness = Harness::with_icons(false);
+    harness.request = Some(Request {
+        scope_dir: Some("한글".into()),
+        ..Default::default()
+    });
+    harness.panel.replace_open = true;
+    harness.typed("needle");
+    show_results(&mut harness, &[("/repo/한글.txt", 1)]);
+    harness.panel.query.push('x');
+    let output = harness.frame(Vec::new()).clone();
+    let mut failures = crate::button_audit::line_box_findings(
+        &output,
+        egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN),
+    );
+    for clipped in &output.shapes {
+        if let egui::Shape::Text(shape) = &clipped.shape
+            && !shape.galley.text().is_empty()
+        {
+            let lines = shape.galley.rows.len() as f32;
+            if (shape.galley.size().y - ORIGINAL_TEXT_LINE_HEIGHT * lines).abs() > INPUT_TOLERANCE {
+                failures.push(format!(
+                    "{:?} is {} high",
+                    shape.galley.text(),
+                    shape.galley.size().y
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 긴_범위_경로는_원본_truncate처럼_칩_폭을_채운_뒤_줄임표로_끝난다() {
+    let mut harness = Harness::with_icons(false);
+    let path = "a/very/long/path/without/any/space/".repeat(4);
+    harness.request = Some(Request {
+        scope_dir: Some(path.clone()),
+        ..Default::default()
+    });
+    harness.frame(Vec::new());
+    let output = harness.frame(Vec::new()).clone();
+    let text = crate::presentation::message(
+        &harness.locale,
+        "explorer.searchScopeLabel",
+        &[("path", &path)],
+    );
+    let (line, ..) = drawn_line(&output, &text).expect("the scope chip");
+    let available = SCREEN.x - (PADDING_X + CHIP_PADDING_X) * 2.0 - COLUMN_GAP - CHIP_ICON_SIZE;
+    assert!(
+        line.width() <= available + INPUT_TOLERANCE && line.width() > available - TEXT_SIZE,
+        "{line:?} in {available}"
+    );
 }

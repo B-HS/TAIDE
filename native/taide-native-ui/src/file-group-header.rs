@@ -1,13 +1,22 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
-use crate::{ui_checkbox, ui_focus};
-use egui::{self, Color32, FontId, Id, Rect, Response, Sense, Ui, Vec2, pos2};
+use crate::{line_text, ui_checkbox, ui_focus};
+use egui::{
+    self, Color32, FontId, Galley, Id, Painter, Pos2, Rect, Response, Sense, Ui, Vec2, pos2,
+    text::{LayoutJob, TextFormat},
+};
 use taide_model::error::AppResult;
 
 use crate::explorer::PaintIcon;
 use crate::icons::glyphs::Glyph;
 
 const TEXT_SIZE: f32 = 12.0;
+/// Tailwind's `text-xs` line height as WebKit lays it out: `12px * calc(1 / 0.75)` falls just short
+/// of 16px and is cut to a 1/64px layout unit. Stacked lines add the difference up, which moves the
+/// baselines below them to the pixel the original draws them on.
+pub const TEXT_XS_LINE_HEIGHT: f32 = 15.984_375;
+const WIDEST_DIGIT: char = '0';
 const GAP: f32 = 4.0;
 const CHEVRON_SIZE: f32 = 12.0;
 const FILE_ICON_SIZE: f32 = 14.0;
@@ -31,6 +40,7 @@ pub struct Colors {
     pub foreground: Color32,
     pub muted: Color32,
     pub hover: Color32,
+    pub focus: Color32,
 }
 
 /// The checkbox a selectable header puts before its body (`onToggleSelect`).
@@ -57,10 +67,11 @@ pub struct Output {
     pub selections: Vec<usize>,
 }
 
-/// Shows a `FileGroupHeader` row: `hover:bg-explorer-item-hover` over the whole row (also while
-/// the body has focus), `pl-2` and a checkbox when selectable, then the body (`pl-1` after the
-/// checkbox, otherwise `pl-2`, and `pr-2`). The body toggles on click, Enter and a non-repeated
-/// Space press like `createActivationKeyDownHandler`, and the checkbox on click and the same keys.
+/// Shows a `FileGroupHeader` row: `hover:bg-explorer-item-hover` over the whole row, `pl-2` and a
+/// checkbox when selectable, then the body (`pl-1` after the checkbox, otherwise `pl-2`, and
+/// `pr-2`) with an outline while it has keyboard focus. The body toggles on click, Enter and a
+/// non-repeated Space press like `createActivationKeyDownHandler`, and the checkbox on click and
+/// the same keys.
 pub fn show(
     ui: &mut Ui,
     inputs: &mut ActivationInputs,
@@ -88,9 +99,10 @@ pub fn show(
         row.id,
         Sense::click(),
     );
-    if ui.rect_contains_pointer(row.rect) || body.has_focus() {
+    if ui.rect_contains_pointer(row.rect) {
         ui.painter().rect_filled(row.rect, 0.0, colors.hover);
     }
+    ui_focus::paint_outline(ui, &body, body.rect, 0.0, colors.focus);
     let mut output = Output::default();
     if let Some((response, selection)) = &checkbox {
         ui_checkbox::describe(response, selection.is_selected, selection.label);
@@ -147,19 +159,15 @@ fn paint(
     );
     icons.paint(ui, file_icon, header.file_icon, header.file_color, 0.0)?;
     let font = FontId::proportional(TEXT_SIZE);
-    let count = header.count.to_string();
-    let count_width = ui
-        .painter()
-        .layout_no_wrap(count.clone(), font.clone(), colors.muted)
-        .size()
-        .x;
-    ui.painter().text(
-        pos2(content.right(), middle),
-        egui::Align2::RIGHT_CENTER,
-        &count,
+    let count = TabularText::new(
+        ui,
+        &header.count.to_string(),
         font.clone(),
+        TEXT_XS_LINE_HEIGHT,
         colors.muted,
     );
+    let count_width = count.width;
+    count.paint(ui.painter(), pos2(content.right() - count_width, middle));
     let mut text = Rect::from_min_max(
         pos2(file_icon.right() + GAP, content.top()),
         pos2(
@@ -181,16 +189,61 @@ fn paint(
 
 fn paint_line(ui: &Ui, rect: Rect, text: &str, font: FontId, color: Color32) -> f32 {
     let text = text.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
-    let mut job = egui::text::LayoutJob::simple(text, font, color, rect.width().max(0.0));
+    let mut job = LayoutJob::simple(text, font, color, rect.width().max(0.0));
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
+    for section in &mut job.sections {
+        section.format.line_height = Some(TEXT_XS_LINE_HEIGHT);
+    }
     let galley = ui.painter().layout_job(job);
     let width = galley.size().x;
     let position = rect.left_center() - egui::vec2(0.0, galley.size().y / 2.0);
-    ui.painter()
-        .with_clip_rect(rect.intersect(ui.clip_rect()))
-        .galley(position, galley, color);
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    line_text::paint(&painter, position, galley, color);
     width
+}
+
+/// One line of CSS `tabular-nums` text: every digit takes the width of `0` and sits in the middle
+/// of it, since egui cannot turn the font feature on.
+pub struct TabularText {
+    pub width: f32,
+    galley: Arc<Galley>,
+    color: Color32,
+}
+
+impl TabularText {
+    pub fn new(ui: &Ui, text: &str, font: FontId, line_height: f32, color: Color32) -> Self {
+        let format = TextFormat {
+            line_height: Some(line_height),
+            ..TextFormat::simple(font.clone(), color)
+        };
+        ui.fonts_mut(|fonts| {
+            let digit_width = fonts.glyph_width(&font, WIDEST_DIGIT);
+            let mut job = LayoutJob::default();
+            let mut trailing = 0.0;
+            for character in text.chars() {
+                let side = if character.is_ascii_digit() {
+                    (digit_width - fonts.glyph_width(&font, character)) / 2.0
+                } else {
+                    0.0
+                };
+                job.append(&character.to_string(), trailing + side, format.clone());
+                trailing = side;
+            }
+            let galley = fonts.layout_job(job);
+            Self {
+                width: galley.size().x + trailing,
+                galley,
+                color,
+            }
+        })
+    }
+
+    /// Paints the text with the middle of its left edge at `left_center`.
+    pub fn paint(self, painter: &Painter, left_center: Pos2) {
+        let position = left_center - egui::vec2(0.0, self.galley.size().y / 2.0);
+        line_text::paint(painter, position, self.galley, self.color);
+    }
 }
 
 fn describe(ui: &Ui, response: &Response, label: &str, is_expanded: bool) {

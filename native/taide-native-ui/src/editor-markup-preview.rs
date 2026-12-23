@@ -57,7 +57,7 @@ pub(super) const CJK_BREAK_RANGES: &[std::ops::RangeInclusive<char>] = &[
 ];
 pub(super) const CJK_UNBREAKABLE_START: &str = ")]｝〕〉》」』】〙〗〟'\"｠»ヽヾーァィゥェォッャュョヮヵヶぁぃぅぇぉっゃゅょゎゕゖㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ々〻‐゠–〜?!‼⁇⁈⁉・、:;,。.";
 
-fn text_widths(ui: &Ui, job: egui::text::LayoutJob) -> (f32, f32) {
+pub(crate) fn text_widths(ui: &Ui, job: egui::text::LayoutJob) -> (f32, f32) {
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     let mut minimum = 0.0f32;
     for row in &galley.rows {

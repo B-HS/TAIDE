@@ -250,8 +250,11 @@ fn git_데코레이션은_이름_chevron_색과_배지와_디렉터리_점과_�
     assert_eq!(text("src", src_row).1, untracked);
     assert!(frame.full.shapes.iter().any(|clipped| matches!(
         &clipped.shape,
-        egui::Shape::Circle(circle)
-            if circle.radius == DOT_RADIUS && circle.fill == untracked && src_row.contains(circle.center)
+        egui::Shape::Rect(dot)
+            if dot.rect.size() == vec2(DOT_RADIUS * 2.0, DOT_RADIUS * 2.0)
+                && dot.corner_radius == DOT_RADIUS.into()
+                && dot.fill == untracked
+                && src_row.contains(dot.rect.center())
     )));
     assert!(
         !texts
@@ -824,5 +827,365 @@ fn 탐색기_도구_줄_버튼과_트리_행은_원본_h_8_items_center와_gap_0
             .into_iter()
             .filter(|finding| !finding.contains(": icon ")),
     );
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+const ORIGINAL_TOOLBAR_ICON_SIZE: f32 = 16.0;
+const ORIGINAL_ROUNDED_SM: f32 = 4.0;
+const ORIGINAL_ROW_HEIGHT: f32 = 22.0;
+const ORIGINAL_ROW_PADDING_RIGHT: f32 = 8.0;
+const ORIGINAL_BADGE_GAP: f32 = 8.0;
+const ORIGINAL_TEXT_XS: f32 = 12.0;
+const ORIGINAL_TEXT_XS_LINE_HEIGHT: f32 = 16.0;
+const ORIGINAL_DRAFT_TEXT_INSET: f32 = 5.0;
+const LAYOUT_TOLERANCE: f32 = 0.01;
+const TOOLBAR_FADE_FRAMES: usize = 20;
+const ELIDED_TOOLTIP_FRAMES: usize = 60;
+const LONG_FILE_NAME: &str =
+    "a_synthetic_file_name_that_is_far_too_long_for_one_row_of_the_file_tree.rs";
+
+struct Scene<'a> {
+    context: egui::Context,
+    project: ProjectId,
+    mount: ShellSlotId,
+    page: TreeRowPage,
+    appearance: &'a Appearance,
+    decorations: HashMap<String, Decoration>,
+}
+
+impl<'a> Scene<'a> {
+    fn new(appearance: &'a Appearance, rows: Vec<TreeRow>) -> Self {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        crate::ui_focus::install(&context);
+        Self {
+            context,
+            project: ProjectId::new(),
+            mount: ShellSlotId::new(),
+            page: page(rows),
+            appearance,
+            decorations: HashMap::new(),
+        }
+    }
+
+    fn frame(&self, explorer: &mut Explorer, events: Vec<Event>) -> Frame {
+        draw(
+            &self.context,
+            explorer,
+            (&self.project, &self.mount),
+            &self.page,
+            (self.appearance, Some(&self.decorations)),
+            events,
+        )
+    }
+
+    fn rest(&self, explorer: &mut Explorer, pointer: egui::Pos2, frames: usize) -> Frame {
+        self.frame(explorer, vec![Event::PointerMoved(pointer)]);
+        for _ in 0..frames {
+            self.frame(explorer, Vec::new());
+        }
+        self.frame(explorer, Vec::new())
+    }
+}
+
+fn boxes(frame: &Frame) -> Vec<egui::epaint::RectShape> {
+    frame
+        .full
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(shape) => Some(shape.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn line_boxes(frame: &Frame, wanted: &str) -> Vec<(Rect, Color32, f32, bool)> {
+    frame
+        .full
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text() == wanted => {
+                let format = &shape.galley.job.sections.first()?.format;
+                Some((
+                    shape.galley.rect.translate(shape.pos.to_vec2()),
+                    shape.override_text_color.unwrap_or(format.color),
+                    format.font_id.size,
+                    shape.galley.elided,
+                ))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn 탐색기_도구_버튼은_원본_toolbar_button_class처럼_icon_default_lucide_아이콘이고_hover에서만_글자색과_item_hover_바탕을_쓴다()
+ {
+    let appearance = appearance();
+    let scene = Scene::new(&appearance, vec![row("a.rs", TreeEntryKind::File, 0)]);
+    let mut explorer = Explorer::default();
+    let tree = pos2(SCREEN_WIDTH / 2.0, SCREEN_HEIGHT - 1.0);
+    let icon = |frame: &Frame, area: Rect| {
+        crate::button_audit::content(&frame.full, area)
+            .into_iter()
+            .filter(|content| content.kind == crate::button_audit::Kind::Icon)
+            .map(|content| (content.rect.size(), content.color))
+            .collect::<Vec<_>>()
+    };
+    let size = vec2(ORIGINAL_TOOLBAR_ICON_SIZE, ORIGINAL_TOOLBAR_ICON_SIZE);
+    let idle = scene.rest(&mut explorer, tree, TOOLBAR_FADE_FRAMES);
+    let mut failures = Vec::new();
+    for key in crate::explorer_toolbar::KEYS {
+        let rect = idle.output.toolbar[key].rect;
+        let found = icon(&idle, rect);
+        if found != [(size, appearance.muted)] {
+            failures.push(format!("{key} idle icon {found:?}"));
+        }
+        let hovered = scene.rest(&mut explorer, rect.center(), TOOLBAR_FADE_FRAMES);
+        let found = icon(&hovered, rect);
+        if found != [(size, appearance.foreground)] {
+            failures.push(format!("{key} hovered icon {found:?}"));
+        }
+        let fills = boxes(&hovered)
+            .into_iter()
+            .filter(|shape| shape.rect == rect)
+            .map(|shape| (shape.fill, shape.corner_radius))
+            .collect::<Vec<_>>();
+        if fills != [(appearance.item_hover, ORIGINAL_ROUNDED_SM.into())] {
+            failures.push(format!("{key} hovered fill {fills:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 탐색기_도구_버튼의_키보드_초점은_원본처럼_바탕_없이_테두리만_그린다() {
+    let appearance = appearance();
+    let scene = Scene::new(&appearance, vec![row("a.rs", TreeEntryKind::File, 0)]);
+    let mut explorer = Explorer::default();
+    scene.frame(&mut explorer, Vec::new());
+    let mut failures = Vec::new();
+    for key in crate::explorer_toolbar::KEYS {
+        scene.context.memory_mut(|memory| {
+            memory.request_focus(Id::new(("native-explorer-toolbar", &scene.project, key)));
+        });
+        for _ in 0..TOOLBAR_FADE_FRAMES {
+            scene.frame(&mut explorer, Vec::new());
+        }
+        let frame = scene.frame(&mut explorer, Vec::new());
+        let rect = frame.output.toolbar[key].rect;
+        let found = boxes(&frame)
+            .into_iter()
+            .filter(|shape| shape.rect == rect)
+            .map(|shape| (shape.fill, shape.stroke, shape.corner_radius))
+            .collect::<Vec<_>>();
+        let outline = (
+            Color32::TRANSPARENT,
+            egui::Stroke::new(ORIGINAL_BORDER_WIDTH, appearance.search.focus_border),
+            ORIGINAL_ROUNDED_SM.into(),
+        );
+        if found != [outline] {
+            failures.push(format!("{key}: {found:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 이름_입력_행은_원본_draft_row처럼_행_높이의_4px_둥근_상자에_12px_글을_5px_안에서_시작하고_오른쪽_8px을_비우며_초점_테두리를_app_focus_border로_그린다()
+ {
+    let appearance = appearance();
+    let colors = &appearance.search;
+    let scene = Scene::new(
+        &appearance,
+        vec![
+            row("a.rs", TreeEntryKind::File, 0),
+            row("b.rs", TreeEntryKind::File, 0),
+        ],
+    );
+    let placeholder = crate::presentation::message(&locale(), "explorer.entryNamePlaceholder", &[]);
+    let mut failures = Vec::new();
+    for is_create in [false, true] {
+        let mut explorer = Explorer {
+            root: Some(ROOT.into()),
+            ..Explorer::default()
+        };
+        if is_create {
+            assert_eq!(
+                explorer.start_create(TreeEntryKind::File, &scene.page),
+                None
+            );
+        } else {
+            explorer.start_rename(&scene.page.rows[0]);
+        }
+        for _ in 0..3 {
+            scene.frame(&mut explorer, Vec::new());
+        }
+        let frame = scene.frame(&mut explorer, Vec::new());
+        let case = if is_create { "create" } else { "rename" };
+        let icon = frame.output.draft_icon.expect("the draft row icon");
+        let row = Rect::from_x_y_ranges(
+            0.0..=SCREEN_WIDTH,
+            ORIGINAL_HEADER_HEIGHT..=ORIGINAL_HEADER_HEIGHT + ORIGINAL_ROW_HEIGHT,
+        );
+        let wanted = Rect::from_min_max(
+            pos2(icon.label_left, row.top()),
+            pos2(row.right() - ORIGINAL_ROW_PADDING_RIGHT, row.bottom()),
+        );
+        let found = boxes(&frame)
+            .into_iter()
+            .filter(|shape| shape.stroke.width > 0.0 && row.contains(shape.rect.center()))
+            .collect::<Vec<_>>();
+        match &found[..] {
+            [shape]
+                if (shape.rect.min - wanted.min).length() <= LAYOUT_TOLERANCE
+                    && (shape.rect.max - wanted.max).length() <= LAYOUT_TOLERANCE
+                    && shape.fill == colors.input_background
+                    && shape.stroke
+                        == egui::Stroke::new(ORIGINAL_BORDER_WIDTH, colors.focus_border)
+                    && shape.stroke_kind == egui::StrokeKind::Inside
+                    && shape.corner_radius == ORIGINAL_ROUNDED_SM.into() => {}
+            found => failures.push(format!("{case}: box {found:?} instead of {wanted:?}")),
+        }
+        let (text, color) = if is_create {
+            (
+                placeholder.as_str(),
+                crate::ui_tokens::Tokens::resolve(&scene.context).placeholder(),
+            )
+        } else {
+            ("a.rs", colors.foreground)
+        };
+        let drawn = line_boxes(&frame, text);
+        match drawn[..] {
+            [(line, found, size, _)]
+                if size == ORIGINAL_TEXT_XS
+                    && found == color
+                    && (line.left() - wanted.left() - ORIGINAL_DRAFT_TEXT_INSET).abs()
+                        <= LAYOUT_TOLERANCE
+                    && (line.center().y - row.center().y).abs() <= LAYOUT_TOLERANCE => {}
+            _ => failures.push(format!("{case}: text {drawn:?} instead of {color:?}")),
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 이름_입력은_초점이_없으면_원본처럼_panel_input_border_테두리를_그린다() {
+    let appearance = appearance();
+    let scene = Scene::new(&appearance, vec![row("a.rs", TreeEntryKind::File, 0)]);
+    let mut explorer = Explorer::default();
+    explorer.start_rename(&scene.page.rows[0]);
+    explorer.pending = Some(super::RenameRequest {
+        token: 0,
+        mount: None,
+        from: String::new(),
+        to: String::new(),
+    });
+    for _ in 0..2 {
+        scene.frame(&mut explorer, Vec::new());
+    }
+    scene.context.memory_mut(|memory| {
+        let focused = memory.focused().expect("the rename input");
+        memory.surrender_focus(focused);
+    });
+    let frame = scene.frame(&mut explorer, Vec::new());
+    let borders = boxes(&frame)
+        .into_iter()
+        .filter(|shape| shape.stroke.width > 0.0)
+        .map(|shape| shape.stroke.color)
+        .collect::<Vec<_>>();
+    assert_eq!(borders, [appearance.search.input_border]);
+}
+
+#[test]
+fn 긴_파일_이름은_원본_pr_2와_배지_앞_8px에서_줄이고_포인터를_두어도_원본에_없는_전체_이름_popup을_띄우지_않는다()
+ {
+    let appearance = appearance();
+    let mut failures = Vec::new();
+    for badge in [None, Some((Decoration::Modified, "M"))] {
+        let mut scene = Scene::new(
+            &appearance,
+            vec![row(LONG_FILE_NAME, TreeEntryKind::File, 0)],
+        );
+        if let Some((decoration, _)) = badge {
+            let path = scene.page.rows[0].path.clone();
+            scene.decorations.insert(path, decoration);
+        }
+        let mut explorer = Explorer {
+            title: Some(LONG_PROJECT_NAME.into()),
+            ..Explorer::default()
+        };
+        let first = scene.frame(&mut explorer, Vec::new());
+        let row = first.output.rows[&scene.page.rows[0].path].rect;
+        let right = badge.map_or(row.right() - ORIGINAL_ROW_PADDING_RIGHT, |(_, letter)| {
+            line_boxes(&first, letter)[0].0.left() - ORIGINAL_BADGE_GAP
+        });
+        let names = line_boxes(&first, LONG_FILE_NAME);
+        match names[..] {
+            [(line, _, _, true)] if line.right() <= right + LAYOUT_TOLERANCE => {}
+            _ => failures.push(format!("{badge:?}: {names:?} instead of ending at {right}")),
+        }
+        for (text, point) in [
+            (LONG_FILE_NAME.to_owned(), row.center()),
+            (
+                LONG_PROJECT_NAME.to_uppercase(),
+                pos2(
+                    ORIGINAL_HEADER_PADDING_X * 2.0,
+                    ORIGINAL_HEADER_HEIGHT / 2.0,
+                ),
+            ),
+        ] {
+            let rested = scene.rest(&mut explorer, point, ELIDED_TOOLTIP_FRAMES);
+            let shown = line_boxes(&rested, &text).len();
+            if shown != 1 {
+                failures.push(format!("{badge:?}: {text} is drawn {shown} times"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 탐색기_머리_제목과_행_이름과_git_배지는_원본_text_xs_16px_줄_상자를_머리와_행의_세로_가운데에_둔다()
+ {
+    let appearance = appearance();
+    let mut scene = Scene::new(
+        &appearance,
+        vec![
+            row("한글.rs", TreeEntryKind::File, 0),
+            row("b.rs", TreeEntryKind::File, 0),
+        ],
+    );
+    let path = scene.page.rows[0].path.clone();
+    scene.decorations.insert(path, Decoration::Modified);
+    let mut explorer = Explorer {
+        title: Some(SHORT_PROJECT_NAME.into()),
+        ..Explorer::default()
+    };
+    scene.frame(&mut explorer, Vec::new());
+    let frame = scene.frame(&mut explorer, Vec::new());
+    let header = (ORIGINAL_HEADER_HEIGHT - ORIGINAL_BORDER_WIDTH) / 2.0;
+    let first = frame.output.rows[&scene.page.rows[0].path].rect.center().y;
+    let second = frame.output.rows[&scene.page.rows[1].path].rect.center().y;
+    let mut failures = Vec::new();
+    for (text, center) in [
+        (SHORT_PROJECT_NAME.to_uppercase().as_str(), header),
+        ("한글.rs", first),
+        ("M", first),
+        ("b.rs", second),
+    ] {
+        let lines = line_boxes(&frame, text);
+        match lines[..] {
+            [(line, _, size, _)]
+                if size == ORIGINAL_TEXT_XS
+                    && (line.height() - ORIGINAL_TEXT_XS_LINE_HEIGHT).abs() <= LAYOUT_TOLERANCE
+                    && (line.center().y - center).abs() <= LAYOUT_TOLERANCE => {}
+            _ => failures.push(format!("{text}: {lines:?} instead of centered on {center}")),
+        }
+    }
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(SCREEN_WIDTH, SCREEN_HEIGHT));
+    failures.extend(crate::button_audit::line_box_findings(&frame.full, screen));
     assert!(failures.is_empty(), "{failures:#?}");
 }

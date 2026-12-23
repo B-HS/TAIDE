@@ -19,6 +19,7 @@ pub(super) struct Placement {
     pub(super) align: RectAlign,
     pub(super) parent: Option<Id>,
     pub(super) is_reopened: bool,
+    pub(super) slides: bool,
 }
 
 type Key = (ViewportId, Id);
@@ -173,8 +174,8 @@ fn forget(context: &Context, id: Id) {
 }
 
 /// Applies the `animate-in` of the Radix menu contents to the menu `id` just shown as `shown`:
-/// `fade-in-0`, `zoom-in-95` around the corner at its trigger and the 8px slide away from it. Its
-/// shapes are kept for the `animate-out` that follows once it closes.
+/// `fade-in-0`, `zoom-in-95` around the corner at its trigger and, when it `slides`, the 8px slide
+/// away from it. Its shapes are kept for the `animate-out` that follows once it closes.
 pub(super) fn present(shown: &Response, id: Id, placement: Placement) {
     let context = &shown.ctx;
     if is_reduced_motion(context) {
@@ -200,7 +201,11 @@ pub(super) fn present(shown: &Response, id: Id, placement: Placement) {
             .map(|record| record.motion)
             .filter(|motion| motion.is_open() && !placement.is_reopened)
             .unwrap_or_else(|| Motion::new(true, now));
-        let sample = motion.sample(now, side(placement.align));
+        let sample = if placement.slides {
+            motion.sample(now, side(placement.align))
+        } else {
+            motion.sample_popup(now)
+        };
         let transform = sample.transform(origin);
         motions.records.insert(
             key,

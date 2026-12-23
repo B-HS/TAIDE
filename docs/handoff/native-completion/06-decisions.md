@@ -149,7 +149,7 @@
 | D4 | 검색 편집기 탭 본문(editor-81, shell-89의 searchEditor) | A: explorer-search lane이 구현 |
 | D5 | 검색 보기에서 벗어날 때 상태 | A: 원본대로 패널을 내리고 입력·결과 초기화, 실행 취소 |
 | D6 | 탐색기 상태 단위 | A: mount별로 나눔(`crate::explorer_mounts::Mounts`) |
-| D7 | 선택 행 hover 바탕 | A: 원본 CSS 결과대로 hover가 선택보다 우선. 아웃라인(explorer-search-39) 차이는 후속 기록 |
+| D7 | 선택 행 hover 바탕 | A: 원본 CSS 결과대로 hover가 선택보다 우선. 아웃라인(explorer-search-39) 차이는 후속 기록. 갱신(2026-12-23): 아웃라인도 hover 우선으로 맞춤(fix-desktop-30 sidebar) |
 | D8 | commands-ui-11·12 행 | A: 같은 묶음에서 행 갱신 |
 | D9 | 검색 입력 IME | A: 조합 중에는 입력 검색 타이머를 시작하지 않음 |
 | D10 | 탐색기 컨텍스트 메뉴 아이콘 | A: 기존 native 메뉴처럼 글자만, 차이를 QA에 기록 |

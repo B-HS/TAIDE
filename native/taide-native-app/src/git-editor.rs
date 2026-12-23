@@ -766,10 +766,10 @@ impl AppSurfaces<'_> {
             store: self.store,
             editor: self.editor,
             syntax: self.editor_syntax,
-            services: self.services,
             display: self.editor_display_colors,
             brackets: self.editor_bracket_colors,
             sticky: self.editor_sticky_colors,
+            overview: self.editor_overview_colors,
             outline: Some((self.editor_symbols, project)),
         };
         let id = egui::Id::new(("taide-git-conflict-compare", pane));

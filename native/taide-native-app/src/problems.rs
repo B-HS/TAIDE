@@ -11,9 +11,12 @@ use taide_model::{
 };
 
 use crate::diagnostics::{self, Store};
-use crate::file_group_header::{ActivationInputs, SpaceActivation, SpaceInputs};
+use crate::file_group_header::{ActivationInputs, SpaceActivation, SpaceInputs, TabularText};
 use crate::problems_icons::{self, FileColor, Glyph, Icons};
 use taide_native_editor::document::{DocumentId, DocumentKey};
+use taide_native_ui::line_text;
+use taide_native_ui::ui_focus;
+use taide_native_ui::ui_tokens::BORDER_WIDTH;
 
 const SEVERITY_KEYS: [&str; 4] = ["error", "warning", "info", "hint"];
 const ROW_HEIGHT: f32 = 20.0;
@@ -26,12 +29,13 @@ const ICON_SIZE: f32 = 12.0;
 const PROBLEM_ICON_SIZE: f32 = 14.0;
 const EMPTY_ICON_SIZE: f32 = 20.0;
 const EMPTY_GAP: f32 = 8.0;
-const EMPTY_LINE_HEIGHT: f32 = 16.0;
+const TEXT_LINE_HEIGHT: f32 = 16.0;
 const EMPTY_PADDING_X: f32 = 16.0;
 const PADDING: f32 = 8.0;
 const GAP: f32 = 4.0;
 const HEADER_PADDING: f32 = 6.0;
 const PROBLEM_INDENT: f32 = 32.0;
+const PROBLEM_ICON_CENTER_Y: f32 = 11.0;
 const INACTIVE_OPACITY: f32 = 0.6;
 const STATUS_SPACES_KEY: &str = "native-problems-status-space";
 
@@ -324,6 +328,7 @@ impl Views {
                 text_color: color,
                 opacity: 1.0,
                 size: STATUS_TEXT_SIZE,
+                line_height: STATUS_TEXT_SIZE * STATUS_LINE_HEIGHT,
                 padding: GAP,
                 height: STATUS_TEXT_SIZE * STATUS_LINE_HEIGHT,
                 tooltip_align: egui::RectAlign::TOP,
@@ -385,6 +390,7 @@ impl Views {
             .rect_filled(ui.available_rect_before_wrap(), 0.0, appearance.background);
         panel.refresh(store, collation);
         let mut actions = Vec::new();
+        ui.spacing_mut().item_spacing.y = 0.0;
         egui::Frame::NONE
             .inner_margin(egui::Margin::symmetric(PADDING as i8, HEADER_PADDING as i8))
             .show(ui, |ui| -> AppResult<()> {
@@ -393,15 +399,16 @@ impl Views {
                     Layout::left_to_right(Align::Center),
                     |ui| -> AppResult<()> {
                         ui.spacing_mut().item_spacing.x = PADDING;
-                        ui.label(
+                        ui.add(line_text::Label::new(
                             egui::RichText::new(crate::presentation::message(
                                 locale,
                                 "problems.title",
                                 &[],
                             ))
                             .font(FontId::new(TEXT_SIZE, crate::ui_fonts::medium(ui)))
+                            .line_height(Some(TEXT_LINE_HEIGHT))
                             .color(appearance.foreground),
-                        );
+                        ));
                         let filters = ui.allocate_ui_with_layout(
                             vec2(ui.available_width(), ROW_HEIGHT),
                             Layout::left_to_right(Align::Center),
@@ -440,6 +447,7 @@ impl Views {
                                                 INACTIVE_OPACITY
                                             },
                                             size: TEXT_SIZE,
+                                            line_height: TEXT_LINE_HEIGHT,
                                             padding: HEADER_PADDING,
                                             height: ROW_HEIGHT,
                                             tooltip_align: egui::RectAlign::BOTTOM,
@@ -485,6 +493,13 @@ impl Views {
                                     ui.painter()
                                         .rect_filled(rect, BUTTON_RADIUS, appearance.hover);
                                 }
+                                ui_focus::paint_outline(
+                                    ui,
+                                    &response,
+                                    rect,
+                                    f32::from(BUTTON_RADIUS),
+                                    appearance.focus,
+                                );
                                 icons.paint(
                                     ui,
                                     Rect::from_center_size(
@@ -523,9 +538,10 @@ impl Views {
         let y = ui.cursor().top();
         ui.painter().hline(
             ui.max_rect().x_range(),
-            y,
-            Stroke::new(1.0, appearance.border),
+            y + BORDER_WIDTH / 2.0,
+            Stroke::new(BORDER_WIDTH, appearance.border),
         );
+        ui.add_space(BORDER_WIDTH);
         if panel.rows.is_empty() {
             let rect = ui.available_rect_before_wrap();
             ui.allocate_rect(rect, Sense::hover());
@@ -538,7 +554,7 @@ impl Views {
                 ui,
                 egui::RichText::new(crate::presentation::message(locale, key, &[]))
                     .size(TEXT_SIZE)
-                    .line_height(Some(EMPTY_LINE_HEIGHT))
+                    .line_height(Some(TEXT_LINE_HEIGHT))
                     .color(appearance.muted),
                 (rect.width() - EMPTY_PADDING_X * 2.0).max(0.0),
             );
@@ -554,10 +570,8 @@ impl Views {
                 appearance.muted.gamma_multiply(INACTIVE_OPACITY),
                 0.0,
             )?;
-            ui.painter()
-                .galley(text_row.center_top(), text, appearance.muted);
+            line_text::paint(ui.painter(), text_row.center_top(), text, appearance.muted);
         } else {
-            ui.spacing_mut().item_spacing.y = 0.0;
             let viewport_mount = panel.viewport.as_ref().map(|viewport| viewport.mount);
             let scroll = taide_native_ui::ui_scroll::show_viewport(
                 ui,
@@ -611,6 +625,7 @@ impl Views {
                                     foreground: appearance.foreground,
                                     muted: appearance.muted,
                                     hover: appearance.hover,
+                                    focus: appearance.focus,
                                 },
                                 &mut *icons,
                             )?;
@@ -643,14 +658,18 @@ impl Views {
                                 &label,
                             )
                         });
-                        if response.hovered() || response.has_focus() {
+                        if response.hovered() {
                             ui.painter().rect_filled(rect, 0.0, appearance.hover);
                         }
+                        ui_focus::paint_outline(ui, &response, rect, 0.0, appearance.focus);
                         let mut content = rect.shrink2(vec2(PADDING, 0.0));
                         let severity = diagnostics::severity(diagnostic);
                         let icon = Rect::from_center_size(
-                            rect.left_center()
-                                + vec2(PROBLEM_INDENT + PROBLEM_ICON_SIZE / 2.0, 0.0),
+                            rect.left_top()
+                                + vec2(
+                                    PROBLEM_INDENT + PROBLEM_ICON_SIZE / 2.0,
+                                    PROBLEM_ICON_CENTER_Y,
+                                ),
                             vec2(PROBLEM_ICON_SIZE, PROBLEM_ICON_SIZE),
                         );
                         icons.paint(
@@ -661,16 +680,24 @@ impl Views {
                             0.0,
                         )?;
                         content.min.x = icon.right() + PADDING;
-                        paint_tail(
+                        let place = TabularText::new(
                             ui,
-                            &mut content,
                             &format!(
                                 "{}:{}",
                                 u64::from(diagnostic.range.start.line) + 1,
                                 u64::from(diagnostic.range.start.character) + 1
                             ),
+                            FontId::proportional(TEXT_SIZE),
+                            TEXT_LINE_HEIGHT,
                             appearance.muted,
                         );
+                        let place_left = (content.right() - place.width).max(content.left());
+                        place.paint(
+                            &ui.painter()
+                                .with_clip_rect(content.intersect(ui.clip_rect())),
+                            egui::pos2(place_left, content.center().y),
+                        );
+                        content.max.x = (place_left - PADDING).max(content.min.x);
                         if let Some(source) = diagnostic
                             .source
                             .as_ref()
@@ -795,12 +822,14 @@ fn paint_label(ui: &Ui, rect: Rect, text: &str, color: Color32, font: FontId) ->
     let mut job = egui::text::LayoutJob::simple(text, font, color, rect.width().max(0.0));
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
+    for section in &mut job.sections {
+        section.format.line_height = Some(TEXT_LINE_HEIGHT);
+    }
     let galley = ui.painter().layout_job(job);
     let width = galley.size().x;
     let position = rect.left_center() - vec2(0.0, galley.size().y / 2.0);
-    ui.painter()
-        .with_clip_rect(rect.intersect(ui.clip_rect()))
-        .galley(position, galley, color);
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    line_text::paint(&painter, position, galley, color);
     width
 }
 
@@ -825,6 +854,7 @@ struct CountButton<'a> {
     text_color: Color32,
     opacity: f32,
     size: f32,
+    line_height: f32,
     padding: f32,
     height: f32,
     tooltip_align: egui::RectAlign,
@@ -839,12 +869,16 @@ fn icon_count_button(
 ) -> AppResult<Response> {
     let font = FontId::proportional(button.size);
     let text_color = button.text_color.gamma_multiply(button.opacity);
-    let text = ui
-        .painter()
-        .layout_no_wrap(button.count.to_string(), font, text_color);
+    let text = TabularText::new(
+        ui,
+        &button.count.to_string(),
+        font,
+        button.line_height,
+        text_color,
+    );
     let (rect, response) = ui.allocate_exact_size(
         vec2(
-            ICON_SIZE + GAP + text.size().x + button.padding * 2.0,
+            ICON_SIZE + GAP + text.width + button.padding * 2.0,
             button.height,
         ),
         Sense::click(),
@@ -869,7 +903,7 @@ fn icon_count_button(
             .gamma_multiply(button.opacity),
         );
     }
-    taide_native_ui::ui_focus::paint_outline(
+    ui_focus::paint_outline(
         ui,
         &response,
         rect,
@@ -886,10 +920,9 @@ fn icon_count_button(
         button.icon_color.gamma_multiply(button.opacity),
         0.0,
     )?;
-    ui.painter().galley(
-        rect.left_center() + vec2(button.padding + ICON_SIZE + GAP, -text.size().y / 2.0),
-        text,
-        text_color,
+    text.paint(
+        ui.painter(),
+        rect.left_center() + vec2(button.padding + ICON_SIZE + GAP, 0.0),
     );
     tooltips.show(
         &response,

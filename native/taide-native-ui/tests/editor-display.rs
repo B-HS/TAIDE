@@ -3965,3 +3965,265 @@ fn 커서가_놓인_문서_줄의_번호는_활성_색이고_선택은_포커스
     );
     assert_eq!(line_number_colors(&moved), numbers("3"));
 }
+
+#[test]
+fn 문제_위젯은_원본_zone_widget과_peekview_title처럼_위아래에만_테두리를_그리고_제목을_20px에서_시작한_비례_글꼴로_그린_뒤_1px_선_아래에_메시지를_둔다()
+ {
+    const ERROR_GLYPH: &str = "\u{ea87}";
+    const CLOSE_GLYPH: &str = "\u{ea76}";
+    const ORIGINAL_LINE_HEIGHT_RATIO: f32 = 1.2;
+    const ORIGINAL_INDENT: f32 = 20.0;
+    const ORIGINAL_ICON_SIZE: f32 = 16.0;
+    const ORIGINAL_ICON_MARGIN: f32 = 4.0;
+    const ORIGINAL_TITLE_SIZE: f32 = 13.0;
+    const ORIGINAL_DETAIL_EM: f32 = 0.9;
+    const ORIGINAL_BODY_PADDING: f32 = 8.0;
+    const ORIGINAL_ACTIONS_PADDING: f32 = 2.0;
+    const ORIGINAL_ZONE_LINES: f32 = 4.0;
+    const ORIGINAL_ARROW_DIVISOR: f32 = 3.0;
+    const ACTION_SIZE: f32 = 22.0;
+    const BORDER: f32 = 1.0;
+    let (context, editor, mut store, view) = fixture("abc def\nnext", false);
+    let presentation = problem_options();
+    let mut provider = ProblemProvider::new(&store, view);
+    let mut frame = Frame::at(0.1);
+    frame.events.push(problem_key(true, false));
+    show_problems(
+        &context,
+        &editor,
+        &mut store,
+        view,
+        &presentation,
+        frame,
+        Some(&mut provider),
+    );
+    let shown = show_problems(
+        &context,
+        &editor,
+        &mut store,
+        view,
+        &presentation,
+        Frame::at(0.2),
+        Some(&mut provider),
+    );
+    let text = |wanted: &str| {
+        shown
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                Shape::Text(text) if text.galley.job.text.contains(wanted) => Some((
+                    text.galley.clone(),
+                    text.galley.rect.translate(text.pos.to_vec2()),
+                )),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{wanted:?} was not painted"))
+    };
+    let mut rules = shown
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::LineSegment { points, stroke }
+                if stroke.color == DIAGNOSTIC_ERROR && points[0].y == points[1].y =>
+            {
+                assert_eq!(stroke.width, BORDER);
+                Some((points[0].y - BORDER / 2.0, points[0].x, points[1].x))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    rules.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let framed = shown.shapes.iter().any(|shape| {
+        matches!(&shape.shape, Shape::Rect(rect) if rect.stroke.color == DIAGNOSTIC_ERROR
+            && rect.stroke.width > 0.0)
+    });
+    assert!(!framed, "the widget has side borders");
+    let [(top, left, right), (divider, ..), (bottom, ..)] = rules[..] else {
+        panic!("top border, divider and bottom border: {rules:?}");
+    };
+    let header = (LINE_HEIGHT * ORIGINAL_LINE_HEIGHT_RATIO).ceil();
+    close(divider, top + BORDER + header);
+    let zone = LINE_HEIGHT * ORIGINAL_ZONE_LINES;
+    let arrow = (LINE_HEIGHT / ORIGINAL_ARROW_DIVISOR).round();
+    close(bottom + BORDER - top, zone - (arrow + BORDER) * 2.0);
+    let (_, icon) = text(ERROR_GLYPH);
+    let middle = top + BORDER + header / 2.0;
+    close(
+        icon.center().x,
+        left + ORIGINAL_INDENT + ORIGINAL_ICON_SIZE / 2.0,
+    );
+    close(icon.center().y, middle);
+    let (title, title_box) = text(" of ");
+    let title_left = left + ORIGINAL_INDENT + ORIGINAL_ICON_SIZE + ORIGINAL_ICON_MARGIN;
+    close(title_box.left(), title_left);
+    close(title_box.center().y, middle);
+    let [name, detail] = &title.job.sections[..] else {
+        panic!("{:?}", title.job.sections);
+    };
+    let detail_size = ORIGINAL_TITLE_SIZE * ORIGINAL_DETAIL_EM;
+    assert_eq!(
+        name.format.font_id,
+        FontId::proportional(ORIGINAL_TITLE_SIZE)
+    );
+    assert_eq!(detail.format.font_id, FontId::proportional(detail_size));
+    close(detail.leading_space, detail_size / 2.0);
+    let (_, close_button) = text(CLOSE_GLYPH);
+    close(
+        close_button.center().x,
+        right - ORIGINAL_ACTIONS_PADDING - ACTION_SIZE / 2.0,
+    );
+    let (_, message) = text("synthetic problem");
+    close(message.left(), left + ORIGINAL_INDENT);
+    close(message.top(), divider + BORDER + ORIGINAL_BODY_PADDING);
+}
+
+const SCROLLBAR_SIZE: f32 = 14.0;
+const CARET_ROOM: f32 = 1.0;
+const LONG_COLUMNS: usize = 200;
+
+#[test]
+fn minimap을_끈_편집기는_원본처럼_글을_overview_ruler_밑으로_잇되_커서는_그_왼쪽까지만_드러낸다() {
+    let long = "x".repeat(LONG_COLUMNS);
+    let (context, editor, mut store, view) = fixture(&long, false);
+    let mut presentation = options();
+    presentation.options.overview_colors = Some(overview_colors());
+    select(&mut store, view, vec![display_caret(long.len())]);
+    show(
+        &context,
+        &editor,
+        &mut store,
+        view,
+        &presentation,
+        Frame::at(0.0),
+    );
+    let mut frame = Frame::at(0.1);
+    frame.events.push(Event::Text("y".into()));
+    let shown = show(&context, &editor, &mut store, view, &presentation, frame);
+    let right = shown.geometry.rect.right();
+    let caret = shown.geometry.caret_rect(long.len() + 1).unwrap();
+    close(caret.right() + CARET_ROOM, right - SCROLLBAR_SIZE);
+    let clips = shown
+        .shapes
+        .iter()
+        .filter(|shape| {
+            matches!(&shape.shape, Shape::Text(text) if text.galley.job.text.contains("xx"))
+        })
+        .map(|shape| shape.clip_rect.right())
+        .collect::<Vec<_>>();
+    assert_eq!(clips, [right]);
+}
+
+#[test]
+fn minimap을_끈_편집기의_문제_위젯은_원본_zone_widget처럼_overview_ruler_왼쪽에서_끝난다() {
+    const CLOSE_GLYPH: &str = "\u{ea76}";
+    const ORIGINAL_ACTIONS_PADDING: f32 = 2.0;
+    const ACTION_SIZE: f32 = 22.0;
+    let (context, editor, mut store, view) = fixture("abc def\nnext", false);
+    let mut presentation = problem_options();
+    presentation.options.overview_colors = Some(overview_colors());
+    let mut provider = ProblemProvider::new(&store, view);
+    let mut frame = Frame::at(0.1);
+    frame.events.push(problem_key(true, false));
+    show_problems(
+        &context,
+        &editor,
+        &mut store,
+        view,
+        &presentation,
+        frame,
+        Some(&mut provider),
+    );
+    let shown = show_problems(
+        &context,
+        &editor,
+        &mut store,
+        view,
+        &presentation,
+        Frame::at(0.2),
+        Some(&mut provider),
+    );
+    let end = shown.geometry.rect.right() - SCROLLBAR_SIZE;
+    let borders = shown
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::LineSegment { points, stroke }
+                if stroke.color == DIAGNOSTIC_ERROR && points[0].y == points[1].y =>
+            {
+                Some(points[1].x)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(borders, [end; 3]);
+    let close_button = shown
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            Shape::Text(text) if text.galley.job.text == CLOSE_GLYPH => {
+                Some(text.galley.rect.translate(text.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .expect("the close button");
+    close(
+        close_button.center().x,
+        end - ORIGINAL_ACTIONS_PADDING - ACTION_SIZE / 2.0,
+    );
+}
+
+#[test]
+fn overview_ruler_띠를_누르면_원본처럼_커서가_그대로이고_화살표이며_넘치는_문서에서는_스크롤바를_끈다()
+ {
+    const TALL_LINES: usize = 40;
+    const DRAG: f32 = 30.0;
+    let mut presentation = options();
+    presentation.options.overview_colors = Some(overview_colors());
+    let button = |position, pressed| Event::PointerButton {
+        pos: position,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let x = SCREEN.x - SCROLLBAR_SIZE / 2.0;
+
+    let (context, editor, mut store, view) = fixture("abc def\nnext", false);
+    let on_text = pos2(x, LINE_HEIGHT * 1.5);
+    let mut cursor = egui::CursorIcon::Text;
+    for (index, events) in [
+        vec![Event::PointerMoved(on_text)],
+        vec![button(on_text, true)],
+        vec![button(on_text, false)],
+        Vec::new(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut frame = Frame::at(index as f64);
+        frame.events = events;
+        cursor = show(&context, &editor, &mut store, view, &presentation, frame).cursor;
+    }
+    assert_eq!(cursor, egui::CursorIcon::Default);
+    let selection = &store.views().get(view).unwrap().selection.selections[0];
+    assert_eq!((selection.anchor, selection.head), (0, 0));
+
+    let (context, editor, mut store, view) = fixture(&"line\n".repeat(TALL_LINES), false);
+    let slider = pos2(x, LINE_HEIGHT / 2.0);
+    for (index, events) in [
+        vec![Event::PointerMoved(slider)],
+        vec![button(slider, true)],
+        vec![Event::PointerMoved(slider + vec2(0.0, DRAG))],
+        vec![button(slider + vec2(0.0, DRAG), false)],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut frame = Frame::at(index as f64);
+        frame.events = events;
+        show(&context, &editor, &mut store, view, &presentation, frame);
+    }
+    let state = store.views().get(view).unwrap();
+    assert!(state.scroll.y > DRAG, "{}", state.scroll.y);
+    let selection = &state.selection.selections[0];
+    assert_eq!((selection.anchor, selection.head), (0, 0));
+}

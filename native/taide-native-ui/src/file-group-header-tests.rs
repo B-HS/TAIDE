@@ -13,6 +13,7 @@ const COUNT: usize = 12;
 const LABEL: &str = "main.rs src/main.rs 12";
 const SELECT_LABEL: &str = "Select src/main.rs";
 const HOVER: Color32 = Color32::DARK_BLUE;
+const FOCUS: Color32 = Color32::LIGHT_BLUE;
 const OUTSIDE: Pos2 = Pos2::new(200.0, 80.0);
 const TOLERANCE: f32 = 0.5;
 
@@ -102,6 +103,7 @@ impl Harness {
                         foreground: Color32::WHITE,
                         muted: Color32::GRAY,
                         hover: HOVER,
+                        focus: FOCUS,
                     },
                     icons,
                 )
@@ -260,17 +262,37 @@ fn 선택_가능한_머리는_pl_2_뒤에_checkbox를_두고_본문을_pl_1로_�
 }
 
 #[test]
-fn 행_hover와_본문_focus에_explorer_item_hover_배경을_그린다() {
-    let mut harness = Harness::new(false, None);
+fn 행_hover에만_explorer_item_hover_배경을_그리고_본문의_키보드_초점은_본문_둘레의_1px_테두리로_그린다()
+ {
+    let mut harness = Harness::new(false, Some(true));
     assert!(!has_hover_fill(
         &harness.frame(vec![Event::PointerMoved(OUTSIDE)])
     ));
     assert!(has_hover_fill(
         &harness.frame(vec![Event::PointerMoved(ROW.center())])
     ));
-    harness.frame(vec![Event::PointerMoved(OUTSIDE)]);
+    let mut harness = Harness::new(false, Some(true));
     harness.focus(Id::new("group"));
-    assert!(has_hover_fill(&harness.frame(Vec::new())));
+    let focused = harness.frame(Vec::new());
+    assert!(!has_hover_fill(&focused));
+    let body = node(&focused, LABEL).bounds().expect("body bounds");
+    let outlines = focused
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(shape)
+                if shape.stroke == egui::Stroke::new(1.0, FOCUS)
+                    && shape.fill == Color32::TRANSPARENT =>
+            {
+                Some(shape.rect.x_range())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        outlines,
+        [egui::Rangef::new(body.x0 as f32, body.x1 as f32)]
+    );
 }
 
 #[test]
@@ -288,4 +310,32 @@ fn 본문은_enter와_반복_아닌_space_누름마다_입력_순서대로_펼�
     assert_eq!(harness.output.toggles, vec![0, 1, 4]);
     assert!(harness.output.selections.is_empty());
     assert_eq!(harness.remaining, vec![key(Key::A, true, false)]);
+}
+
+#[test]
+fn 머리의_글은_원본_text_xs_16px_줄_상자를_행_세로_가운데에_두고_개수는_tabular_nums처럼_숫자마다_0의_폭을_쓴다()
+ {
+    let mut harness = Harness::new(false, None);
+    let output = harness.frame(Vec::new());
+    for text in [NAME, PATH, &COUNT.to_string()] {
+        let line = text_box(&output, text);
+        assert_eq!(line.height(), 16.0, "{text}");
+        assert_eq!(line.center().y, ROW.center().y, "{text}");
+    }
+    let area = Rect::from_min_size(Pos2::ZERO, egui::vec2(SCREEN[0], SCREEN[1]));
+    assert_eq!(
+        crate::button_audit::line_box_findings(&output, area),
+        Vec::<String>::new()
+    );
+    let zero = harness.context.fonts_mut(|fonts| {
+        fonts
+            .layout_no_wrap("0".into(), FontId::proportional(TEXT_SIZE), Color32::WHITE)
+            .size()
+            .x
+    });
+    let width = text_box(&output, &COUNT.to_string()).width();
+    assert!(
+        (width - zero * 2.0).abs() < 0.05,
+        "{width} for two of {zero}"
+    );
 }

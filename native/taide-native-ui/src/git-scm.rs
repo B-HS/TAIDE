@@ -9,8 +9,9 @@ use crate::commands::ShellIntent;
 use crate::intents::git::{Intent, RowKey, Section};
 use crate::modal::Composition;
 use crate::ui_button::{self, Size, Spec, Variant};
-use crate::ui_tokens::Tokens;
-use crate::{ui_dialog, ui_menu};
+use crate::ui_tokens::{RADIUS_SM, Tokens};
+use crate::{line_text, ui_dialog, ui_focus, ui_menu};
+use egui::emath::GuiRounding;
 use egui::{self, Color32, FontFamily, FontId, Id, Key, Rect, Sense, Stroke, Ui, pos2, vec2};
 use taide_model::error::{AppError, AppResult};
 use taide_model::git::{
@@ -29,6 +30,8 @@ const ROW_INDENT: f32 = 16.0;
 const PADDING_X: f32 = 8.0;
 const GAP: f32 = 6.0;
 const TEXT_SIZE: f32 = 12.0;
+const LINE_HEIGHT_RATIO: f32 = 4.0 / 3.0;
+const FIT_TOLERANCE: f32 = 0.1;
 const HEADER_TEXT_SIZE: f32 = 11.0;
 const CHEVRON_SIZE: f32 = 12.0;
 const EXPANDED_ANGLE: f32 = FRAC_PI_2;
@@ -40,7 +43,6 @@ const LETTER_WIDTH: f32 = 12.0;
 const ACTION_SIZE: f32 = 16.0;
 const ACTION_ICON_SIZE: f32 = 12.0;
 const ACTION_GAP: f32 = 2.0;
-const ACTION_RADIUS: u8 = 2;
 const DIRECTORY_OPACITY: f32 = 0.7;
 const EMPTY_PADDING_Y: f32 = 6.0;
 const NOTICE_TEXT_SIZE: f32 = 14.0;
@@ -69,6 +71,7 @@ const STASH_APPLY_HEIGHT: f32 = 20.0;
 const STASH_DROP_SIZE: f32 = 22.0;
 const COMMIT_PADDING_Y: f32 = 6.0;
 const COMMIT_GAP: f32 = 6.0;
+const TEXTAREA_BASELINE_SPACE: f32 = 4.75;
 const COMMIT_ROWS: usize = 3;
 const COMMIT_LINE_HEIGHT: f32 = 16.0;
 const COMMIT_INPUT_PADDING_LEFT: i8 = 8;
@@ -77,10 +80,12 @@ const COMMIT_INPUT_PADDING_Y: i8 = 6;
 const INPUT_RADIUS: u8 = 4;
 const AI_BUTTON_INSET: f32 = 6.0;
 const REASON_TEXT_SIZE: f32 = 11.0;
+const REASON_LINE_HEIGHT: f32 = 16.5;
 const STAGE_ALL_ID: &str = "git-stage-all-confirmation";
 const GRAPH_MIN_HEIGHT: f32 = 120.0;
 const GRAPH_RESIZE_COMMIT_DELAY: Duration = Duration::from_millis(120);
 const GRAPH_SEPARATOR_ID: &str = "git-graph-separator";
+const GRAPH_SHARE_ID: &str = "git-graph-share";
 const GRAPH_KEYBOARD_STEP: f32 = 0.05;
 const HEADER_TRACKING_EM: f32 = 0.025;
 pub const ARROWS: egui::EventFilter = egui::EventFilter {
@@ -149,7 +154,7 @@ pub struct Appearance {
     pub error: Color32,
     input: Color32,
     input_border: Color32,
-    focus_border: Color32,
+    pub focus_border: Color32,
     pub lanes: [Color32; LANE_COLOR_COUNT],
     pub ref_branch: Color32,
 }
@@ -221,6 +226,7 @@ pub struct Panel {
     graph_menu: Option<String>,
     tag: Option<TagDialog>,
     graph_height: Option<f32>,
+    graph_resizes: u64,
 }
 
 impl Panel {
@@ -277,6 +283,7 @@ impl Panels {
             graph_menu: None,
             tag: None,
             graph_height: None,
+            graph_resizes: 0,
         };
         match self.entries.entry(slot.clone()) {
             Entry::Occupied(entry) if entry.get().project == *project => entry.into_mut(),
@@ -312,6 +319,7 @@ impl Panels {
         panel.collapsed = panel.collapsed.toggled(section);
         if section == Section::Graph {
             panel.graph_height = None;
+            panel.graph_resizes += 1;
         }
         panel.collapsed
     }
@@ -473,6 +481,7 @@ impl Panels {
         let panel = self.panel_mut(project, slot)?;
         if height.is_some() {
             panel.graph_height = height;
+            panel.graph_resizes += 1;
         }
         if panel.collapsed.is_collapsed(Section::Graph) != height.is_none() {
             panel.collapsed = panel.collapsed.toggled(Section::Graph);
@@ -588,8 +597,9 @@ impl View<'_> {
             .show(&response, label, side, self.tooltip_appearance);
         if is_enabled && response.hovered() {
             ui.painter()
-                .rect_filled(bounds, ACTION_RADIUS, self.appearance.hover);
+                .rect_filled(bounds, RADIUS_SM, self.appearance.hover);
         }
+        self.paint_focus(ui, &response, bounds);
         let opacity = if is_enabled { 1.0 } else { DISABLED_OPACITY };
         icons.paint_git_icon(
             ui,
@@ -602,6 +612,17 @@ impl View<'_> {
             ui.memory_mut(|memory| memory.set_focus_lock_filter(id, ARROWS));
         }
         Ok(is_enabled && response.clicked())
+    }
+
+    /// The browser's outline of a keyboard-focused button without a focus style of its own.
+    pub(crate) fn paint_focus(&self, ui: &Ui, response: &egui::Response, bounds: Rect) {
+        ui_focus::paint_outline(
+            ui,
+            response,
+            bounds,
+            RADIUS_SM,
+            self.appearance.focus_border,
+        );
     }
 
     fn selected(&self) -> &[RowKey] {
@@ -661,6 +682,7 @@ impl crate::git_branch::BranchView for View<'_> {
             muted: appearance.muted,
             hover: appearance.hover,
             accent: appearance.accent,
+            focus_border: appearance.focus_border,
             button_hover_foreground: appearance.button_hover_foreground,
         }
     }
@@ -730,28 +752,30 @@ fn commit_box(
     let width = (available.width() - 2.0 * PADDING_X).max(0.0);
     let gate = model::commit_gate(rows);
     let reason = (gate == model::CommitGate::BlockedByConflicts).then(|| {
-        ui.painter().layout(
+        let mut job = egui::text::LayoutJob::simple(
             view.text("git.commitBlockedByConflicts"),
             FontId::proportional(REASON_TEXT_SIZE),
             appearance.error,
             width,
-        )
+        );
+        for section in &mut job.sections {
+            section.format.line_height = Some(REASON_LINE_HEIGHT);
+        }
+        ui.painter().layout_job(job)
     });
     let input_height = COMMIT_ROWS as f32 * COMMIT_LINE_HEIGHT
         + 2.0 * (f32::from(COMMIT_INPUT_PADDING_Y) + BORDER_WIDTH);
     let reason_height = reason
         .as_ref()
         .map_or(0.0, |galley| galley.size().y + COMMIT_GAP);
-    let rect = Rect::from_min_size(
+    let reason_top =
+        available.top() + COMMIT_PADDING_Y + input_height + TEXTAREA_BASELINE_SPACE + COMMIT_GAP;
+    let button_top = reason_top + reason_height;
+    let rect = Rect::from_min_max(
         available.min,
-        vec2(
-            available.width(),
-            2.0 * COMMIT_PADDING_Y
-                + input_height
-                + COMMIT_GAP
-                + reason_height
-                + BUTTON_HEIGHT
-                + BORDER_WIDTH,
+        pos2(
+            available.right(),
+            button_top + BUTTON_HEIGHT + COMMIT_PADDING_Y + BORDER_WIDTH,
         ),
     );
     ui.painter().rect_filled(rect, 0.0, appearance.sidebar);
@@ -812,8 +836,9 @@ fn commit_box(
         for section in &mut job.sections {
             section.format.line_height = Some(COMMIT_LINE_HEIGHT);
         }
-        ui.fonts_mut(|fonts| fonts.layout_job(job))
+        line_text::centered(ui.fonts_mut(|fonts| fonts.layout_job(job)))
     };
+    let tokens = Tokens::resolve(ui.ctx());
     let mut field = ui.new_child(egui::UiBuilder::new().max_rect(padding_box));
     let edited = crate::ui_scroll::show_default(
         &mut field,
@@ -830,6 +855,16 @@ fn commit_box(
                 bottom: COMMIT_INPUT_PADDING_Y,
             }),
         |ui| {
+            let mut placeholder = egui::text::LayoutJob::simple(
+                view.text("git.commitMessagePlaceholder"),
+                font.clone(),
+                tokens.placeholder(),
+                ui.available_width(),
+            );
+            for section in &mut placeholder.sections {
+                section.format.line_height = Some(COMMIT_LINE_HEIGHT);
+            }
+            let placeholder = line_text::centered(ui.painter().layout_job(placeholder));
             ui.add(
                 egui::TextEdit::multiline(&mut message)
                     .id(input_id)
@@ -840,12 +875,7 @@ fn commit_box(
                     .min_size(vec2(0.0, COMMIT_ROWS as f32 * COMMIT_LINE_HEIGHT))
                     .font(font.clone())
                     .layouter(&mut layouter)
-                    .hint_text(
-                        egui::RichText::new(view.text("git.commitMessagePlaceholder"))
-                            .font(font.clone())
-                            .line_height(Some(COMMIT_LINE_HEIGHT))
-                            .color(appearance.muted),
-                    ),
+                    .hint_text(placeholder),
             )
         },
     )
@@ -894,14 +924,15 @@ fn commit_box(
         }));
     }
 
-    let mut top = input.bottom() + COMMIT_GAP;
     if let Some(galley) = reason {
-        let height = galley.size().y;
-        ui.painter()
-            .galley(pos2(input.left(), top), galley, appearance.error);
-        top += height + COMMIT_GAP;
+        line_text::paint(
+            ui.painter(),
+            pos2(input.left(), reason_top),
+            galley,
+            appearance.error,
+        );
     }
-    let button = Rect::from_min_size(pos2(input.left(), top), vec2(width, BUTTON_HEIGHT));
+    let button = Rect::from_min_size(pos2(input.left(), button_top), vec2(width, BUTTON_HEIGHT));
     let label = view.text(if view.commit.is_committing {
         "git.committing"
     } else {
@@ -909,6 +940,7 @@ fn commit_box(
     });
     let spec = Spec::new(&label, Variant::Default, Size::Sm)
         .width(Some(width))
+        .backdrop(appearance.sidebar)
         .enabled(can_commit);
     if button_at(ui, button, view.mounted_id("git-commit"), &label, spec).clicked() {
         intents.push(request());
@@ -958,8 +990,12 @@ fn not_a_repository(ui: &mut Ui, view: &View<'_>, intents: &mut Vec<ShellIntent>
     );
     let message_height = message.size().y;
     let top = rect.center().y - (message_height + NOTICE_GAP + BUTTON_HEIGHT) / 2.0;
-    ui.painter()
-        .galley(pos2(rect.center().x, top), message, appearance.muted);
+    line_text::paint(
+        ui.painter(),
+        pos2(rect.center().x, top),
+        message,
+        appearance.muted,
+    );
     let row = Rect::from_min_size(
         pos2(rect.left(), top + message_height + NOTICE_GAP),
         vec2(rect.width(), BUTTON_HEIGHT),
@@ -998,7 +1034,8 @@ fn header(
     let center = rect.top() + (HEADER_HEIGHT - BORDER_WIDTH) / 2.0;
     let has_remote = status.is_some_and(|status| status.has_remote);
     let remote = view.remotes.first().map(|remote| {
-        ui.painter().layout_no_wrap(
+        Line::fixed(
+            ui,
             remote.name.clone(),
             FontId::proportional(REMOTE_TEXT_SIZE),
             appearance.muted,
@@ -1016,7 +1053,8 @@ fn header(
         .flatten()
         .filter(|(_, count)| *count > 0)
         .map(|(icon, count)| {
-            let text = ui.painter().layout_no_wrap(
+            let text = Line::fixed(
+                ui,
                 count.to_string(),
                 FontId::proportional(TEXT_SIZE),
                 appearance.foreground,
@@ -1025,8 +1063,8 @@ fn header(
         })
         .collect();
     let mut right = rect.right() - PADDING_X;
-    let remote_left = remote.as_ref().map(|galley| {
-        right -= galley.size().x;
+    let remote_left = remote.as_ref().map(|name| {
+        right -= name.width;
         let left = right;
         right -= REMOTE_MARGIN + GAP;
         left
@@ -1047,7 +1085,7 @@ fn header(
     };
     let counts_width: f32 = counts
         .iter()
-        .map(|(_, text)| COUNT_ICON_SIZE + COUNT_GAP + text.size().x + GAP)
+        .map(|(_, text)| COUNT_ICON_SIZE + COUNT_GAP + text.width + GAP)
         .sum();
     let mut left = rect.left() + PADDING_X;
     let branch = status.and_then(|status| status.branch.as_deref());
@@ -1077,12 +1115,8 @@ fn header(
             0.0,
         )?;
         left += COUNT_ICON_SIZE + COUNT_GAP;
-        let width = text.size().x;
-        ui.painter().galley(
-            pos2(left, center - text.size().y / 2.0),
-            text,
-            appearance.foreground,
-        );
+        let width = text.width;
+        text.paint(ui, left, center, appearance.foreground);
         left += width + GAP;
     }
     let can_stash = status.is_some_and(|status| !status.rows.is_empty());
@@ -1113,12 +1147,8 @@ fn header(
             intents.push(ShellIntent::Git(Intent::Sync(view.project.clone())));
         }
     }
-    if let (Some(galley), Some(left)) = (remote, remote_left) {
-        ui.painter().galley(
-            pos2(left, center - galley.size().y / 2.0),
-            galley,
-            appearance.muted,
-        );
+    if let (Some(name), Some(left)) = (remote, remote_left) {
+        name.paint(ui, left, center, appearance.muted);
     }
     let border = rect.bottom() - BORDER_WIDTH / 2.0;
     ui.painter().line_segment(
@@ -1206,6 +1236,7 @@ fn change_list(
     } else {
         0.0
     };
+    let subpixel = rect.top() - rect.top().round_to_pixels(changes.pixels_per_point());
     crate::ui_scroll::show_viewport(
         &mut changes,
         ("git-changes", view.slot),
@@ -1214,7 +1245,7 @@ fn change_list(
         |ui, viewport| -> AppResult<()> {
             ui.set_height(list_height + notice_height + stash_height);
             let x = ui.max_rect().x_range();
-            let top = ui.max_rect().top();
+            let top = ui.max_rect().top() + subpixel;
             let natural = |index: usize| top + index as f32 * ROW_HEIGHT;
             let at = |y: f32| Rect::from_x_y_ranges(x, y..=y + ROW_HEIGHT);
             let first = ((viewport.min.y / ROW_HEIGHT).floor().max(0.0) as usize).min(count);
@@ -1223,7 +1254,7 @@ fn change_list(
             let stash_top = top + list_height + notice_height;
             let clip = ui.clip_rect();
             let pinned_stash = at(stash_top
-                .max(clip.top())
+                .max(rect.top())
                 .min(stash_top + stash_height - ROW_HEIGHT));
             if let Some(target) = scroll_to {
                 let target = if target < count {
@@ -1240,7 +1271,7 @@ fn change_list(
                 .filter(|_| !range.is_empty())
                 .map(|index| {
                     let y = natural(index)
-                        .max(clip.top())
+                        .max(rect.top())
                         .min(top + list_height - ROW_HEIGHT);
                     (index, at(y))
                 });
@@ -1280,11 +1311,16 @@ fn change_list(
                 )?;
             }
             if sections.shows_no_changes {
-                ui.painter().text(
-                    pos2(x.min + PADDING_X, top + EMPTY_PADDING_Y),
-                    egui::Align2::LEFT_TOP,
+                Line::fixed(
+                    ui,
                     view.text("git.noChanges"),
                     FontId::proportional(TEXT_SIZE),
+                    appearance.muted,
+                )
+                .paint(
+                    ui,
+                    x.min + PADDING_X,
+                    top + EMPTY_PADDING_Y + line_box_height(TEXT_SIZE) / 2.0,
                     appearance.muted,
                 );
             }
@@ -1326,8 +1362,8 @@ fn change_list(
 
 const GRAPH_COLLAPSED_HEIGHT: f32 = ROW_HEIGHT;
 
-/// The graph pane's place below the change pane (`git-panel.tsx` vertical `Group`): its stored or
-/// dragged height, never under the minimum unless collapsed to its header, never over the panel.
+/// The graph pane's place below the change pane (`git-panel.tsx` vertical `Group`): its height, never
+/// under the minimum unless collapsed to its header, never over the panel.
 #[derive(Clone, Copy, Debug)]
 struct GraphLayout {
     separator: Rect,
@@ -1362,6 +1398,41 @@ fn keyboard_graph_height(height: f32, delta: f32, max: f32) -> f32 {
     snap_graph_height(height + delta, max)
 }
 
+#[derive(Clone, Copy)]
+struct GraphShare {
+    resizes: u64,
+    share: f32,
+}
+
+fn settled_graph_height(ui: &Ui, view: &View<'_>, max: f32) -> f32 {
+    let clamped = |height: f32| height.max(GRAPH_MIN_HEIGHT).min(max);
+    let id = view.mounted_id(GRAPH_SHARE_ID);
+    let resizes = view.panel.map_or(0, |panel| panel.graph_resizes);
+    if let Some(known) = ui
+        .data(|data| data.get_temp::<GraphShare>(id))
+        .filter(|known| known.resizes == resizes)
+    {
+        return clamped(known.share * max);
+    }
+    let height = clamped(
+        view.panel
+            .and_then(|panel| panel.graph_height)
+            .unwrap_or(view.graph.size),
+    );
+    if max > 0.0 {
+        ui.data_mut(|data| {
+            data.insert_temp(
+                id,
+                GraphShare {
+                    resizes,
+                    share: height / max,
+                },
+            );
+        });
+    }
+    height
+}
+
 fn graph_layout(
     ui: &Ui,
     view: &View<'_>,
@@ -1374,11 +1445,7 @@ fn graph_layout(
     let settled = if is_collapsed {
         GRAPH_COLLAPSED_HEIGHT.min(max)
     } else {
-        view.panel
-            .and_then(|panel| panel.graph_height)
-            .unwrap_or(view.graph.size)
-            .max(GRAPH_MIN_HEIGHT)
-            .min(max)
+        settled_graph_height(ui, view, max)
     };
     let height = ui
         .data(|data| data.get_temp::<f32>(separator_id))
@@ -1639,7 +1706,8 @@ impl List<'_, '_> {
         .layout(egui::Layout::top_down_justified(egui::Align::Min))
         .open_memory(is_opening.then_some(egui::SetOpenCommand::Bool(true)));
         let tokens = crate::ui_tokens::Tokens::resolve(ui.ctx());
-        ui_menu::show_context(ui_menu::popup(popup, &tokens), is_opening, |ui| {
+        let popup = ui_menu::popup(ui_menu::place_context(popup), &tokens);
+        ui_menu::show_context(popup, is_opening, |ui| {
             ui_menu::content(ui, |ui, entries| {
                 for entry in model::row_menu(target.section) {
                     let Some(action) = *entry else {
@@ -1720,16 +1788,112 @@ fn discard_dialog(
     }
 }
 
-fn truncated(ui: &Ui, text: String, font: FontId, color: Color32, width: f32) -> Arc<egui::Galley> {
-    let mut job = egui::text::LayoutJob::simple(text, font, color, width.max(0.0));
-    job.wrap.max_rows = 1;
-    job.wrap.break_anywhere = true;
-    job.wrap.overflow_character = Some(ELLIPSIS);
-    ui.painter().layout_job(job)
+fn line_box_height(size: f32) -> f32 {
+    2.0 * (size * LINE_HEIGHT_RATIO / 2.0).ceil()
 }
 
-pub(crate) fn heading(ui: &Ui, text: &str, color: Color32, width: f32) -> Arc<egui::Galley> {
-    let mut job = egui::text::LayoutJob::single_section(
+/// One text of an `items-center` flex row and the width the row gives it.
+pub(crate) struct Line {
+    galley: Arc<egui::Galley>,
+    pub(crate) width: f32,
+    is_cut: bool,
+}
+
+impl Line {
+    /// A `shrink-0` text at its natural width.
+    pub(crate) fn fixed(ui: &Ui, text: String, font: FontId, color: Color32) -> Self {
+        Self::laid_out(ui, text, egui::TextFormat::simple(font, color), None)
+    }
+
+    /// A `truncate` text the row leaves `available` for: at its natural width, or over all of
+    /// `available` ending in an ellipsis. WebKit cuts the text instead where the ellipsis itself does
+    /// not fit, so a text without any room shows nothing.
+    pub(crate) fn truncated(
+        ui: &Ui,
+        text: String,
+        font: FontId,
+        color: Color32,
+        available: f32,
+    ) -> Self {
+        Self::laid_out(
+            ui,
+            text,
+            egui::TextFormat::simple(font, color),
+            Some(available),
+        )
+    }
+
+    fn laid_out(
+        ui: &Ui,
+        text: String,
+        mut format: egui::TextFormat,
+        available: Option<f32>,
+    ) -> Self {
+        format.line_height = Some(line_box_height(format.font_id.size));
+        let layout = |text: String, max_width: f32| {
+            let mut job = egui::text::LayoutJob::single_section(text, format.clone());
+            job.wrap = egui::text::TextWrapping {
+                max_width,
+                max_rows: 1,
+                break_anywhere: true,
+                overflow_character: Some(ELLIPSIS),
+            };
+            ui.painter().layout_job(job)
+        };
+        let natural = layout(text.clone(), f32::INFINITY);
+        let width = natural.size().x + format.extra_letter_spacing;
+        let Some(available) = available
+            .map(|available| available.max(0.0))
+            .filter(|available| available + FIT_TOLERANCE < width)
+        else {
+            return Self {
+                galley: natural,
+                width,
+                is_cut: false,
+            };
+        };
+        let is_cut = available < layout(ELLIPSIS.into(), f32::INFINITY).size().x;
+        Self {
+            galley: if is_cut {
+                natural
+            } else {
+                layout(text, available)
+            },
+            width: available,
+            is_cut,
+        }
+    }
+
+    /// Paints the text from `left` in the vertical middle of the row at `center`.
+    pub(crate) fn paint(self, ui: &Ui, left: f32, center: f32, color: Color32) {
+        if self.width <= 0.0 {
+            return;
+        }
+        let position = pos2(left, center - self.galley.size().y / 2.0);
+        if !self.is_cut {
+            line_text::paint(ui.painter(), position, self.galley, color);
+            return;
+        }
+        let clip = ui.clip_rect();
+        let cut = Rect::from_x_y_ranges(left..=left + self.width, clip.y_range());
+        line_text::paint(
+            &ui.painter().with_clip_rect(cut.intersect(clip)),
+            position,
+            self.galley,
+            color,
+        );
+    }
+
+    /// Paints the text in the middle of a `justify-center` box around `center`.
+    pub(crate) fn paint_centered(self, ui: &Ui, center: egui::Pos2, color: Color32) {
+        let left = center.x - self.width / 2.0;
+        self.paint(ui, left, center.y, color);
+    }
+}
+
+pub(crate) fn heading(ui: &Ui, text: &str, color: Color32, available: f32) -> Line {
+    Line::laid_out(
+        ui,
         text.to_uppercase(),
         egui::TextFormat {
             extra_letter_spacing: HEADER_TEXT_SIZE * HEADER_TRACKING_EM,
@@ -1738,14 +1902,41 @@ pub(crate) fn heading(ui: &Ui, text: &str, color: Color32, width: f32) -> Arc<eg
                 color,
             )
         },
-    );
-    job.wrap = egui::text::TextWrapping {
-        max_width: width.max(0.0),
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some(ELLIPSIS),
-    };
-    ui.painter().layout_job(job)
+        Some(available),
+    )
+}
+
+/// `GitSectionCountBadge`: the pill from `left` around the row's `center`, measured first so a title
+/// before it can shrink.
+pub(crate) struct CountBadge {
+    count: Line,
+    pub(crate) width: f32,
+}
+
+impl CountBadge {
+    pub(crate) fn new(ui: &Ui, count: usize, color: Color32) -> Self {
+        let count = Line::fixed(
+            ui,
+            count.to_string(),
+            FontId::proportional(BADGE_TEXT_SIZE),
+            color,
+        );
+        Self {
+            width: (count.width + 2.0 * BADGE_PADDING_X).max(BADGE_HEIGHT),
+            count,
+        }
+    }
+
+    pub(crate) fn paint(self, ui: &Ui, left: f32, center: f32, appearance: &Appearance) {
+        let badge = Rect::from_min_size(
+            pos2(left, center - BADGE_HEIGHT / 2.0),
+            vec2(self.width, BADGE_HEIGHT),
+        );
+        ui.painter()
+            .rect_filled(badge, BADGE_HEIGHT / 2.0, appearance.badge);
+        self.count
+            .paint_centered(ui, badge.center(), appearance.header);
+    }
 }
 
 fn header_action(section: Section) -> Option<(Icon, &'static str)> {
@@ -1768,10 +1959,10 @@ impl List<'_, '_> {
     ) -> AppResult<()> {
         let view = self.view;
         let center = rect.top() + (rect.height() + BORDER_WIDTH) / 2.0;
-        let response = ui.interact(rect, id, Sense::click());
         let action_id = id.with("group-action");
         let is_focus_within =
-            response.has_focus() || ui.memory(|memory| memory.has_focus(action_id));
+            ui.memory(|memory| memory.has_focus(id) || memory.has_focus(action_id));
+        let response = ui.interact(rect, id, Sense::click());
         let action = header_action(section)
             .filter(|_| is_focus_within || ui.rect_contains_pointer(rect))
             .map(|(icon, key)| {
@@ -1792,10 +1983,10 @@ impl List<'_, '_> {
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_expanded(!state.is_collapsed);
         });
-        let background = if is_focus_within {
-            appearance.focused
-        } else if ui.rect_contains_pointer(rect) {
+        let background = if ui.rect_contains_pointer(rect) {
             appearance.hover
+        } else if is_focus_within {
+            appearance.focused
         } else {
             appearance.sidebar
         };
@@ -1820,36 +2011,17 @@ impl List<'_, '_> {
                 EXPANDED_ANGLE
             },
         )?;
-        let count = ui.painter().layout_no_wrap(
-            state.count.to_string(),
-            FontId::proportional(BADGE_TEXT_SIZE),
-            appearance.header,
-        );
-        let badge_width = (count.size().x + 2.0 * BADGE_PADDING_X).max(BADGE_HEIGHT);
+        let badge = CountBadge::new(ui, state.count, appearance.header);
         let left = chevron.right() + GAP;
         let title = heading(
             ui,
             &title,
             appearance.header,
-            rect.right() - PADDING_X - trailing - badge_width - GAP - left,
+            rect.right() - PADDING_X - trailing - badge.width - GAP - left,
         );
-        let title_width = title.size().x;
-        ui.painter().galley(
-            pos2(left, center - title.size().y / 2.0),
-            title,
-            appearance.header,
-        );
-        let badge = Rect::from_min_size(
-            pos2(left + title_width + GAP, center - BADGE_HEIGHT / 2.0),
-            vec2(badge_width, BADGE_HEIGHT),
-        );
-        ui.painter()
-            .rect_filled(badge, BADGE_HEIGHT / 2.0, appearance.badge);
-        ui.painter().galley(
-            badge.center() - count.size() / 2.0,
-            count,
-            appearance.header,
-        );
+        let badge_left = left + title.width + GAP;
+        title.paint(ui, left, center, appearance.header);
+        badge.paint(ui, badge_left, center, appearance);
         if let Some((icon, key, button)) = action {
             let label = view.text(key);
             let pressed = ui.interact(button, action_id, Sense::click());
@@ -1863,8 +2035,9 @@ impl List<'_, '_> {
             );
             if pressed.hovered() {
                 ui.painter()
-                    .rect_filled(button, ACTION_RADIUS, view.appearance.selected);
+                    .rect_filled(button, RADIUS_SM, view.appearance.selected);
             }
+            view.paint_focus(ui, &pressed, button);
             icons.paint_git_icon(
                 ui,
                 Rect::from_center_size(button.center(), vec2(ACTION_ICON_SIZE, ACTION_ICON_SIZE)),
@@ -1946,10 +2119,10 @@ impl List<'_, '_> {
         });
         let is_hovered = ui.rect_contains_pointer(content);
         let is_selected = view.selected().contains(key);
-        let background = if is_focus_within {
-            Some(appearance.focused)
-        } else if is_hovered {
+        let background = if is_hovered {
             Some(appearance.hover)
+        } else if is_focus_within {
+            Some(appearance.focused)
         } else {
             is_selected.then_some(appearance.selected)
         };
@@ -2004,11 +2177,12 @@ impl List<'_, '_> {
                 );
                 let color = if pressed.hovered() {
                     ui.painter()
-                        .rect_filled(bounds, ACTION_RADIUS, appearance.button_hover);
+                        .rect_filled(bounds, RADIUS_SM, appearance.button_hover);
                     appearance.foreground
                 } else {
                     appearance.muted
                 };
+                view.paint_focus(ui, &pressed, bounds);
                 icons.paint_git_icon(
                     ui,
                     Rect::from_center_size(
@@ -2029,12 +2203,11 @@ impl List<'_, '_> {
                 left += ACTION_SIZE + ACTION_GAP;
             }
         } else {
-            ui.painter().text(
+            status_letter(
+                ui,
                 pos2(right - LETTER_WIDTH / 2.0, rect.center().y),
-                egui::Align2::CENTER_CENTER,
-                model::status_letter(change.kind),
-                FontId::new(TEXT_SIZE, crate::font_families::semibold(ui)),
-                appearance.status(change.kind),
+                change.kind,
+                appearance,
             );
         }
         paint_path(
@@ -2110,14 +2283,16 @@ impl List<'_, '_> {
             vec2(STASH_DROP_SIZE, STASH_DROP_SIZE),
         );
         let apply_label = view.text("git.stashApply");
-        let apply_text = ui.painter().layout_no_wrap(
+        let apply_color = appearance.foreground.gamma_multiply(opacity);
+        let apply_text = Line::fixed(
+            ui,
             apply_label.clone(),
             FontId::proportional(TEXT_SIZE),
-            appearance.foreground.gamma_multiply(opacity),
+            apply_color,
         );
         let apply = Rect::from_min_max(
             pos2(
-                drop.left() - GAP - apply_text.size().x - 2.0 * STASH_APPLY_PADDING_X,
+                drop.left() - GAP - apply_text.width - 2.0 * STASH_APPLY_PADDING_X,
                 center - STASH_APPLY_HEIGHT / 2.0,
             ),
             pos2(drop.left() - GAP, center + STASH_APPLY_HEIGHT / 2.0),
@@ -2127,31 +2302,23 @@ impl List<'_, '_> {
             vec2(HEADER_ICON_SIZE, HEADER_ICON_SIZE),
         );
         icons.paint_git_icon(ui, archive, Icon::Archive, appearance.foreground, 0.0)?;
-        let message = truncated(
+        Line::truncated(
             ui,
             entry.message.clone(),
             FontId::proportional(TEXT_SIZE),
             appearance.foreground,
             apply.left() - GAP - archive.right() - GAP,
-        );
-        ui.painter().galley(
-            pos2(archive.right() + GAP, center - message.size().y / 2.0),
-            message,
-            appearance.foreground,
-        );
+        )
+        .paint(ui, archive.right() + GAP, center, appearance.foreground);
         let applied = ui.interact(apply, id.with("apply"), sense);
         applied.widget_info(|| {
             egui::WidgetInfo::labeled(egui::WidgetType::Button, is_enabled, &apply_label)
         });
         if is_enabled && applied.hovered() {
-            ui.painter()
-                .rect_filled(apply, ACTION_RADIUS, appearance.badge);
+            ui.painter().rect_filled(apply, RADIUS_SM, appearance.badge);
         }
-        ui.painter().galley(
-            apply.center() - apply_text.size() / 2.0,
-            apply_text,
-            appearance.foreground,
-        );
+        view.paint_focus(ui, &applied, apply);
+        apply_text.paint_centered(ui, apply.center(), apply_color);
         let drop_label = view.text("git.stashDrop");
         let dropped = ui.interact(drop, id.with("drop"), sense);
         dropped.widget_info(|| {
@@ -2164,9 +2331,9 @@ impl List<'_, '_> {
             view.tooltip_appearance,
         );
         if is_enabled && dropped.hovered() {
-            ui.painter()
-                .rect_filled(drop, ACTION_RADIUS, appearance.badge);
+            ui.painter().rect_filled(drop, RADIUS_SM, appearance.badge);
         }
+        view.paint_focus(ui, &dropped, drop);
         icons.paint_git_icon(
             ui,
             Rect::from_center_size(drop.center(), vec2(HEADER_ICON_SIZE, HEADER_ICON_SIZE)),
@@ -2190,6 +2357,23 @@ impl List<'_, '_> {
     }
 }
 
+/// The semibold status letter in the middle of its `w-3 justify-center` box.
+pub(crate) fn status_letter(
+    ui: &Ui,
+    center: egui::Pos2,
+    kind: GitChangeKind,
+    appearance: &Appearance,
+) {
+    let color = appearance.status(kind);
+    Line::fixed(
+        ui,
+        model::status_letter(kind).to_string(),
+        FontId::new(TEXT_SIZE, crate::font_families::semibold(ui)),
+        color,
+    )
+    .paint_centered(ui, center, color);
+}
+
 fn paint_path(
     ui: &Ui,
     rect: Rect,
@@ -2200,24 +2384,21 @@ fn paint_path(
 ) {
     let font = FontId::new(TEXT_SIZE, FontFamily::Proportional);
     let directory_color = appearance.muted.gamma_multiply(DIRECTORY_OPACITY);
-    let natural = |text: &str, color| {
-        ui.painter()
-            .layout_no_wrap(text.into(), font.clone(), color)
-            .size()
-            .x
-    };
+    let center = rect.center().y;
     let available = (right - left).max(0.0);
-    let name_natural = natural(name, appearance.foreground);
+    let truncated =
+        |text: &str, color, width| Line::truncated(ui, text.to_owned(), font.clone(), color, width);
     let Some(directory) = directory else {
-        let name = truncated(ui, name.into(), font, appearance.foreground, available);
-        ui.painter().galley(
-            pos2(left, rect.center().y - name.size().y / 2.0),
-            name,
+        truncated(name, appearance.foreground, available).paint(
+            ui,
+            left,
+            center,
             appearance.foreground,
         );
         return;
     };
-    let directory_natural = natural(directory, directory_color);
+    let natural = |text: &str| truncated(text, appearance.foreground, f32::INFINITY).width;
+    let (name_natural, directory_natural) = (natural(name), natural(directory));
     let shared = (available - GAP).max(0.0);
     let total = name_natural + directory_natural;
     let name_width = if total <= shared || total == 0.0 {
@@ -2225,31 +2406,16 @@ fn paint_path(
     } else {
         shared * name_natural / total
     };
-    let name = truncated(
+    truncated(name, appearance.foreground, name_width).paint(
         ui,
-        name.into(),
-        font.clone(),
-        appearance.foreground,
-        name_width,
-    );
-    let directory = truncated(
-        ui,
-        directory.into(),
-        font,
-        directory_color,
-        (shared - name_width).max(0.0),
-    );
-    ui.painter().galley(
-        pos2(left, rect.center().y - name.size().y / 2.0),
-        name,
+        left,
+        center,
         appearance.foreground,
     );
-    ui.painter().galley(
-        pos2(
-            left + name_width + GAP,
-            rect.center().y - directory.size().y / 2.0,
-        ),
-        directory,
+    truncated(directory, directory_color, (shared - name_width).max(0.0)).paint(
+        ui,
+        left + name_width + GAP,
+        center,
         directory_color,
     );
 }

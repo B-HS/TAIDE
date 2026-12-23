@@ -162,6 +162,15 @@ fn disable_label_text_selection은_모든_테마_style의_label_선택을_끄고
     assert!(!context.global_style().interaction.selectable_labels);
 }
 
+#[test]
+fn disable_scroll_fade는_원본_scroll_container처럼_스크롤_영역_가장자리를_흐리지_않게_한다() {
+    let context = egui::Context::default();
+    disable_scroll_fade(&context);
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        assert_eq!(context.style_of(theme).spacing.scroll.fade.strength, 0.0);
+    }
+}
+
 const EDITOR_BASE_TOKENS: [(&str, &str); 12] = [
     ("editor.background", "#010203"),
     ("editor.foreground", "#111213"),

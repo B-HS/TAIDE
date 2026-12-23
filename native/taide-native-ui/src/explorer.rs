@@ -10,7 +10,9 @@ use taide_model::tree::{TreeEntryKind, TreeRow, TreeRowPage};
 
 use crate::explorer_git_decorations::Decoration;
 use crate::icons::glyphs::{FileColor, Glyph, file, folder};
+use crate::line_text;
 use crate::ui_menu;
+use crate::ui_tokens::{BORDER_WIDTH, RADIUS_SM, Tokens, paint_disc};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClipboardMode {
@@ -158,7 +160,7 @@ impl SearchAppearance {
 
 const ROW_HEIGHT: f32 = 22.0;
 const ROW_RIGHT_PADDING: f32 = 8.0;
-const GIT_BADGE_GAP: f32 = 4.0;
+const GIT_BADGE_GAP: f32 = 8.0;
 const GIT_DIRECTORY_DOT_RADIUS: f32 = 3.0;
 const MISSING_PADDING_X: f32 = 16.0;
 const MISSING_GAP: f32 = 8.0;
@@ -166,6 +168,8 @@ const MISSING_ICON_SIZE: f32 = 20.0;
 const MISSING_LINE_HEIGHT: f32 = 16.0;
 const ROW_INDENT: f32 = 12.0;
 const ROW_FONT_SIZE: f32 = 12.0;
+const ROW_TEXT_LINE_HEIGHT: f32 = 16.0;
+const DRAFT_PADDING_X: i8 = 4;
 const CHEVRON_SLOT_SIZE: f32 = 16.0;
 const CHEVRON_SIZE: f32 = 12.0;
 const ROW_ICON_SIZE: f32 = 14.0;
@@ -176,8 +180,9 @@ const HEADER_HEIGHT: f32 = 32.0;
 const HEADER_PADDING: f32 = 8.0;
 const HEADER_GAP: f32 = 4.0;
 const HEADER_FONT_SIZE: f32 = 12.0;
+const HEADER_LINE_HEIGHT: f32 = 16.0;
 const HEADER_TRACKING_EM: f32 = 0.025;
-const HEADER_BORDER: f32 = 1.0;
+const HEADER_CONTENT_HEIGHT: f32 = HEADER_HEIGHT - BORDER_WIDTH;
 const TOOLBAR_TRANSITION_SECONDS: f32 = 0.15;
 const TYPEAHEAD_RESET_SECONDS: f64 = 0.7;
 const SHORTCUT_NEW_FILE: &str = "⌘N";
@@ -473,6 +478,36 @@ fn paint_row_icon(
     }
 }
 
+fn paint_decoration(
+    ui: &Ui,
+    row_rect: egui::Rect,
+    kind: TreeEntryKind,
+    decoration: Decoration,
+    color: Color32,
+) -> f32 {
+    let right = row_rect.right() - ROW_RIGHT_PADDING;
+    if kind == TreeEntryKind::Directory {
+        let center = egui::pos2(right - GIT_DIRECTORY_DOT_RADIUS, row_rect.center().y);
+        paint_disc(ui.painter(), center, GIT_DIRECTORY_DOT_RADIUS, color);
+        return center.x - GIT_DIRECTORY_DOT_RADIUS;
+    }
+    let mut badge = egui::text::LayoutJob::simple_singleline(
+        decoration.badge().into(),
+        egui::FontId::proportional(ROW_FONT_SIZE),
+        color,
+    );
+    for section in &mut badge.sections {
+        section.format.line_height = Some(ROW_TEXT_LINE_HEIGHT);
+    }
+    let galley = ui.painter().layout_job(badge);
+    let position = egui::pos2(
+        right - galley.size().x,
+        row_rect.center().y - galley.size().y / 2.0,
+    );
+    line_text::paint(ui.painter(), position, galley, color);
+    position.x
+}
+
 pub struct RenameDraft {
     pub row: TreeRow,
     pub name: String,
@@ -486,6 +521,34 @@ pub struct CreateDraft {
     pub input: RenameDraft,
 }
 
+#[derive(Clone, Copy)]
+struct DraftColors {
+    background: Color32,
+    border: Color32,
+    focus_border: Color32,
+    foreground: Color32,
+}
+
+impl DraftColors {
+    fn new(ui: &Ui, appearance: Option<&Appearance>) -> Self {
+        let visuals = ui.visuals();
+        appearance.map_or(
+            Self {
+                background: visuals.text_edit_bg_color(),
+                border: visuals.widgets.inactive.bg_stroke.color,
+                focus_border: visuals.selection.stroke.color,
+                foreground: visuals.text_color(),
+            },
+            |appearance| Self {
+                background: appearance.search.input_background,
+                border: appearance.search.input_border,
+                focus_border: appearance.search.focus_border,
+                foreground: appearance.search.foreground,
+            },
+        )
+    }
+}
+
 struct DraftOutput {
     response: Response,
     commit: bool,
@@ -493,7 +556,14 @@ struct DraftOutput {
 }
 
 impl RenameDraft {
-    fn show(&mut self, ui: &mut Ui, locale: &ResolvedLocale, id: Id, pending: bool) -> DraftOutput {
+    fn show(
+        &mut self,
+        ui: &mut Ui,
+        locale: &ResolvedLocale,
+        id: Id,
+        pending: bool,
+        colors: DraftColors,
+    ) -> DraftOutput {
         let owns_focus = ui.memory(|memory| memory.has_focus(id));
         let mut ime_frame = false;
         let mut enter_pressed = false;
@@ -535,14 +605,41 @@ impl RenameDraft {
         }
         let commit = enter_pressed && !self.composing && !ime_frame;
         let escape = escape_pressed && !self.composing && !ime_frame;
+        let line = line_text::InputLine {
+            font: egui::FontId::proportional(ROW_FONT_SIZE),
+            line_height: ROW_HEIGHT - BORDER_WIDTH * 2.0,
+            color: colors.foreground,
+            align: egui::Align::Min,
+        };
+        let border = if owns_focus || self.focus {
+            colors.focus_border
+        } else {
+            colors.border
+        };
+        let padding = egui::Margin::symmetric(DRAFT_PADDING_X, 0);
+        let frame = egui::Frame::NONE
+            .fill(colors.background)
+            .stroke(egui::Stroke::new(BORDER_WIDTH, border))
+            .corner_radius(RADIUS_SM)
+            .inner_margin(padding);
+        let width = (ui.available_width() - ROW_RIGHT_PADDING).max(0.0);
+        let hint = line.placeholder(
+            ui,
+            &crate::presentation::message(locale, "explorer.entryNamePlaceholder", &[]),
+            Tokens::resolve(ui.ctx()).placeholder(),
+            width - frame.total_margin().sum().x,
+        );
+        let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, _: f32| {
+            line.text(ui, buffer.as_str().to_owned())
+        };
         let mut output = egui::TextEdit::singleline(&mut self.name)
             .id(id)
-            .desired_width(ui.available_width())
-            .hint_text(crate::presentation::message(
-                locale,
-                "explorer.entryNamePlaceholder",
-                &[],
-            ))
+            .font(line.font.clone())
+            .desired_width(width)
+            .margin(padding)
+            .frame(frame)
+            .hint_text(hint)
+            .layouter(&mut layouter)
             .show(ui);
         let response = output.response.response;
         if self.focus && ui.is_enabled() {
@@ -1122,8 +1219,8 @@ impl Explorer {
         icons: RowIcons<'_>,
     ) -> Output {
         let mut output = Output::empty();
-        let border = Some(icons.appearance.header_border);
-        self.header(ui, project, None, locale, border, &mut output);
+        let appearance = Some(icons.appearance);
+        self.header(ui, project, None, locale, appearance, &mut output);
         let area = ui.available_rect_before_wrap();
         let width = (area.width() - MISSING_PADDING_X * 2.0).max(0.0);
         let text = |text: String| {
@@ -1181,9 +1278,15 @@ impl Explorer {
         }
         for line in std::iter::once(message).chain(root) {
             let row = next(line.size().y);
-            crate::centered_stack::place(ui, row, |ui| ui.add(egui::Label::new(line)));
+            crate::centered_stack::place(ui, row, |ui| ui.add(line_text::Label::new(line)));
         }
         let row = next(MISSING_LINE_HEIGHT);
+        let reopen = line_text::centered(egui::WidgetText::from(reopen).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            width,
+            egui::TextStyle::Button,
+        ));
         output.reopen = Some(crate::centered_stack::place(ui, row, |ui| {
             ui.spacing_mut().button_padding = egui::Vec2::ZERO;
             ui.spacing_mut().interact_size.y = MISSING_LINE_HEIGHT;
@@ -1226,8 +1329,8 @@ impl Explorer {
             self.typeahead_deadline = None;
         }
         let mut output = Output::empty();
-        let border = icons.as_ref().map(|icons| icons.appearance.header_border);
-        self.header(ui, project, Some(page), locale, border, &mut output);
+        let appearance = icons.as_ref().map(|icons| icons.appearance);
+        self.header(ui, project, Some(page), locale, appearance, &mut output);
         self.render_rows(ui, project, page, locale, icons, output)
     }
 
@@ -1237,7 +1340,7 @@ impl Explorer {
         project: &ProjectId,
         page: Option<&TreeRowPage>,
         locale: &ResolvedLocale,
-        border: Option<Color32>,
+        appearance: Option<&Appearance>,
         output: &mut Output,
     ) {
         let tree_id = Id::new(("native-tree-focus", project));
@@ -1255,10 +1358,29 @@ impl Explorer {
             is_toolbar_visible,
             TOOLBAR_TRANSITION_SECONDS,
         );
+        let visuals = ui.visuals();
+        let toolbar_colors = appearance.map_or(
+            crate::explorer_toolbar::Colors {
+                icon: visuals.weak_text_color(),
+                hovered_icon: visuals.text_color(),
+                hover: visuals.widgets.hovered.weak_bg_fill,
+                focus: visuals.selection.stroke.color,
+            },
+            |appearance| crate::explorer_toolbar::Colors {
+                icon: appearance.muted,
+                hovered_icon: appearance.foreground,
+                hover: appearance.item_hover,
+                focus: appearance.search.focus_border,
+            },
+        );
+        let border = appearance.map_or(
+            visuals.widgets.noninteractive.bg_stroke.color,
+            |appearance| appearance.header_border,
+        );
         ui.spacing_mut().item_spacing.y = 0.0;
         let header = ui.horizontal(|ui| {
             let width = ui.available_width();
-            ui.set_min_size(egui::vec2(width, HEADER_HEIGHT));
+            ui.set_min_size(egui::vec2(width, HEADER_CONTENT_HEIGHT));
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.add_space(HEADER_PADDING);
             let toolbar_width = crate::explorer_toolbar::WIDTH;
@@ -1269,13 +1391,24 @@ impl Explorer {
                 .clone()
                 .unwrap_or_else(|| crate::presentation::message(locale, "explorer.title", &[]));
             let family = crate::font_families::medium(ui);
-            crate::theme_editor::leading_label(
-                ui,
-                egui::vec2(caption_width, HEADER_HEIGHT),
-                egui::RichText::new(caption.to_uppercase())
-                    .size(HEADER_FONT_SIZE)
-                    .family(family)
-                    .extra_letter_spacing(HEADER_FONT_SIZE * HEADER_TRACKING_EM),
+            let caption_size = egui::vec2(caption_width, HEADER_CONTENT_HEIGHT);
+            ui.allocate_ui_with_layout(
+                caption_size,
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_min_size(caption_size);
+                    ui.add(
+                        line_text::Label::new(
+                            egui::RichText::new(caption.to_uppercase())
+                                .size(HEADER_FONT_SIZE)
+                                .line_height(Some(HEADER_LINE_HEIGHT))
+                                .family(family)
+                                .extra_letter_spacing(HEADER_FONT_SIZE * HEADER_TRACKING_EM),
+                        )
+                        .truncate()
+                        .show_tooltip_when_elided(false),
+                    )
+                },
             );
             ui.add_space(HEADER_GAP);
             ui.spacing_mut().item_spacing.x = crate::explorer_toolbar::GAP;
@@ -1290,6 +1423,7 @@ impl Explorer {
                     key,
                     Id::new(("native-explorer-toolbar", project, key)),
                     toolbar_opacity,
+                    toolbar_colors,
                     locale,
                 );
                 if response.clicked() {
@@ -1308,12 +1442,10 @@ impl Explorer {
         });
         ui.painter().hline(
             header.response.rect.x_range(),
-            header.response.rect.bottom() - HEADER_BORDER / 2.0,
-            egui::Stroke::new(
-                HEADER_BORDER,
-                border.unwrap_or(ui.visuals().widgets.noninteractive.bg_stroke.color),
-            ),
+            header.response.rect.bottom() + BORDER_WIDTH / 2.0,
+            egui::Stroke::new(BORDER_WIDTH, border),
         );
+        ui.add_space(BORDER_WIDTH);
     }
 
     fn render_rows(
@@ -1442,6 +1574,7 @@ impl Explorer {
         {
             area = area.vertical_scroll_offset(offset);
         }
+        let draft_colors = DraftColors::new(ui, icons.as_ref().map(|icons| icons.appearance));
         let mut start_rename = None;
         let mut context_create = None;
         let mut commit = false;
@@ -1478,6 +1611,7 @@ impl Explorer {
                                 locale,
                                 create_input,
                                 self.pending_create.is_some(),
+                                draft_colors,
                             );
                             commit |= result.commit;
                             cancel |= result.cancel;
@@ -1519,6 +1653,7 @@ impl Explorer {
                                     locale,
                                     Id::new(("native-rename-input", project, &mount, &row.path)),
                                     self.pending.is_some(),
+                                    draft_colors,
                                 );
                                 commit |= result.commit;
                                 cancel |= result.cancel;
@@ -1573,50 +1708,30 @@ impl Explorer {
                                 &mut output.icon_error,
                             );
                             output.icons.insert(row.path.clone(), icon);
-                            let name = egui::RichText::new(&row.name).size(ROW_FONT_SIZE);
-                            match decoration {
-                                Some((decoration, color)) => {
-                                    let right = row_rect.right() - ROW_RIGHT_PADDING;
-                                    let badge_left = if row.kind == TreeEntryKind::Directory {
-                                        let center = egui::pos2(
-                                            right - GIT_DIRECTORY_DOT_RADIUS,
-                                            row_rect.center().y,
-                                        );
-                                        ui.painter().circle_filled(
-                                            center,
-                                            GIT_DIRECTORY_DOT_RADIUS,
-                                            color,
-                                        );
-                                        center.x - GIT_DIRECTORY_DOT_RADIUS
-                                    } else {
-                                        ui.painter()
-                                            .text(
-                                                egui::pos2(right, row_rect.center().y),
-                                                egui::Align2::RIGHT_CENTER,
-                                                decoration.badge(),
-                                                egui::FontId::proportional(ROW_FONT_SIZE),
-                                                color,
-                                            )
-                                            .left()
-                                    };
-                                    let width =
-                                        (badge_left - GIT_BADGE_GAP - ui.cursor().left()).max(0.0);
-                                    ui.allocate_ui_with_layout(
-                                        egui::vec2(width, ROW_HEIGHT),
-                                        egui::Layout::left_to_right(egui::Align::Center),
-                                        |ui| {
-                                            ui.add(
-                                                egui::Label::new(name.color(color))
-                                                    .selectable(false)
-                                                    .truncate(),
-                                            )
-                                        },
-                                    );
-                                }
-                                None => {
-                                    ui.add(egui::Label::new(name).selectable(false).truncate());
-                                }
+                            let mut name = egui::RichText::new(&row.name)
+                                .size(ROW_FONT_SIZE)
+                                .line_height(Some(ROW_TEXT_LINE_HEIGHT));
+                            let mut name_right = row_rect.right() - ROW_RIGHT_PADDING;
+                            if let Some((decoration, color)) = decoration {
+                                name = name.color(color);
+                                name_right =
+                                    paint_decoration(ui, row_rect, row.kind, decoration, color)
+                                        - GIT_BADGE_GAP;
                             }
+                            let name_size =
+                                egui::vec2((name_right - ui.cursor().left()).max(0.0), ROW_HEIGHT);
+                            ui.allocate_ui_with_layout(
+                                name_size,
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        line_text::Label::new(name)
+                                            .selectable(false)
+                                            .truncate()
+                                            .show_tooltip_when_elided(false),
+                                    )
+                                },
+                            );
                             response.widget_info(|| {
                                 egui::WidgetInfo::selected(
                                     egui::WidgetType::Button,

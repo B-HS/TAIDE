@@ -2022,15 +2022,16 @@ fn 실제_app_탐색기_머리_제목은_원본_px_2_font_medium_tracking_wide�
         .unwrap();
     let new_file = presentation::message(&application.locale, "explorer.newFile", &[]);
     let toolbar = node_rect(&output, &new_file, egui::Rect::EVERYTHING).unwrap();
-    let header_top = toolbar.center().y - ORIGINAL_EXPLORER_HEADER_PX / 2.0;
+    let content_center = (ORIGINAL_EXPLORER_HEADER_PX - CSS_BORDER_WIDTH) / 2.0;
+    let header_top = toolbar.center().y - content_center;
     let mut failures = Vec::new();
     if (text.left() - (rail + ORIGINAL_EXPLORER_HEADER_PADDING_X)).abs() > PIXEL_SNAP_TOLERANCE {
         failures.push(format!("caption {text:?} does not start at rail + px-2"));
     }
-    if (text.center().y - (header_top + ORIGINAL_EXPLORER_HEADER_PX / 2.0)).abs()
-        > PIXEL_SNAP_TOLERANCE
-    {
-        failures.push(format!("caption {text:?} is not centered in h-8"));
+    if (text.center().y - (header_top + content_center)).abs() > PIXEL_SNAP_TOLERANCE {
+        failures.push(format!(
+            "caption {text:?} is not centered above the border of h-8"
+        ));
     }
     let medium = egui::FontFamily::Name(taide_native_ui::font_families::MEDIUM_FAMILY.into());
     assert!(

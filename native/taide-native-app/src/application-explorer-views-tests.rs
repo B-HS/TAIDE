@@ -796,7 +796,7 @@ fn 실제_app_사이드바_보기_전환_줄은_원본_h_9_border_b처럼_파일
     let new_file = label(application, "explorer.newFile");
     let (_, toolbar) =
         labeled(&output, &new_file, egui::Rect::EVERYTHING).expect("the files header toolbar");
-    let header_top = toolbar.center().y - ORIGINAL_FILES_HEADER_PX / 2.0;
+    let header_top = toolbar.center().y - (ORIGINAL_FILES_HEADER_PX - CSS_BORDER_WIDTH) / 2.0;
     if header_top != switch.bottom() {
         failures.push(format!(
             "files header top {header_top} instead of the switch bottom {}",

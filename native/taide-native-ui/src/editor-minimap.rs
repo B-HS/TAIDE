@@ -69,6 +69,7 @@ pub(crate) fn measure(
         document.rope.len_lines(),
         appearance,
         options.folding,
+        options.gutter,
     );
     let character_width = ui
         .painter()

@@ -11,10 +11,11 @@ use taide_native_editor::diff_moves::{self, LineMapping, MovedText};
 use taide_native_editor::diff_refine::{self, LineRange, RangeMapping};
 use taide_native_editor::document::{DocumentId, VirtualKey, VirtualSide};
 use taide_native_editor::document_symbols::{DocumentSymbols, Symbol, SymbolKind};
+use taide_native_editor::language_configuration::UntokenizedLines;
 use taide_native_editor::sticky_model::StickyModel;
 use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::view::{ScrollPosition, Selection, SelectionSet, ViewId, ViewKey};
-use taide_native_ui::diff_view::{self, Colors, Hunk, Output, Request, Revert, Tokens};
+use taide_native_ui::diff_view::{self, Colors, Hunk, Output, Request, Revert, SideSyntax, Tokens};
 use taide_native_ui::editor_sticky_scroll::EditorStickyColors;
 use taide_native_ui::editor_surface::{
     EditorAppearance, EditorPresentation, EditorTokens, ExtraZone, NativeEditor,
@@ -94,6 +95,10 @@ struct NoTokens;
 impl Tokens for NoTokens {
     fn tokens(&mut self, _: &EditorStore, _: DocumentId) -> Option<EditorTokens<'_>> {
         None
+    }
+
+    fn side(&mut self, _: DocumentId) -> Box<dyn SideSyntax + '_> {
+        Box::new(UntokenizedLines)
     }
 }
 
@@ -940,42 +945,42 @@ fn 줄바꿈을_넘는_문자_변경은_줄_끝까지_채우고_빈_범위는_3p
     let (shown, painted) = fixture.frame(Vec::new());
     let original = shown.original.as_ref().expect("원본 편집기");
     let marks = filled_rects(&painted, COLORS.removed_text);
-    assert_eq!(marks.len(), 1);
+    assert_eq!(marks.len(), 2, "테두리와 그 아래 배경이 겹칩니다");
+    assert_eq!(marks[0], marks[1]);
     assert_eq!(marks[0].width(), EMPTY_CHANGE_WIDTH);
     assert!(original.geometry.content_rect.contains(marks[0].center()));
 }
 
 #[test]
-fn 바뀐_줄은_lane_칸에_더하기_빼기_표시와_gutter_배경을_양쪽_모드에서_그린다() {
+fn 바뀐_줄은_lane_칸에_더하기_빼기_표시를_양쪽_모드에서_그리고_gutter는_원본_캡처처럼_칠하지_않는다()
+ {
     let mut fixture = Fixture::new(WIDE);
     fixture.frame(Vec::new());
     let (shown, painted) = fixture.frame(Vec::new());
     let texts = painted_texts(&painted);
     assert_eq!(count(&texts, INSERT_CODICON), 2);
     assert_eq!(count(&texts, REMOVE_CODICON), 2);
-    let gutter = shown.modified.geometry.gutter_rect;
-    assert!(gutter.width() > 0.0);
-    assert!(
-        filled_rects(&painted, COLORS.inserted_line)
-            .iter()
-            .any(|rect| rect.left() == gutter.left()
-                && rect.right() == gutter.right()
-                && rect.top() == gutter.top()),
-        "삽입 줄의 gutter 를 줄 배경색으로 칠합니다"
-    );
-    let original_gutter = shown.original.as_ref().unwrap().geometry.gutter_rect;
-    assert!(
-        filled_rects(&painted, COLORS.removed_line)
-            .iter()
-            .any(|rect| rect.left() == original_gutter.left()
-                && rect.right() == original_gutter.right()),
-        "삭제 줄의 gutter 를 줄 배경색으로 칠합니다"
-    );
+    let no_gutter_fill = |shown: &Output, painted: &FullOutput| {
+        for side in shown.original.iter().chain([&shown.modified]) {
+            let gutter = side.geometry.gutter_rect;
+            assert!(gutter.width() > 0.0);
+            for color in [COLORS.inserted_line, COLORS.removed_line] {
+                assert!(
+                    filled_rects(painted, color)
+                        .iter()
+                        .all(|rect| !rect.intersect(gutter).is_positive()),
+                    "gutter 를 줄 배경색으로 칠하지 않습니다"
+                );
+            }
+        }
+    };
+    no_gutter_fill(&shown, &painted);
 
     fixture.screen = NARROW;
     fixture.frame(Vec::new());
-    let (_, painted) = fixture.frame(Vec::new());
+    let (shown, painted) = fixture.frame(Vec::new());
     assert_eq!(count(&painted_texts(&painted), INSERT_CODICON), 2);
+    no_gutter_fill(&shown, &painted);
 }
 
 #[test]
@@ -1069,8 +1074,8 @@ fn inline_보기는_원본_줄_번호_열과_삭제_줄의_빼기_표시와_문�
     assert!(
         filled_rects(&painted, COLORS.removed_line)
             .iter()
-            .any(|rect| rect.right() == column_right && rect.top() == geometry.rect.top()),
-        "삽입된 zero 행의 원본 열은 삭제 줄 색입니다"
+            .all(|rect| rect.left() >= geometry.content_rect.left()),
+        "원본 번호 열과 gutter 는 칠하지 않습니다"
     );
     assert_eq!(count(&painted_texts(&painted), REMOVE_CODICON), 2);
     let mut deleted = filled_rects(&painted, COLORS.removed_text)
@@ -1111,7 +1116,10 @@ fn revert_buttons(output: &FullOutput, label: &str) -> Vec<Rect> {
         .iter()
         .flat_map(|update| update.nodes.iter())
         .filter(|(_, node)| {
-            node.role() == egui::accesskit::Role::Button && node.label() == Some(label)
+            matches!(
+                node.role(),
+                egui::accesskit::Role::Button | egui::accesskit::Role::MenuItem
+            ) && node.label() == Some(label)
         })
         .filter_map(|(_, node)| node.bounds())
         .map(|bounds| {
@@ -1645,12 +1653,13 @@ fn 숨김_막대는_가장자리_hover를_칠하고_안쪽_그림자를_그리�
     assert_eq!(count(&painted_texts(&painted), "15 hidden lines"), 0);
     assert_eq!(
         text_positions(&painted, FOLD_CODICON).len(),
-        2,
-        "양쪽 영역 첫 줄의 접기 glyph"
+        1,
+        "glyph margin 이 있는 원본 쪽 영역 첫 줄의 접기 glyph"
     );
+    let original = shown.original.as_ref().unwrap().geometry.rect;
     fixture.press(pos2(
-        geometry.rect.left() + LANE_INSET,
-        geometry.rect.top() + HALF * LINE_HEIGHT,
+        original.left() + HALF * LINE_HEIGHT,
+        original.top() + HALF * LINE_HEIGHT,
     ));
     let (_, painted) = fixture.settle();
     assert_eq!(count(&painted_texts(&painted), "15 hidden lines"), 2);
@@ -2994,4 +3003,278 @@ fn 가운데_분할선과_되돌리기_칸_분할선은_원본_sash처럼_300ms_
         check("released away from it", fixture.frame(Vec::new()), false);
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+const EDITOR_PADDING: f32 = 8.0;
+const LINE_NUMBER_DIGITS: f32 = 5.0;
+const DECORATIONS_WIDTH: f32 = 10.0;
+const MIN_SIDE_WIDTH: f32 = 100.0;
+const SPLIT_BORDER: f32 = 1.0;
+const SHRUNK: egui::Vec2 = egui::vec2(940.0, 600.0);
+fn digits_width(fixture: &Fixture) -> f32 {
+    let digit = fixture
+        .context
+        .fonts_mut(|fonts| fonts.glyph_width(&fixture.editor.appearance.font, '0'));
+    (LINE_NUMBER_DIGITS * digit).round()
+}
+
+#[test]
+fn inline_삭제_줄의_글자와_문자_배경은_원본_view_zone처럼_보통_줄과_같은_x에서_시작한다() {
+    let mut fixture = Fixture::new(NARROW);
+    fixture.editor.appearance.horizontal_padding = EDITOR_PADDING;
+    fixture.editor.appearance.line_numbers = true;
+    let (shown, painted) = fixture.settle();
+    assert!(!shown.is_side_by_side);
+    let left = shown.modified.geometry.content_rect.left();
+    for line in ["three", "two", "four"] {
+        assert_eq!(text_positions(&painted, line)[0].x, left, "{line}");
+    }
+    assert!(
+        filled_rects(&painted, COLORS.removed_text)
+            .iter()
+            .any(|rect| rect.left() == left),
+        "four 줄 전체의 삭제 배경"
+    );
+}
+
+#[test]
+fn diff의_여백은_원본처럼_다섯_자리_줄_번호와_10px_장식_칸이고_좌우_보기의_원본_쪽에만_줄_높이만큼의_glyph_margin이_더_있다()
+ {
+    for screen in [WIDE, NARROW] {
+        let mut fixture = Fixture::new(screen);
+        fixture.editor.appearance.line_numbers = true;
+        let (shown, _) = fixture.settle();
+        let numbers = digits_width(&fixture);
+        for (side, glyph_margin) in shown
+            .original
+            .iter()
+            .map(|side| (side, LINE_HEIGHT))
+            .chain([(&shown.modified, 0.0)])
+        {
+            let geometry = &side.geometry;
+            assert_eq!(
+                geometry.content_rect.left() - geometry.rect.left(),
+                glyph_margin + numbers + DECORATIONS_WIDTH,
+                "{screen:?}"
+            );
+        }
+        if !shown.is_side_by_side {
+            assert_eq!(shown.modified.geometry.rect.left(), numbers);
+        }
+    }
+}
+
+#[test]
+fn 가운데_분할선은_원본_sash처럼_양쪽_100px에서_멈추고_창이_줄어도_지키며_두_번_누르면_가운데로_돌아간다()
+ {
+    let mut fixture = Fixture::new(WIDE);
+    let (shown, _) = fixture.settle();
+    let middle = shown.original.as_ref().unwrap().geometry.rect.width();
+    let sides = |shown: &Output| {
+        (
+            shown.original.as_ref().unwrap().geometry.rect.width(),
+            shown.modified.geometry.rect.width(),
+        )
+    };
+    for (target, expected) in [
+        (
+            1.0,
+            (
+                MIN_SIDE_WIDTH,
+                CONTENT_WIDTH - MIN_SIDE_WIDTH - SPLIT_BORDER,
+            ),
+        ),
+        (
+            CONTENT_WIDTH - 1.0,
+            (
+                CONTENT_WIDTH - MIN_SIDE_WIDTH,
+                MIN_SIDE_WIDTH - SPLIT_BORDER,
+            ),
+        ),
+    ] {
+        let sash = fixture.settle().0.sash.unwrap().center();
+        fixture.drag(sash, pos2(target, sash.y));
+        assert_eq!(sides(&fixture.settle().0), expected, "{target}");
+    }
+    fixture.screen = SHRUNK;
+    assert_eq!(
+        sides(&fixture.settle().0).1,
+        MIN_SIDE_WIDTH - SPLIT_BORDER,
+        "창이 줄어도 100px 아래로 줄지 않습니다"
+    );
+    fixture.screen = WIDE;
+    let sash = fixture.settle().0.sash.unwrap().center();
+    fixture.click(sash);
+    fixture.click(sash);
+    assert_eq!(sides(&fixture.settle().0).0, middle);
+}
+
+#[test]
+fn 숨김_막대의_글은_원본처럼_본문_왼쪽_끝에서_시작하고_접기_glyph는_glyph_margin_가운데다() {
+    let mut fixture = hidden_fixture();
+    fixture.editor.appearance.line_numbers = true;
+    let (shown, painted) = fixture.settle();
+    let original = shown.original.as_ref().unwrap();
+    let labels = painted_texts(&painted)
+        .into_iter()
+        .filter(|text| text.ends_with("hidden lines"))
+        .collect::<std::collections::BTreeSet<_>>();
+    assert!(!labels.is_empty());
+    for label in &labels {
+        let mut lefts = text_rects(&painted, label)
+            .iter()
+            .map(Rect::left)
+            .collect::<Vec<_>>();
+        lefts.sort_by(f32::total_cmp);
+        assert_eq!(
+            lefts,
+            [
+                original.geometry.content_rect.left(),
+                shown.modified.geometry.content_rect.left()
+            ],
+            "{label}"
+        );
+    }
+    let icon = text_rects(&painted, "\u{eb73}")[0];
+    fixture.click(icon.center());
+    let (shown, painted) = fixture.settle();
+    let original = shown.original.as_ref().unwrap();
+    let glyph = text_rects(&painted, FOLD_CODICON)
+        .into_iter()
+        .map(|rect| rect.center().x)
+        .fold(f32::INFINITY, f32::min);
+    assert!(
+        (glyph - (original.geometry.rect.left() + LINE_HEIGHT / 2.0)).abs() <= HALF,
+        "{glyph}"
+    );
+}
+
+#[test]
+fn 전구_메뉴는_앱의_다른_메뉴와_같은_틀과_항목_높이와_popover_글자색을_쓰고_escape로_닫힌다() {
+    let mut fixture = band_fixture();
+    let (_, menu) = fixture.open_lightbulb(0, 0.0);
+    let tokens = taide_native_ui::ui_tokens::Tokens::resolve(&fixture.context);
+    let item = menu
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            Shape::Text(text) if text.galley.text() == diff_view::COPY_CHANGED_LINES_LABEL => {
+                Some(text.clone())
+            }
+            _ => None,
+        })
+        .expect("첫 항목");
+    let color = match item.galley.job.sections[0].format.color {
+        Color32::PLACEHOLDER => item.fallback_color,
+        color => color,
+    };
+    let screen = Rect::from_min_size(Pos2::ZERO, fixture.screen);
+    let rows =
+        taide_native_ui::button_audit::controls(&menu, screen, &[egui::accesskit::Role::MenuItem]);
+    assert_eq!(color, tokens.foreground);
+    assert!(
+        rows.iter()
+            .any(|row| row.label == diff_view::COPY_CHANGED_LINES_LABEL
+                && row.rect.height() == taide_native_ui::ui_menu::HEIGHT),
+        "{rows:#?}"
+    );
+    fixture.frame(vec![escape()]);
+    let (_, closed) = fixture.frame(Vec::new());
+    assert!(!painted_texts(&closed).contains(&diff_view::COPY_CHANGED_LINES_LABEL.to_owned()));
+}
+
+#[test]
+fn 숨긴_줄_앞의_줄은_원본_set_hidden_areas처럼_접힌_줄_표시와_바탕을_그리지_않는다() {
+    const FOLD_PLACEHOLDER: &str = "\u{22EF}";
+    const FOLD_BACKGROUND_OPACITY: f32 = 0.3;
+    let mut fixture = hidden_fixture();
+    let (_, painted) = fixture.settle();
+    assert!(!painted_texts(&painted).contains(&FOLD_PLACEHOLDER.to_owned()));
+    let folded = fixture
+        .editor
+        .appearance
+        .selection
+        .gamma_multiply(FOLD_BACKGROUND_OPACITY);
+    assert!(filled_rects(&painted, folded).is_empty());
+}
+
+const SCROLLBAR_SIZE: f32 = 14.0;
+
+fn with_overview(mut fixture: Fixture) -> Fixture {
+    let color = Color32::from_rgb(41, 42, 43);
+    fixture.presentation.options.overview_colors =
+        Some(taide_native_ui::editor_overview::OverviewColors {
+            error: color,
+            warning: color,
+            information: color,
+            find: color,
+            minimap_find: color,
+            bracket: color,
+            border: color,
+        });
+    fixture
+}
+
+#[test]
+fn 본문과_줄_배경은_원본_content_width처럼_overview_ruler_밑으로_편집기_끝까지_이어진다() {
+    let mut fixture = with_overview(Fixture::new(WIDE));
+    let (shown, painted) = fixture.settle();
+    let original = shown.original.as_ref().unwrap().geometry.rect;
+    let modified = shown.modified.geometry.rect;
+    for (rect, color, word) in [
+        (original, COLORS.removed_line, "four"),
+        (modified, COLORS.inserted_line, "zero"),
+    ] {
+        let ends = filled_rects(&painted, color)
+            .into_iter()
+            .filter(|fill| fill.height() == LINE_HEIGHT)
+            .map(|fill| fill.right())
+            .collect::<Vec<_>>();
+        assert!(!ends.is_empty());
+        assert!(ends.iter().all(|end| *end == rect.right()), "{ends:?}");
+        let clip = painted
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                Shape::Text(text) if text.galley.text().contains(word) => Some(shape.clip_rect),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(clip.right(), rect.right(), "{word}");
+    }
+}
+
+#[test]
+fn 이동_표시의_테두리와_compare는_원본_vertical_scrollbar_width만큼_overview_ruler_왼쪽에서_끝난다()
+{
+    let compare_right = |painted: &FullOutput, side: Rect| {
+        text_positions(painted, diff_view::COMPARE_LABEL)
+            .into_iter()
+            .find(|position| side.contains(*position))
+            .map(|position| side.right() - position.x)
+            .unwrap()
+    };
+    let mut plain = moved_fixture(WIDE);
+    let (bare, bare_painted) = plain.settle();
+    let mut fixture = with_overview(moved_fixture(WIDE));
+    let (shown, painted) = fixture.settle();
+    for (side, bare) in [
+        (
+            shown.original.as_ref().unwrap(),
+            bare.original.as_ref().unwrap(),
+        ),
+        (&shown.modified, &bare.modified),
+    ] {
+        let (rect, bare) = (side.geometry.rect, bare.geometry.rect);
+        assert!(
+            painted.shapes.iter().any(|shape| matches!(
+                &shape.shape,
+                Shape::Rect(border) if border.stroke.color == diff_view::MOVE_BORDER
+                    && border.rect.right() == rect.right() - SCROLLBAR_SIZE
+            )),
+            "{rect:?}"
+        );
+        let moved = compare_right(&painted, rect) - compare_right(&bare_painted, bare);
+        assert!((moved - SCROLLBAR_SIZE).abs() < HALF, "{moved}");
+    }
 }

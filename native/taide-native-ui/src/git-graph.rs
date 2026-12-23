@@ -1,15 +1,14 @@
-use std::sync::Arc;
-
 use crate::commands::ShellIntent;
 use crate::intents::git::Intent;
 use crate::ui_button::{Size, Spec, Variant};
 use crate::ui_command_list::TextSize;
-use crate::{ui_dialog, ui_menu};
+use crate::ui_tokens::RADIUS_SM;
+use crate::{ui_dialog, ui_focus, ui_menu};
 use egui::{self, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use taide_model::error::AppResult;
 use taide_model::git::{LogEntry, TagInfo};
 
-use crate::git_scm::{ARROWS, PaintGitIcon, TagDialog, View};
+use crate::git_scm::{ARROWS, Line, PaintGitIcon, TagDialog, View};
 use crate::presentation;
 
 pub const ROW_HEIGHT: f32 = 24.0;
@@ -25,11 +24,9 @@ const REF_GAP: f32 = 4.0;
 const TEXT_SIZE: f32 = 12.0;
 const REF_TEXT_SIZE: f32 = 10.0;
 const REF_PADDING_X: f32 = 4.0;
-const REF_RADIUS: u8 = 2;
 const REF_BORDER: f32 = 1.0;
 const LINE_HEIGHT_RATIO: f32 = 4.0 / 3.0;
 const INPUT_GAP: f32 = 8.0;
-const ELLIPSIS: char = '…';
 const SECONDS_PER_MINUTE: f64 = 60.0;
 const MINUTES_PER_HOUR: f64 = 60.0;
 const HOURS_PER_DAY: f64 = 24.0;
@@ -222,14 +219,6 @@ pub fn short_hash(id: &str) -> &str {
         .map_or(id, |(end, _)| &id[..end])
 }
 
-fn truncated(ui: &Ui, text: String, font: FontId, color: Color32, width: f32) -> Arc<egui::Galley> {
-    let mut job = egui::text::LayoutJob::simple(text, font, color, width.max(0.0));
-    job.wrap.max_rows = 1;
-    job.wrap.break_anywhere = true;
-    job.wrap.overflow_character = Some(ELLIPSIS);
-    ui.painter().layout_job(job)
-}
-
 /// The expanded graph pane under its header: the commit list, and the selected commit's details
 /// below it at most half the pane high (`git-panel.tsx` graph `Panel`).
 pub fn show_pane(
@@ -357,7 +346,8 @@ fn row(
     let mut left = origin.x + graph_width + GAP;
     let badge_height = REF_TEXT_SIZE * LINE_HEIGHT_RATIO + 2.0 * REF_BORDER;
     for name in &commit.refs {
-        let text = ui.painter().layout_no_wrap(
+        let text = Line::fixed(
+            ui,
             name.clone(),
             FontId::proportional(REF_TEXT_SIZE),
             appearance.ref_branch,
@@ -365,21 +355,17 @@ fn row(
         let badge = Rect::from_min_size(
             pos2(left, center - badge_height / 2.0),
             vec2(
-                text.size().x + 2.0 * (REF_PADDING_X + REF_BORDER),
+                text.width + 2.0 * (REF_PADDING_X + REF_BORDER),
                 badge_height,
             ),
         );
         ui.painter().rect_stroke(
             badge,
-            REF_RADIUS,
+            RADIUS_SM,
             Stroke::new(REF_BORDER, appearance.ref_branch),
             egui::StrokeKind::Inside,
         );
-        ui.painter().galley(
-            badge.center() - text.size() / 2.0,
-            text,
-            appearance.ref_branch,
-        );
+        text.paint_centered(ui, badge.center(), appearance.ref_branch);
         left = badge.right() + REF_GAP;
     }
     if !commit.refs.is_empty() {
@@ -390,8 +376,7 @@ fn row(
         || view.text(key),
         |count| presentation::message(view.locale, key, &[("n", &count.to_string())]),
     );
-    let muted =
-        |text: String, font: FontId| ui.painter().layout_no_wrap(text, font, appearance.muted);
+    let muted = |text: String, font: FontId| Line::fixed(ui, text, font, appearance.muted);
     let trailing = [
         muted(commit.author.clone(), FontId::proportional(TEXT_SIZE)),
         muted(age, FontId::proportional(TEXT_SIZE)),
@@ -400,30 +385,23 @@ fn row(
             FontId::monospace(TEXT_SIZE),
         ),
     ];
-    let fixed: f32 = trailing.iter().map(|galley| galley.size().x + GAP).sum();
-    let summary = truncated(
+    let fixed: f32 = trailing.iter().map(|line| line.width + GAP).sum();
+    let summary = Line::truncated(
         ui,
         commit.summary.clone(),
         FontId::proportional(TEXT_SIZE),
         appearance.foreground,
         rect.right() - PADDING_X - left - fixed,
     );
-    let summary_width = summary.size().x;
-    ui.painter().galley(
-        pos2(left, center - summary.size().y / 2.0),
-        summary,
-        appearance.foreground,
-    );
+    let summary_width = summary.width;
+    summary.paint(ui, left, center, appearance.foreground);
     left += summary_width + GAP;
-    for galley in trailing {
-        let width = galley.size().x;
-        ui.painter().galley(
-            pos2(left, center - galley.size().y / 2.0),
-            galley,
-            appearance.muted,
-        );
+    for line in trailing {
+        let width = line.width;
+        line.paint(ui, left, center, appearance.muted);
         left += width + GAP;
     }
+    ui_focus::paint_outline(ui, &response, rect, 0.0, appearance.focus_border);
     if response.has_focus() {
         ui.memory_mut(|memory| memory.set_focus_lock_filter(id, ARROWS));
     }
@@ -473,7 +451,8 @@ fn menu(ui: &Ui, view: &View<'_>, opened: Option<String>, intents: &mut Vec<Shel
     .layout(egui::Layout::top_down_justified(egui::Align::Min))
     .open_memory(is_opening.then_some(egui::SetOpenCommand::Bool(true)));
     let tokens = crate::ui_tokens::Tokens::resolve(ui.ctx());
-    ui_menu::show_context(ui_menu::popup(popup, &tokens), is_opening, |ui| {
+    let popup = ui_menu::popup(ui_menu::place_context(popup), &tokens);
+    ui_menu::show_context(popup, is_opening, |ui| {
         ui_menu::content(ui, |ui, entries| {
             let revert = view.text("git.revert");
             let item = ui_menu::Item::new(&revert);

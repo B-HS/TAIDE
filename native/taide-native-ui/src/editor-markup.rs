@@ -5,6 +5,7 @@ use crate::editor_surface::EditorAppearance;
 
 #[path = "editor-markup-preview.rs"]
 mod preview;
+pub(crate) use preview::text_widths;
 
 #[path = "editor-markup-aligned.rs"]
 mod aligned;

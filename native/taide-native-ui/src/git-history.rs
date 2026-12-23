@@ -1,14 +1,15 @@
 use std::collections::{HashMap, HashSet};
 
-use egui::{self, Color32, CornerRadius, FontId, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{self, Color32, FontId, Rect, Sense, Stroke, Ui, pos2, vec2};
 use taide_model::error::{AppError, AppResult};
 use taide_model::git::LogEntry;
 use taide_model::ids::{PaneId, ProjectId, TabId};
 use taide_model::locale::ResolvedLocale;
 use taide_model::theme::ResolvedTheme;
 
-use crate::git_scm::{Icon, PaintGitIcon};
-use crate::presentation;
+use crate::git_scm::{Icon, Line, PaintGitIcon};
+use crate::ui_tokens::RADIUS_SM;
+use crate::{presentation, ui_focus};
 
 pub const PANEL_WIDTH: f32 = 384.0;
 pub const HEADER_HEIGHT: f32 = 36.0;
@@ -16,7 +17,6 @@ pub const ENTRY_HEIGHT: f32 = 40.0;
 const PADDING_X: f32 = 8.0;
 const GAP: f32 = 6.0;
 const BUTTON_SIZE: f32 = 20.0;
-const BUTTON_RADIUS: u8 = 2;
 const ICON_SIZE: f32 = 14.0;
 const TEXT_SIZE: f32 = 12.0;
 const META_SIZE: f32 = 10.0;
@@ -25,7 +25,6 @@ const SUMMARY_LINE_HEIGHT: f32 = 16.0;
 const META_LINE_HEIGHT: f32 = META_SIZE * SUMMARY_LINE_HEIGHT / TEXT_SIZE;
 const ENTRY_LINE_GAP: f32 = 2.0;
 const NOTICE_HEIGHT: f32 = 32.0;
-const ELLIPSIS: char = '…';
 
 /// One window's file history dialog (`file-history-panel.tsx`): the file, the commit whose diff
 /// replaces the list, and the owner of that diff's documents.
@@ -99,13 +98,14 @@ pub enum Action {
     Select(LogEntry),
 }
 
-/// The dialog's colors: the header border, list hover and texts.
+/// The dialog's colors: the header border, list hover, keyboard focus outline and texts.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Appearance {
     pub border: Color32,
     pub foreground: Color32,
     pub muted: Color32,
     pub hover: Color32,
+    pub focus: Color32,
     pub error: Color32,
 }
 
@@ -117,6 +117,7 @@ impl Appearance {
             foreground: color("app.foreground")?,
             muted: color("appSidebar.iconDefault")?,
             hover: color("explorer.itemHover")?,
+            focus: color("app.focusBorder")?,
             error: color("statusIndicator.error")?,
         })
     }
@@ -172,9 +173,9 @@ pub fn header(
             view.tooltip_appearance,
         );
         if response.hovered() {
-            ui.painter()
-                .rect_filled(rect, CornerRadius::same(BUTTON_RADIUS), appearance.hover);
+            ui.painter().rect_filled(rect, RADIUS_SM, appearance.hover);
         }
+        ui_focus::paint_outline(ui, &response, rect, RADIUS_SM, appearance.focus);
         icons.paint_git_icon(
             ui,
             Rect::from_center_size(rect.center(), vec2(ICON_SIZE, ICON_SIZE)),
@@ -214,18 +215,14 @@ pub fn header(
             .to_owned(),
         None => view.text("git.fileHistory"),
     };
-    let galley = truncated(
+    Line::truncated(
         ui,
         title,
         FontId::new(TEXT_SIZE, crate::font_families::medium(ui)),
         appearance.foreground,
         close.left() - GAP - left,
-    );
-    ui.painter().galley(
-        pos2(left, center - galley.size().y / 2.0),
-        galley,
-        appearance.foreground,
-    );
+    )
+    .paint(ui, left, center, appearance.foreground);
     Ok((
         Rect::from_min_max(pos2(rect.left(), header.bottom()), rect.max),
         action,
@@ -254,11 +251,10 @@ pub fn list(ui: &mut Ui, rect: Rect, view: &View<'_>) -> Option<Action> {
             if let Some((key, color)) = notice {
                 let (row, _) = ui
                     .allocate_exact_size(vec2(ui.available_width(), NOTICE_HEIGHT), Sense::hover());
-                ui.painter().text(
-                    pos2(row.left() + PADDING_X, row.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    view.text(key),
-                    FontId::proportional(TEXT_SIZE),
+                Line::fixed(ui, view.text(key), FontId::proportional(TEXT_SIZE), color).paint(
+                    ui,
+                    row.left() + PADDING_X,
+                    row.center().y,
                     color,
                 );
             }
@@ -271,8 +267,9 @@ pub fn list(ui: &mut Ui, rect: Rect, view: &View<'_>) -> Option<Action> {
                 if response.hovered() {
                     ui.painter().rect_filled(row, 0.0, appearance.hover);
                 }
+                ui_focus::paint_outline(ui, &response, row, 0.0, appearance.focus);
                 let width = row.width() - PADDING_X * 2.0;
-                let summary = truncated(
+                let summary = Line::truncated(
                     ui,
                     entry.summary.clone(),
                     FontId::proportional(TEXT_SIZE),
@@ -285,48 +282,35 @@ pub fn list(ui: &mut Ui, rect: Rect, view: &View<'_>) -> Option<Action> {
                     |count| presentation::message(view.locale, key, &[("n", &count.to_string())]),
                 );
                 let fixed = [
-                    ui.painter().layout_no_wrap(
-                        age,
-                        FontId::proportional(META_SIZE),
-                        appearance.muted,
-                    ),
-                    ui.painter().layout_no_wrap(
+                    Line::fixed(ui, age, FontId::proportional(META_SIZE), appearance.muted),
+                    Line::fixed(
+                        ui,
                         crate::git_graph::short_hash(&entry.id).to_owned(),
                         FontId::monospace(META_SIZE),
                         appearance.muted,
                     ),
                 ];
-                let author = truncated(
+                let author = Line::truncated(
                     ui,
                     entry.author.clone(),
                     FontId::proportional(META_SIZE),
                     appearance.muted,
-                    width
-                        - fixed
-                            .iter()
-                            .map(|galley| galley.size().x + GAP)
-                            .sum::<f32>(),
+                    width - fixed.iter().map(|line| line.width + GAP).sum::<f32>(),
                 );
                 let height = SUMMARY_LINE_HEIGHT + ENTRY_LINE_GAP + META_LINE_HEIGHT;
                 let summary_center = row.center().y - (height - SUMMARY_LINE_HEIGHT) / 2.0;
                 let meta_center = row.center().y + (height - META_LINE_HEIGHT) / 2.0;
-                ui.painter().galley(
-                    pos2(
-                        row.left() + PADDING_X,
-                        summary_center - summary.size().y / 2.0,
-                    ),
-                    summary,
+                summary.paint(
+                    ui,
+                    row.left() + PADDING_X,
+                    summary_center,
                     appearance.foreground,
                 );
                 let mut left = row.left() + PADDING_X;
-                for galley in std::iter::once(author).chain(fixed) {
-                    let size = galley.size();
-                    ui.painter().galley(
-                        pos2(left, meta_center - size.y / 2.0),
-                        galley,
-                        appearance.muted,
-                    );
-                    left += size.x + GAP;
+                for line in std::iter::once(author).chain(fixed) {
+                    let width = line.width;
+                    line.paint(ui, left, meta_center, appearance.muted);
+                    left += width + GAP;
                 }
                 if response.clicked() {
                     action = Some(Action::Select(entry.clone()));
@@ -336,18 +320,4 @@ pub fn list(ui: &mut Ui, rect: Rect, view: &View<'_>) -> Option<Action> {
         },
     )
     .inner
-}
-
-fn truncated(
-    ui: &Ui,
-    text: String,
-    font: FontId,
-    color: Color32,
-    width: f32,
-) -> std::sync::Arc<egui::Galley> {
-    let mut job = egui::text::LayoutJob::simple(text, font, color, width.max(0.0));
-    job.wrap.max_rows = 1;
-    job.wrap.break_anywhere = true;
-    job.wrap.overflow_character = Some(ELLIPSIS);
-    ui.painter().layout_job(job)
 }

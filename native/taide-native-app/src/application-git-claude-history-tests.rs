@@ -35,6 +35,7 @@ const MISSING_REV: &str = "0123456789abcdef0123456789abcdef01234567";
 const CARET_INSET: f32 = 1.0;
 const SAME_RECT: f32 = 1.0;
 const TEXT_XS: f32 = 12.0;
+const MONACO_FONT_SIZE: f32 = 12.0;
 const IDE_CONNECTION_TASK: &str = "native-ide-connection";
 const EXIT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -418,6 +419,95 @@ fn 실제_app_ide_open_diff는_claude_diff_탭을_열고_수정_쪽_편집_뒤_a
     assert_eq!(application.git_state.claude.contents(request_id), "");
 }
 
+#[test]
+fn 실제_app_claude_diff의_수정_쪽은_원본_monaco_기본값처럼_언어의_괄호를_자동으로_닫는다() {
+    const PAST_LINE_END: f32 = 200.0;
+    let mut workspace = Workspace::new("claude-brackets", &["alpha"]);
+    let root = workspace.roots[0].clone();
+    std::fs::write(root.join("a.rs"), DISK).unwrap();
+    let context = launch_git(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    let pending = open_diff(application, &real(&root.join("a.rs")));
+    let output = until(
+        application,
+        &context,
+        "claude diff",
+        |application, output| {
+            claude_tab(application, &project).is_some()
+                && has_text(output, "GAMMA")
+                && has_text(output, "gamma")
+        },
+    );
+    let tab = claude_tab(application, &project).unwrap();
+    let line_end = rightmost(&output, "beta") + egui::vec2(PAST_LINE_END, 0.0);
+    click(application, &context, line_end);
+    type_text(application, &context, "(");
+    until(application, &context, "closed bracket", |application, _| {
+        virtual_text(application, &tab.id, VirtualSide::Modified).as_deref()
+            == Some("alpha  \nbeta()\nGAMMA\n")
+    });
+    let output = settle(application, &context);
+    let reject = text(application, "ide.rejectChanges");
+    let (button, _) = node(&output, &reject).expect("reject 버튼");
+    click(application, &context, button.center());
+    answered(application, &context, pending);
+}
+
+#[test]
+fn 실제_app_claude_diff의_수정_쪽은_파일_편집기처럼_주석_안에서는_따옴표를_자동으로_닫지_않는다() {
+    const PAST_LINE_END: f32 = 200.0;
+    const PROPOSED_CODE: &str = "alpha = \n# beta \nGAMMA = 1\n";
+    let mut workspace = Workspace::new("claude-comment-quotes", &["alpha"]);
+    let root = workspace.roots[0].clone();
+    std::fs::write(root.join("a.py"), "alpha = \n# beta \n").unwrap();
+    let context = launch_git(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    let pending = ide_tool(
+        application,
+        "openDiff",
+        json!({
+            "new_file_path": real(&root.join("a.py")),
+            "new_file_contents": PROPOSED_CODE,
+            "tab_name": TITLE,
+        }),
+    );
+    let output = until(
+        application,
+        &context,
+        "colored claude diff",
+        |application, output| {
+            let colors = |word| {
+                text_shapes(output, word)
+                    .flat_map(|text| text.galley.job.sections.iter())
+                    .map(|section| section.format.color.to_array())
+                    .collect::<std::collections::BTreeSet<_>>()
+            };
+            claude_tab(application, &project).is_some() && colors("GAMMA = 1").len() > 1
+        },
+    );
+    let tab = claude_tab(application, &project).unwrap();
+    let line_end = |word| rightmost(&output, word) + egui::vec2(PAST_LINE_END, 0.0);
+    for (word, expected) in [
+        ("# beta ", "alpha = \n# beta '\nGAMMA = 1\n"),
+        ("alpha = ", "alpha = ''\n# beta '\nGAMMA = 1\n"),
+    ] {
+        click(application, &context, line_end(word));
+        type_text(application, &context, "'");
+        settle(application, &context);
+        assert_eq!(
+            virtual_text(application, &tab.id, VirtualSide::Modified).as_deref(),
+            Some(expected)
+        );
+    }
+    let output = settle(application, &context);
+    let reject = text(application, "ide.rejectChanges");
+    let (button, _) = node(&output, &reject).expect("reject 버튼");
+    click(application, &context, button.center());
+    answered(application, &context, pending);
+}
+
 fn revert_block(output: &egui::FullOutput) -> Option<egui::Rect> {
     nodes(output, taide_native_ui::diff_view::REVERT_BLOCK_LABEL)
         .find(|(_, node)| node.role() == egui::accesskit::Role::Button)
@@ -605,6 +695,10 @@ fn 실제_app_claude_diff는_오른쪽_overview_ruler의_두_칸에_원본_삭�
 
     let (column, removed, inserted, viewport) = overview_ruler(&output, colors);
     let gamma = text_shapes(&output, "GAMMA").next().unwrap();
+    assert_eq!(
+        gamma.galley.job.sections[0].format.font_id.size, MONACO_FONT_SIZE,
+        "파일 편집기 글꼴 크기를 따르지 않습니다"
+    );
     assert!(
         gamma.pos.x < column.left(),
         "ruler 는 수정 편집기 오른쪽입니다"

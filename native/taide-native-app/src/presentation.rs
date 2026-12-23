@@ -1,8 +1,8 @@
 #[cfg(test)]
 pub use taide_native_ui::presentation::parse_color;
 pub(crate) use taide_native_ui::presentation::{
-    apply_text_styles, apply_visuals, disable_label_text_selection, next_editor_font_size,
-    update_editor_font_size, visuals,
+    apply_text_styles, apply_visuals, disable_label_text_selection, disable_scroll_fade,
+    next_editor_font_size, update_editor_font_size, visuals,
 };
 pub use taide_native_ui::presentation::{color, editor_appearance, message, shell_colors};
 

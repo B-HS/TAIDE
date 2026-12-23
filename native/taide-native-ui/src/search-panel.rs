@@ -1,8 +1,11 @@
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::css_motion;
+use crate::line_text;
 use crate::ui_dialog::{self, AlertChoice, Variant};
-use crate::ui_tokens::Tokens;
+use crate::ui_focus;
+use crate::ui_tokens::{TRANSITION_SECONDS, Tokens};
 use egui::{self, Color32, FontId, Id, Rect, Response, Sense, Ui, pos2, text::LayoutJob, vec2};
 use taide_model::error::{AppError, AppResult};
 use taide_model::locale::ResolvedLocale;
@@ -28,10 +31,10 @@ const BUTTON_OFFSET: f32 = 2.0;
 const RADIUS: u8 = 4;
 const BORDER_WIDTH: f32 = 1.0;
 const TEXT_SIZE: f32 = 12.0;
-const LINE_HEIGHT: f32 = 16.0;
-const INPUT_PADDING_X: f32 = 8.0;
-const INPUT_PADDING_Y: f32 = 6.0;
-const INPUT_HEIGHT: f32 = LINE_HEIGHT + INPUT_PADDING_Y * 2.0 + BORDER_WIDTH * 2.0;
+const LINE_HEIGHT: f32 = crate::file_group_header::TEXT_XS_LINE_HEIGHT;
+const INPUT_PADDING_X: i8 = 8;
+const INPUT_PADDING_Y: i8 = 6;
+const INPUT_HEIGHT: f32 = LINE_HEIGHT + INPUT_PADDING_Y as f32 * 2.0 + BORDER_WIDTH * 2.0;
 const TOGGLE_TRAILING_MARGIN: f32 = 4.0;
 const DISABLED_OPACITY: f32 = 0.4;
 const CHIP_PADDING_X: f32 = 6.0;
@@ -50,9 +53,14 @@ const EDITOR_PADDING_Y: f32 = 8.0;
 const EDITOR_ROW_GAP: f32 = 12.0;
 const CONTEXT_LABEL_GAP: f32 = 6.0;
 const CONTEXT_INPUT_WIDTH: f32 = 56.0;
-const CONTEXT_INPUT_PADDING_X: f32 = 6.0;
-const CONTEXT_INPUT_PADDING_Y: f32 = 4.0;
-const CONTEXT_INPUT_HEIGHT: f32 = LINE_HEIGHT + CONTEXT_INPUT_PADDING_Y * 2.0 + BORDER_WIDTH * 2.0;
+const CONTEXT_INPUT_PADDING_X: i8 = 6;
+const CONTEXT_INPUT_PADDING_Y: i8 = 4;
+const CONTEXT_INPUT_HEIGHT: f32 =
+    LINE_HEIGHT + CONTEXT_INPUT_PADDING_Y as f32 * 2.0 + BORDER_WIDTH * 2.0;
+const STEPPER_WIDTH: f32 = 13.0;
+const STEPPER_ICON_SIZE: f32 = 10.0;
+const ARROW_TIMING_X: [f64; 2] = [0.4, 0.2];
+const ARROW_TIMING_Y: [f64; 2] = [0.0, 1.0];
 pub const MIN_CONTEXT_LINES: u32 = 0;
 pub const MAX_CONTEXT_LINES: u32 = 10;
 
@@ -282,6 +290,27 @@ pub struct Panel {
     live_signature: Option<Signature>,
     is_live_deferred: bool,
     composing: bool,
+}
+
+struct Field<'a> {
+    id: Id,
+    bounds: Rect,
+    padding: egui::Margin,
+    label: &'a str,
+    placeholder: &'a str,
+}
+
+impl<'a> Field<'a> {
+    fn beside(container: Rect, button: Rect, id: Id, placeholder: &'a str) -> Self {
+        let inner = container.shrink(BORDER_WIDTH);
+        Self {
+            id,
+            bounds: inner.with_max_x(button.left().max(inner.left())),
+            padding: egui::Margin::symmetric(INPUT_PADDING_X, INPUT_PADDING_Y),
+            label: placeholder,
+            placeholder,
+        }
+    }
 }
 
 const TOGGLES: [(&str, Icon); 4] = [
@@ -558,32 +587,121 @@ impl Panel {
 
     fn input(
         ui: &mut Ui,
-        id: Id,
-        rect: Rect,
+        field: Field<'_>,
         text: &mut String,
-        placeholder: &str,
         colors: &Appearance,
     ) -> egui::text_edit::TextEditOutput {
-        let field = rect.shrink2(vec2(INPUT_PADDING_X, BORDER_WIDTH));
+        let Field {
+            id,
+            bounds,
+            padding,
+            label,
+            placeholder,
+        } = field;
+        let line = line_text::InputLine {
+            font: FontId::proportional(TEXT_SIZE),
+            line_height: LINE_HEIGHT,
+            color: colors.foreground,
+            align: egui::Align::Min,
+        };
+        let hint = line.placeholder(
+            ui,
+            placeholder,
+            Tokens::resolve(ui.ctx()).placeholder(),
+            bounds.width() - padding.sum().x,
+        );
+        let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, _: f32| {
+            line.text(ui, buffer.as_str().to_owned())
+        };
         let mut field_ui = ui.new_child(
             egui::UiBuilder::new()
-                .max_rect(field)
+                .max_rect(bounds)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         let output = egui::TextEdit::singleline(text)
             .id(id)
-            .frame(egui::Frame::NONE)
-            .margin(egui::Margin::ZERO)
-            .desired_width(field.width())
-            .font(FontId::proportional(TEXT_SIZE))
-            .text_color(colors.foreground)
-            .hint_text(placeholder)
+            .frame(egui::Frame::NONE.inner_margin(padding))
+            .margin(padding)
+            .desired_width(bounds.width())
+            .font(line.font.clone())
+            .hint_text(hint)
+            .layouter(&mut layouter)
             .return_key(None)
             .show(&mut field_ui);
         output.response.response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, ui.is_enabled(), placeholder)
+            egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, ui.is_enabled(), label)
         });
         output
+    }
+
+    fn text(
+        ui: &Ui,
+        text: String,
+        color: Color32,
+        width: f32,
+        max_rows: usize,
+    ) -> std::sync::Arc<egui::Galley> {
+        let mut job = LayoutJob::simple(text, FontId::proportional(TEXT_SIZE), color, width);
+        job.wrap.max_rows = max_rows;
+        job.wrap.break_anywhere = max_rows == 1;
+        for section in &mut job.sections {
+            section.format.line_height = Some(LINE_HEIGHT);
+        }
+        ui.painter().layout_job(job)
+    }
+
+    fn take_step(ui: &Ui, id: Id) -> i64 {
+        if !ui.is_enabled() || !ui.memory(|memory| memory.has_focus(id)) {
+            return 0;
+        }
+        ui.input_mut(|input| {
+            let up = input.count_and_consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
+            let down = input.count_and_consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
+            up as i64 - down as i64
+        })
+    }
+
+    fn stepper(
+        ui: &Ui,
+        rect: Rect,
+        id: Id,
+        color: Color32,
+        icons: &mut impl PaintIcon<Glyph>,
+    ) -> AppResult<i64> {
+        let quarter_turn = std::f32::consts::FRAC_PI_2;
+        let (up, down) = rect.split_top_bottom_at_fraction(0.5);
+        let mut step = 0;
+        for (half, angle, change) in [(up, -quarter_turn, 1), (down, quarter_turn, -1)] {
+            let response = ui.interact(half, id.with(("step", change)), Sense::CLICK);
+            if response.clicked() {
+                step += change;
+            }
+            icons.paint(
+                ui,
+                Rect::from_center_size(half.center(), vec2(STEPPER_ICON_SIZE, STEPPER_ICON_SIZE)),
+                Glyph::ChevronRight,
+                color,
+                angle,
+            )?;
+        }
+        Ok(step)
+    }
+
+    fn replace_arrow_angle(&self, ui: &Ui, id: Id) -> f32 {
+        let turn = if css_motion::is_reduced_motion(ui.ctx()) {
+            f32::from(self.replace_open)
+        } else {
+            css_motion::cubic_bezier(
+                ui.ctx().animate_bool_with_time(
+                    id.with("replace-turn"),
+                    self.replace_open,
+                    TRANSITION_SECONDS,
+                ),
+                ARROW_TIMING_X,
+                ARROW_TIMING_Y,
+            )
+        };
+        turn * std::f32::consts::FRAC_PI_2
     }
 
     fn icon_button<I: PaintIcon<Icon>>(
@@ -618,7 +736,18 @@ impl Panel {
             },
             0.0,
         )?;
+        Self::paint_focus(ui, &response, colors);
         Ok(response)
+    }
+
+    fn paint_focus(ui: &Ui, response: &Response, colors: &Appearance) {
+        ui_focus::paint_outline(
+            ui,
+            response,
+            response.rect,
+            f32::from(RADIUS),
+            colors.focus_border,
+        );
     }
 
     fn centered_message(
@@ -724,12 +853,9 @@ impl Panel {
                 ),
                 Glyph::ChevronRight,
                 colors.muted,
-                if self.replace_open {
-                    std::f32::consts::FRAC_PI_2
-                } else {
-                    0.0
-                },
+                self.replace_arrow_angle(ui, id),
             )?;
+            Self::paint_focus(ui, &replace_toggle, colors);
             let replace_label = message("search.replaceToggle");
             replace_toggle.widget_info(|| {
                 egui::WidgetInfo::selected(
@@ -783,20 +909,11 @@ impl Panel {
         let query_id = id.with("query");
         let is_enter = self.take_enter(ui, query_id);
         let placeholder = message("search.placeholder");
-        let input_rect = Rect::from_min_max(
-            query_box.min,
-            pos2(
-                history_rect.left().max(query_box.left()),
-                query_box.bottom(),
-            ),
-        );
         Self::paint_box(ui, query_box, query_id, colors);
         let mut query_output = Self::input(
             ui,
-            query_id,
-            input_rect,
+            Field::beside(query_box, history_rect, query_id, &placeholder),
             &mut self.query,
-            &placeholder,
             colors,
         );
         if is_new_nonce && ui.is_enabled() {
@@ -842,6 +959,7 @@ impl Panel {
             },
             0.0,
         )?;
+        Self::paint_focus(ui, &history, colors);
         history.widget_info(|| {
             egui::WidgetInfo::labeled(egui::WidgetType::Button, has_history, &history_label)
         });
@@ -896,7 +1014,6 @@ impl Panel {
             }
         }
 
-        let font = FontId::proportional(TEXT_SIZE);
         let mut column_bottom = query_box.bottom();
         if is_sidebar && self.replace_open {
             let current = self.search_query(inputs.request);
@@ -923,18 +1040,11 @@ impl Panel {
                 vec2(BUTTON_SIZE, BUTTON_SIZE),
             );
             Self::paint_box(ui, replace_box, replace_id, colors);
+            let placeholder = message("search.replacePlaceholder");
             Self::input(
                 ui,
-                replace_id,
-                Rect::from_min_max(
-                    replace_box.min,
-                    pos2(
-                        button_rect.left().max(replace_box.left()),
-                        replace_box.bottom(),
-                    ),
-                ),
+                Field::beside(replace_box, button_rect, replace_id, &placeholder),
                 &mut self.replace_text,
-                &message("search.replacePlaceholder"),
                 colors,
             );
             let replace_label = message("search.replaceAll");
@@ -965,27 +1075,31 @@ impl Panel {
                 },
                 0.0,
             )?;
+            Self::paint_focus(ui, &replace_all, colors);
             replace_all.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::WidgetType::Button, can_replace, &replace_label)
             });
             if can_replace && replace_all.clicked() {
                 self.confirm = true;
             }
-            if can_replace {
-                output.tooltips.push((replace_all, replace_label));
-            }
+            output.tooltips.push((replace_all, replace_label));
             column_bottom = replace_box.bottom();
             if !self.results.groups().is_empty() && !is_query_shown {
-                let galley = ui.painter().layout(
+                let galley = Self::text(
+                    ui,
                     message("search.replaceStaleHint"),
-                    font.clone(),
                     colors.muted,
                     (column_right - column_left).max(0.0),
+                    usize::MAX,
                 );
                 let hint_top = column_bottom + COLUMN_GAP;
-                column_bottom = hint_top + galley.size().y;
-                ui.painter()
-                    .galley(pos2(column_left, hint_top), galley, colors.muted);
+                column_bottom = hint_top + galley.rows.len() as f32 * LINE_HEIGHT;
+                line_text::paint(
+                    ui.painter(),
+                    pos2(column_left, hint_top),
+                    galley,
+                    colors.muted,
+                );
             }
         }
         let exclude_top = column_bottom + if is_sidebar { COLUMN_GAP } else { SECTION_GAP };
@@ -999,38 +1113,57 @@ impl Panel {
                 vec2(CONTEXT_INPUT_WIDTH, CONTEXT_INPUT_HEIGHT),
             );
             let label = message("searchEditor.contextLinesLabel");
-            let galley = ui
-                .painter()
-                .layout_no_wrap(label.clone(), font.clone(), colors.muted);
+            let galley = Self::text(ui, label.clone(), colors.muted, f32::INFINITY, 1);
             let label_left = input_rect.left() - CONTEXT_LABEL_GAP - galley.size().x;
-            ui.painter().galley(
+            line_text::paint(
+                ui.painter(),
                 pos2(label_left, input_rect.center().y - galley.size().y / 2.0),
                 galley,
                 colors.muted,
             );
             let context_id = id.with("context-lines");
-            Self::paint_box(ui, input_rect, context_id, colors);
-            let mut text = self.context_lines.to_string();
-            let field = input_rect.shrink2(vec2(CONTEXT_INPUT_PADDING_X, BORDER_WIDTH));
-            let mut field_ui = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(field)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            let label_rect = Rect::from_x_y_ranges(
+                label_left..=input_rect.left(),
+                Rect::from_center_size(input_rect.center(), vec2(0.0, LINE_HEIGHT)).y_range(),
             );
-            let response = egui::TextEdit::singleline(&mut text)
-                .id(context_id)
-                .frame(egui::Frame::NONE)
-                .margin(egui::Margin::ZERO)
-                .desired_width(field.width())
-                .font(FontId::proportional(TEXT_SIZE))
-                .text_color(colors.foreground)
-                .return_key(None)
-                .show(&mut field_ui)
-                .response
-                .response;
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, ui.is_enabled(), &label)
-            });
+            let label_response = ui.interact(label_rect, context_id.with("label"), Sense::CLICK);
+            Self::paint_box(ui, input_rect, context_id, colors);
+            let inner = input_rect.shrink(BORDER_WIDTH);
+            let content = inner.shrink2(vec2(
+                f32::from(CONTEXT_INPUT_PADDING_X),
+                f32::from(CONTEXT_INPUT_PADDING_Y),
+            ));
+            let stepper = Rect::from_min_max(
+                pos2(content.right() - STEPPER_WIDTH, content.top()),
+                content.max,
+            );
+            let clicked_step = Self::stepper(ui, stepper, context_id, colors.muted, icons)?;
+            let step = clicked_step + Self::take_step(ui, context_id);
+            if step != 0 {
+                self.context_lines =
+                    clamp_context_lines((i64::from(self.context_lines) + step) as f64);
+            }
+            let mut text = self.context_lines.to_string();
+            let response = Self::input(
+                ui,
+                Field {
+                    id: context_id,
+                    bounds: inner.with_max_x(stepper.left()),
+                    padding: egui::Margin {
+                        right: 0,
+                        ..egui::Margin::symmetric(CONTEXT_INPUT_PADDING_X, CONTEXT_INPUT_PADDING_Y)
+                    },
+                    label: &label,
+                    placeholder: "",
+                },
+                &mut text,
+                colors,
+            )
+            .response
+            .response;
+            if clicked_step != 0 || label_response.clicked() {
+                response.request_focus();
+            }
             if response.changed() {
                 self.context_lines = clamp_context_lines(text.trim().parse().unwrap_or(f64::NAN));
             }
@@ -1042,12 +1175,17 @@ impl Panel {
         );
         let exclude_id = id.with("exclude");
         Self::paint_box(ui, exclude_rect, exclude_id, colors);
+        let placeholder = message("search.excludeGlobPlaceholder");
         Self::input(
             ui,
-            exclude_id,
-            exclude_rect,
+            Field {
+                id: exclude_id,
+                bounds: exclude_rect.shrink(BORDER_WIDTH),
+                padding: egui::Margin::symmetric(INPUT_PADDING_X, INPUT_PADDING_Y),
+                label: &placeholder,
+                placeholder: &placeholder,
+            },
             &mut self.exclude_glob,
-            &message("search.excludeGlobPlaceholder"),
             colors,
         );
         let mut bottom = exclude_rect.bottom().max(toggle_rect.bottom());
@@ -1067,12 +1205,8 @@ impl Panel {
             );
             let available =
                 (right - left - CHIP_PADDING_X * 2.0 - COLUMN_GAP - CHIP_ICON_SIZE).max(0.0);
-            let text_width = ui
-                .painter()
-                .layout_no_wrap(text.clone(), font.clone(), colors.foreground)
-                .size()
-                .x
-                .min(available);
+            let galley = Self::text(ui, text, colors.foreground, available, 1);
+            let text_width = galley.size().x;
             let chip = Rect::from_min_size(
                 pos2(left, chip_top),
                 vec2(
@@ -1085,20 +1219,16 @@ impl Panel {
                 pos2(chip.left() + CHIP_PADDING_X, chip.top()),
                 vec2(text_width, chip.height()),
             );
-            let mut job = LayoutJob::simple(text, font.clone(), colors.foreground, text_width);
-            job.wrap.max_rows = 1;
-            job.wrap.break_anywhere = true;
-            let galley = ui.painter().layout_job(job);
-            ui.painter()
-                .with_clip_rect(text_rect.intersect(ui.clip_rect()))
-                .galley(
-                    pos2(
-                        text_rect.left(),
-                        text_rect.center().y - galley.size().y / 2.0,
-                    ),
-                    galley,
-                    colors.foreground,
-                );
+            line_text::paint(
+                &ui.painter()
+                    .with_clip_rect(text_rect.intersect(ui.clip_rect())),
+                pos2(
+                    text_rect.left(),
+                    text_rect.center().y - galley.size().y / 2.0,
+                ),
+                galley,
+                colors.foreground,
+            );
             let clear_rect = Rect::from_center_size(
                 pos2(
                     text_rect.right() + COLUMN_GAP + CHIP_ICON_SIZE / 2.0,
@@ -1119,6 +1249,7 @@ impl Panel {
                 },
                 0.0,
             )?;
+            ui_focus::paint_outline(ui, &clear, clear_rect, 0.0, colors.focus_border);
             let clear_label = message("search.clearScope");
             clear.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &clear_label)
@@ -1129,17 +1260,14 @@ impl Panel {
         }
 
         let status_line = |text: String, color: Color32, icon_width: f32, bottom: &mut f32| {
+            let galley = Self::text(ui, text, color, right - left - icon_width, usize::MAX);
             let line = Rect::from_min_size(
                 pos2(left, *bottom + SECTION_GAP),
-                vec2(right - left, LINE_HEIGHT),
+                vec2(right - left, galley.rows.len() as f32 * LINE_HEIGHT),
             );
-            let content = Rect::from_min_max(pos2(line.left() + icon_width, line.top()), line.max);
-            let mut job = LayoutJob::simple(text, font.clone(), color, content.width());
-            job.wrap.max_rows = 1;
-            job.wrap.break_anywhere = true;
-            let galley = ui.painter().layout_job(job);
-            ui.painter().galley(
-                pos2(content.left(), content.center().y - galley.size().y / 2.0),
+            line_text::paint(
+                ui.painter(),
+                line.min + vec2(icon_width, 0.0),
                 galley,
                 color,
             );
@@ -1166,6 +1294,7 @@ impl Panel {
                     colors.muted,
                     angle as f32,
                 )?;
+                ui.ctx().request_repaint();
             }
             Status::Completed => {
                 let summary = if self.total > 0 {
@@ -1201,7 +1330,7 @@ impl Panel {
         let header_bottom = bottom + padding_y;
         ui.painter().hline(
             rect.x_range(),
-            header_bottom,
+            header_bottom + BORDER_WIDTH / 2.0,
             egui::Stroke::new(BORDER_WIDTH, colors.border),
         );
 
@@ -1268,7 +1397,8 @@ impl Panel {
                         colors.muted.gamma_multiply(HINT_ICON_OPACITY),
                         0.0,
                     )?;
-                    ui.painter().galley(
+                    line_text::paint(
+                        ui.painter(),
                         pos2(area.center().x, icon_top + HINT_ICON_SIZE + HINT_GAP),
                         galley,
                         colors.muted,
@@ -1286,7 +1416,8 @@ impl Panel {
                 let galley = Self::centered_message(ui, text, width, colors.muted);
                 let height = galley.size().y;
                 Self::show_message(ui, id, body, height, |ui, area| {
-                    ui.painter().galley(
+                    line_text::paint(
+                        ui.painter(),
                         pos2(area.center().x, area.center().y - height / 2.0),
                         galley,
                         colors.muted,

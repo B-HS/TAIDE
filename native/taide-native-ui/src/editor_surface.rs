@@ -39,6 +39,7 @@ use crate::editor_geometry::{
     EditorGeometry, FOLD_PLACEHOLDER, FOLD_PLACEHOLDER_MARGIN_EM, Row, RowLayout, half_leading,
     half_width, scroll_x_revealing, wrap_settings,
 };
+pub use crate::editor_gutter::GutterOptions;
 use crate::editor_gutter::{FoldControlFade, Gutter};
 use crate::editor_paint::{Carets, Layers, frame_decorations, selection_bands};
 use crate::editor_pointer::{
@@ -123,6 +124,7 @@ pub struct EditorDisplayOptions {
     pub sticky_scroll: bool,
     pub minimap: bool,
     pub folding: bool,
+    pub gutter: GutterOptions,
     pub bracket_pair_colorization: bool,
     pub bracket_pair_guides: bool,
     pub bold_family: Option<FontFamily>,
@@ -628,6 +630,7 @@ struct Projection<'a> {
     width: f32,
     wrap_tab_size: Option<u32>,
     has_folding: bool,
+    gutter: GutterOptions,
     cached: Option<Arc<DisplayMap>>,
     rendered_viewport: Option<RenderedViewport>,
     stable_scroll_top: Option<f32>,
@@ -726,6 +729,7 @@ impl Projection<'_> {
                 document.rope.len_lines(),
                 self.appearance,
                 self.has_folding,
+                self.gutter,
             );
             wrap_settings(
                 &self.painter,
@@ -990,7 +994,7 @@ struct Painted {
     rendered_lines: Range<usize>,
     geometry: EditorGeometry,
     state: ViewState,
-    text_rect: Rect,
+    uncovered_rect: Rect,
     layout: VerticalLayout,
     ai_edit_zone_order: usize,
     inline_edit: Option<crate::editor_ai_edit::Session>,
@@ -1556,6 +1560,7 @@ impl NativeEditor {
             width: rect.width(),
             wrap_tab_size: presentation.options.word_wrap.then_some(tab_size),
             has_folding: presentation.options.folding,
+            gutter: presentation.options.gutter,
             extra_zones: rendered_extra_zones.clone(),
             rendered_extra_zones: rendered_extra_zones.clone(),
             extra_hidden_lines: ui
@@ -1634,6 +1639,7 @@ impl NativeEditor {
             document.rope.len_lines(),
             appearance,
             presentation.options.folding,
+            presentation.options.gutter,
         );
         let text_width = (rect.width() - gutter.width()).max(0.0);
         let mut scroll = current.scroll.clone();
@@ -2101,6 +2107,11 @@ impl NativeEditor {
         } else {
             rect.right()
         };
+        let uncovered_right = if minimap_width > 0.0 {
+            editor_right
+        } else {
+            rect.right()
+        };
         let minimap_rect = minimap_dimensions.map(|_| {
             Rect::from_min_max(
                 pos2(editor_right, rect.top()),
@@ -2109,12 +2120,16 @@ impl NativeEditor {
         });
         let tab_moves_focus = is_tab_focus_mode(ui.ctx());
         let response = ui.interact(
-            Rect::from_min_max(rect.min, pos2(editor_right, rect.bottom())),
+            Rect::from_min_max(rect.min, pos2(uncovered_right, rect.bottom())),
             id,
             Sense::click_and_drag(),
         );
         ui.allocate_rect(rect, Sense::hover());
-        if ui.is_enabled() && (request_focus || response.clicked() || response.drag_started()) {
+        let is_body_press = (response.clicked() || response.drag_started())
+            && response
+                .interact_pointer_pos()
+                .is_none_or(|pointer| pointer.x <= editor_right);
+        if ui.is_enabled() && (request_focus || is_body_press) {
             ui.memory_mut(|memory| {
                 memory.request_focus_with_filter(
                     id,
@@ -2244,6 +2259,7 @@ impl NativeEditor {
                 width: (rect.width() - minimap_width).max(0.0),
                 wrap_tab_size: presentation.options.word_wrap.then_some(indent.tab_size),
                 has_folding: presentation.options.folding,
+                gutter: presentation.options.gutter,
                 extra_zones: extras.zones.clone(),
                 rendered_extra_zones: input_state.rendered_extra_zones.clone(),
                 extra_hidden_lines: extras.hidden_lines.clone(),
@@ -2942,6 +2958,7 @@ impl NativeEditor {
                     document.rope.len_lines(),
                     appearance,
                     presentation.options.folding,
+                    presentation.options.gutter,
                 );
                 let text_rect = Rect::from_min_max(
                     pos2(rect.left() + gutter.width(), rect.top()),
@@ -2953,6 +2970,10 @@ impl NativeEditor {
                 let body_rect = Rect::from_min_max(
                     text_rect.min,
                     pos2(body_right.max(text_rect.left()), text_rect.bottom()),
+                );
+                let uncovered_rect = Rect::from_min_max(
+                    text_rect.min,
+                    pos2(uncovered_right.max(text_rect.left()), text_rect.bottom()),
                 );
                 let horizontal_view = if wrap_column.is_some() {
                     text_rect.width()
@@ -3315,6 +3336,12 @@ impl NativeEditor {
                         )
                     })
                     .collect();
+                if !has_folding {
+                    for row in &mut rows {
+                        row.heads_hidden_lines = false;
+                        row.segment.ends_folded = false;
+                    }
+                }
                 if input_state.widest_document != Some(document.id)
                     || input_state.widest_wrap_column != wrap_column
                     || (visible.start == 0 && visible.end == display.row_count())
@@ -3646,7 +3673,8 @@ impl NativeEditor {
                         || response.drag_started()
                         || response.dragged())
                     && press.origin.is_none_or(|origin| {
-                        origin.x >= text_rect.left() || gutter.is_line_number(rect.left(), origin.x)
+                        text_rect.x_range().contains(origin.x)
+                            || gutter.is_line_number(rect.left(), origin.x)
                     })
                     && !rows.is_empty();
                 if is_pointer_selection && let Some(pointer) = response.interact_pointer_pos() {
@@ -3870,7 +3898,7 @@ impl NativeEditor {
                                 }) {
                                     return Some(egui::CursorIcon::PointingHand);
                                 }
-                                if pointer.x < text_rect.left() {
+                                if !text_rect.x_range().contains(pointer.x) {
                                     return None;
                                 }
                                 if rows
@@ -3928,7 +3956,7 @@ impl NativeEditor {
                     painter: &painter,
                     text_painter: &text_painter,
                     rect,
-                    text_rect,
+                    text_rect: uncovered_rect,
                     gutter,
                     appearance,
                     decorations: &decorations,
@@ -4291,7 +4319,7 @@ impl NativeEditor {
                                     text_rect.left(),
                                     text_rect.top() + sticky_layout.height(appearance.line_height),
                                 ),
-                                text_rect.max,
+                                uncovered_rect.max,
                             ),
                             height: appearance.line_height,
                             font: &appearance.font,
@@ -4578,7 +4606,10 @@ impl NativeEditor {
                             }?;
                             Some(Rect::from_min_max(
                                 pos2(text_rect.left(), rect.top() + band.start - state.scroll.y),
-                                pos2(editor_right, rect.top() + band.end - state.scroll.y),
+                                pos2(
+                                    uncovered_rect.right(),
+                                    rect.top() + band.end - state.scroll.y,
+                                ),
                             ))
                         })
                         .collect::<Vec<_>>()
@@ -4629,7 +4660,7 @@ impl NativeEditor {
                     rendered_lines,
                     geometry,
                     state,
-                    text_rect,
+                    uncovered_rect,
                     layout,
                     ai_edit_zone_order,
                     inline_edit,
@@ -4651,7 +4682,7 @@ impl NativeEditor {
             rendered_lines,
             geometry,
             state,
-            text_rect,
+            uncovered_rect,
             layout,
             ai_edit_zone_order,
             inline_edit,
@@ -4753,8 +4784,14 @@ impl NativeEditor {
             .and_then(|session| {
                 let zone = layout.additional_zone(ai_edit_zone_order)?;
                 let preview_rect = Rect::from_min_max(
-                    pos2(text_rect.left(), rect.top() + zone.start - state.scroll.y),
-                    pos2(text_rect.right(), rect.top() + zone.end - state.scroll.y),
+                    pos2(
+                        uncovered_rect.left(),
+                        rect.top() + zone.start - state.scroll.y,
+                    ),
+                    pos2(
+                        uncovered_rect.right(),
+                        rect.top() + zone.end - state.scroll.y,
+                    ),
                 );
                 Some((session, preview_rect))
             });

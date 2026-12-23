@@ -14,6 +14,9 @@ use taide_native_editor::diff_moves::{LineChange, MovedText};
 use taide_native_editor::diff_refine::{self, LineRange, RangeMapping, TextPosition, TextRange};
 use taide_native_editor::document::{DocumentId, DocumentSnapshot, EditorError};
 use taide_native_editor::document_symbols::{DocumentSymbols, SymbolKind};
+use taide_native_editor::language_configuration::{
+    Language, LanguageRules, LineSyntax, UntokenizedLines,
+};
 use taide_native_editor::sticky_model::StickyModel;
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::{ScrollPosition, SelectionSet, ViewId};
@@ -26,14 +29,14 @@ use crate::editor_surface::{
     JoinedBoundary, NativeEditor, SurfaceExtras,
 };
 use crate::error_boundary::Region;
-use crate::sash;
+use crate::{sash, ui_menu};
 
 /// Widths at or below this render inline (monaco `renderSideBySideInlineBreakpoint`).
 pub const INLINE_BREAKPOINT: f32 = 900.0;
 /// Initial original-side share of the width (monaco `splitViewDefaultRatio`).
 pub const DEFAULT_SPLIT: f32 = 0.5;
-pub const MIN_SPLIT: f32 = 0.1;
-pub const MAX_SPLIT: f32 = 0.9;
+/// The narrowest a dragged split leaves either side (monaco `DiffEditorSash`).
+pub const MIN_SIDE_WIDTH: f32 = 100.0;
 const BORDER_WIDTH: f32 = 1.0;
 const DIAGONAL_FILL_PERIOD: f32 = 8.0;
 const DIAGONAL_FILL_STROKE: f32 = std::f32::consts::SQRT_2;
@@ -74,6 +77,7 @@ const INDICATOR_OPACITY: f32 = 0.7;
 const INSERT_CODICON: char = '\u{ea60}';
 const REMOVE_CODICON: char = '\u{eb3b}';
 const ORIGINAL_GUTTER_MIN: f32 = 5.0;
+const LINE_NUMBERS_MIN_CHARS: usize = 5;
 /// Width of the revert gutter column (monaco `gutterFeature.js` `width`).
 pub const REVERT_GUTTER_WIDTH: f32 = 35.0;
 const REVERT_ITEM_WIDTH: f32 = 34.0;
@@ -442,6 +446,25 @@ pub fn unchanged_regions(
 /// Supplies a document's syntax tokens for the frame, borrowing the caller's token state.
 pub trait Tokens {
     fn tokens(&mut self, store: &EditorStore, document: DocumentId) -> Option<EditorTokens<'_>>;
+
+    /// The bracket and typing rules of a language, which color the bracket pairs.
+    fn rules(&self, _language_id: &str) -> Option<&'static dyn LanguageRules> {
+        None
+    }
+
+    /// The syntax of one side while its editor takes input and paints.
+    fn side(&mut self, document: DocumentId) -> Box<dyn SideSyntax + '_>;
+}
+
+/// The syntax a side editor types with, which gives its tokens once the frame's input is applied.
+pub trait SideSyntax: LineSyntax {
+    fn shown_tokens(&self, store: &EditorStore) -> Option<EditorTokens<'_>>;
+}
+
+impl SideSyntax for UntokenizedLines {
+    fn shown_tokens(&self, _: &EditorStore) -> Option<EditorTokens<'_>> {
+        None
+    }
 }
 
 pub struct Output {
@@ -1045,7 +1068,8 @@ fn compare_lines(changes: &[LineChange], is_original: bool) -> Vec<Range<usize>>
         .collect()
 }
 
-/// Monaco `diff-range-empty`: a 3px left border where a character change is empty.
+/// Monaco `diff-range-empty`: a 3px left border over the element's own background of the same color
+/// where a character change is empty.
 fn paint_empty_changes(
     ui: &Ui,
     output: &EditorOutput,
@@ -1059,14 +1083,12 @@ fn paint_empty_changes(
         .with_clip_rect(geometry.content_rect.intersect(ui.clip_rect()));
     for byte in bytes {
         if let Some(caret) = geometry.caret_rect(*byte) {
-            painter.rect_filled(
-                Rect::from_min_size(
-                    pos2(caret.left() - shift, caret.top()),
-                    vec2(EMPTY_CHANGE_WIDTH, geometry.line_height),
-                ),
-                0.0,
-                color,
+            let mark = Rect::from_min_size(
+                pos2(caret.left() - shift, caret.top()),
+                vec2(EMPTY_CHANGE_WIDTH, geometry.line_height),
             );
+            painter.rect_filled(mark, 0.0, color);
+            painter.rect_filled(mark, 0.0, color);
         }
     }
 }
@@ -1126,7 +1148,6 @@ struct Side {
     hidden_lines: Vec<Range<usize>>,
     decorations: Vec<(Range<usize>, DecorationKind)>,
     text_decorations: Vec<Decoration>,
-    gutter_backgrounds: Vec<(Range<usize>, Color32)>,
     line_end_fills: Vec<(usize, Color32)>,
     overview_lines: Vec<Range<usize>>,
     presentation: EditorPresentation,
@@ -1181,7 +1202,12 @@ fn show_side<Skipped>(
         DECORATION_Z_ORDER,
         side.text_decorations,
     );
-    let side_tokens = tokens.tokens(store, document);
+    let rules = tokens.rules(&store.documents().snapshot(document)?.metadata.language_id);
+    let syntax = tokens.side(document);
+    let language = rules.map(|rules| Language {
+        rules,
+        syntax: &*syntax,
+    });
     let mut child = side_ui(ui, side.salt, side.rect);
     child.set_clip_rect(side.rect.intersect(ui.clip_rect()));
     let layers = [&decorations, &text_decorations];
@@ -1190,8 +1216,8 @@ fn show_side<Skipped>(
         keymap: |_: &Ui, _: &egui::Event, _: bool| false,
         route: |_: &egui::Response| None,
         presentation: &side.presentation,
-        tokens: move |_: &EditorStore| side_tokens,
-        language: None,
+        tokens: |store: &EditorStore| syntax.shown_tokens(store),
+        language,
         decorations: &layers,
         fold_commands: &[],
         fold_controls: None,
@@ -1206,9 +1232,9 @@ fn show_side<Skipped>(
     let extras = SurfaceExtras {
         zones: side.zones,
         hidden_lines: side.hidden_lines,
-        gutter_backgrounds: side.gutter_backgrounds,
         line_end_fills: side.line_end_fills,
         overview_lines: side.overview_lines,
+        ..SurfaceExtras::default()
     };
     let body = child.make_persistent_id(("native-code-editor", side.view));
     messages.close_on_escape(&child, side.view, Some(body));
@@ -1456,7 +1482,7 @@ fn paint_shadows(painter: &egui::Painter, rect: Rect, color: Color32) {
     painter.add(Shape::mesh(mesh));
 }
 
-/// The hidden line count and the breadcrumbs after it, centered over the text area; a
+/// The hidden line count and the breadcrumbs after it, from the left of the text area; a
 /// breadcrumb press reveals its symbol's first line from the region bottom (monaco
 /// `ensureModifiedLineIsVisible(.., FromBottom)`). Returns the count label's response.
 fn paint_bar_label(
@@ -1494,11 +1520,7 @@ fn paint_bar_label(
             ));
         }
     }
-    let width = pieces
-        .iter()
-        .map(|(galley, _)| galley.size().x)
-        .sum::<f32>();
-    let mut x = cell.center().x - width / CENTER_DIVISOR;
+    let mut x = cell.left();
     let mut label_rect = Rect::NOTHING;
     let mut items = vec![Rect::NOTHING; bar.breadcrumbs.len()];
     for (galley, item) in pieces {
@@ -1692,18 +1714,17 @@ fn press_bars(
     pressed
 }
 
-/// The fold glyph on a fully revealed region's first line (monaco `fold-unchanged`): a primary
-/// press collapses the region again. Returns the pressed region.
+/// The fold glyph in the gutter `column` of a fully revealed region's first line (monaco
+/// `fold-unchanged`): a primary press collapses the region again. Returns the pressed region.
 fn fold_glyphs(
     ui: &Ui,
     id: Id,
     output: &EditorOutput,
+    column: egui::Rangef,
     lines: impl Iterator<Item = (usize, u32)>,
-    has_folding: bool,
     color: Color32,
 ) -> Option<usize> {
     let geometry = &output.geometry;
-    let column = crate::editor_gutter::lane_column(geometry.gutter_rect, has_folding);
     let painter = ui
         .painter()
         .with_clip_rect(geometry.gutter_rect.intersect(ui.clip_rect()));
@@ -1917,7 +1938,10 @@ fn paint_removed_lines(
             continue;
         };
         painter.rect_filled(
-            Rect::from_x_y_ranges(geometry.rect.x_range(), zone.y_range()),
+            Rect::from_x_y_ranges(
+                geometry.content_rect.left()..=geometry.rect.right(),
+                zone.y_range(),
+            ),
             0.0,
             colors.removed_line,
         );
@@ -1948,8 +1972,7 @@ fn paint_removed_lines(
             let galley = painter.layout_job(text.layout_job(&editor.appearance.font));
             let row_top = zone.top() + index as f32 * geometry.line_height;
             let origin = pos2(
-                geometry.content_rect.left() + editor.appearance.horizontal_padding
-                    - geometry.scroll.x,
+                geometry.content_rect.left() - geometry.scroll.x,
                 row_top + (geometry.line_height - galley.size().y) / CENTER_DIVISOR,
             );
             let x_of = |byte: usize| {
@@ -2108,31 +2131,29 @@ fn removed_band_menu(
         format!("{label} ({line})")
     });
     let mut chosen = None;
-    egui::Popup::new(menu, ui.ctx().clone(), shown.anchor, ui.layer_id())
+    let popup = egui::Popup::new(menu, ui.ctx().clone(), shown.anchor, ui.layer_id())
         .kind(egui::PopupKind::Menu)
         .layout(egui::Layout::top_down_justified(egui::Align::Min))
-        .style(egui::containers::menu::menu_style)
-        .open_memory(None)
-        .show(|ui| {
-            let first = ui.button(lines_label);
-            if is_opening {
-                first.request_focus();
-            }
-            let items = [
-                Some((first, LightbulbAction::CopyLines)),
-                line_label.map(|label| (ui.button(label), LightbulbAction::CopyLine)),
-                request
-                    .modified_writable
-                    .then(|| (ui.button(REVERT_CHANGE_LABEL), LightbulbAction::Revert)),
-            ];
-            chosen = items
-                .into_iter()
-                .flatten()
-                .find_map(|(item, action)| item.clicked().then_some(action));
-            if chosen.is_some() {
-                ui.close();
+        .open_memory(None);
+    let tokens = crate::ui_tokens::Tokens::resolve(ui.ctx());
+    ui_menu::show_monaco_context(ui_menu::popup(popup, &tokens), is_opening, |ui| {
+        ui_menu::content_from_first_item(ui, |ui, entries| {
+            for (label, action) in [
+                (Some(lines_label), LightbulbAction::CopyLines),
+                (line_label.as_deref(), LightbulbAction::CopyLine),
+                (
+                    request.modified_writable.then_some(REVERT_CHANGE_LABEL),
+                    LightbulbAction::Revert,
+                ),
+            ] {
+                if let Some(label) = label
+                    && entries.item(ui, ui_menu::Item::new(label)).clicked()
+                {
+                    chosen = Some(action);
+                }
             }
         });
+    });
     let Some(action) = chosen else {
         return Ok(None);
     };
@@ -2197,9 +2218,9 @@ fn original_line(hunks: &[Hunk], modified: u32) -> Option<u32> {
 
 /// Inline mode's original line number column, left of the modified editor (monaco
 /// `diffEditorWidget.js` 104-114 narrows the original editor to its line numbers): unchanged rows
-/// show their original number, removed line bands their numbers over the removed line color,
-/// inserted rows the removed line color (`diffEditorViewZones.js` 228-236 `gutter-delete`), and
-/// collapsed region bars their bar color.
+/// and removed line bands show their original numbers, collapsed region bars their bar color. The
+/// `gutter-delete` and `gutter-insert` backgrounds never show: their `var()` in `style.css` 276 and
+/// 293 falls back to two colors, which is no color.
 fn paint_original_numbers(
     ui: &Ui,
     editor: &NativeEditor,
@@ -2214,13 +2235,6 @@ fn paint_original_numbers(
     let painter = ui
         .painter()
         .with_clip_rect(column.intersect(ui.clip_rect()));
-    let fill = |top: f32, height: f32, color: Color32| {
-        painter.rect_filled(
-            Rect::from_x_y_ranges(column.x_range(), top..=top + height),
-            0.0,
-            color,
-        );
-    };
     let number = |line: usize, top: f32| {
         if appearance.line_numbers {
             painter.text(
@@ -2237,12 +2251,10 @@ fn paint_original_numbers(
         .first()
         .map_or(0.0, |row| row.text_origin().y - row.origin.y);
     for row in geometry.rows.iter() {
-        match original_line(hunks, row.segment.line as u32 + 1) {
-            None => fill(row.origin.y, geometry.line_height, colors.removed_line),
-            Some(line) if !row.segment.is_continuation => {
-                number(line as usize - 1, row.text_origin().y);
-            }
-            Some(_) => {}
+        if let Some(line) = original_line(hunks, row.segment.line as u32 + 1)
+            && !row.segment.is_continuation
+        {
+            number(line as usize - 1, row.text_origin().y);
         }
     }
     for (order, zone) in output.extra_zones.iter().enumerate() {
@@ -2250,13 +2262,18 @@ fn paint_original_numbers(
             continue;
         };
         let Some((_, lines)) = zones.get(order) else {
-            fill(zone.top(), zone.height(), colors.unchanged_region);
+            painter.rect_filled(
+                Rect::from_x_y_ranges(column.x_range(), zone.y_range()),
+                0.0,
+                colors.unchanged_region,
+            );
             continue;
         };
         for (index, line) in lines.clone().enumerate() {
-            let top = zone.top() + index as f32 * geometry.line_height;
-            fill(top, geometry.line_height, colors.removed_line);
-            number(line, top + leading);
+            number(
+                line,
+                zone.top() + index as f32 * geometry.line_height + leading,
+            );
         }
     }
 }
@@ -2849,7 +2866,6 @@ struct Prepared<'r> {
     removed_lines: Vec<Range<usize>>,
     inserted_lines: Vec<Range<usize>>,
     modified_items: Vec<(Range<usize>, DecorationKind)>,
-    modified_gutter: Vec<(Range<usize>, Color32)>,
     revert_width: f32,
     modified_hidden: Vec<Range<usize>>,
 }
@@ -2884,13 +2900,15 @@ fn show_staged<'r, Skipped: Copy>(
             let mut presentation = request.presentation.clone();
             presentation.options.folding = false;
             presentation.options.minimap = false;
+            presentation.options.gutter.line_numbers_min_chars = LINE_NUMBERS_MIN_CHARS;
             presentation.options.sticky_scroll = !request.hide_unchanged;
-            let [original_presentation, modified_presentation] =
+            let [mut original_presentation, modified_presentation] =
                 request.sticky_models.clone().map(|model| {
                     let mut side = presentation.clone();
                     side.options.sticky_model = model;
                     side
                 });
+            original_presentation.options.gutter.glyph_margin = true;
             let mut state = ui
                 .ctx()
                 .data(|data| data.get_temp::<State>(memory))
@@ -3050,10 +3068,6 @@ fn show_staged<'r, Skipped: Copy>(
                 .chain(stage_items)
                 .chain(std::mem::take(&mut modified_collapse.backgrounds))
                 .collect::<Vec<_>>();
-            let modified_gutter = inserted_lines
-                .iter()
-                .map(|lines| (lines.clone(), request.colors.inserted_line))
-                .collect::<Vec<_>>();
             let revert_width = if request.modified_writable {
                 REVERT_GUTTER_WIDTH
             } else {
@@ -3090,7 +3104,6 @@ fn show_staged<'r, Skipped: Copy>(
                 removed_lines,
                 inserted_lines,
                 modified_items,
-                modified_gutter,
                 revert_width,
                 modified_hidden,
             })
@@ -3126,7 +3139,6 @@ fn show_staged<'r, Skipped: Copy>(
         removed_lines,
         inserted_lines,
         modified_items,
-        modified_gutter,
         revert_width,
         modified_hidden,
     } = match prepared {
@@ -3157,6 +3169,7 @@ fn show_staged<'r, Skipped: Copy>(
                     original_lines,
                     &editor.appearance,
                     false,
+                    presentation.options.gutter,
                 )
                 .line_numbers_width()
                 .max(ORIGINAL_GUTTER_MIN);
@@ -3184,7 +3197,6 @@ fn show_staged<'r, Skipped: Copy>(
                 hidden_lines: modified_collapse.hidden_lines,
                 decorations: modified_items,
                 text_decorations: modified_changes.decorations,
-                gutter_backgrounds: modified_gutter,
                 line_end_fills: modified_changes.fills,
                 overview_lines: inserted_ranges,
                 presentation: modified_presentation,
@@ -3275,10 +3287,13 @@ fn show_staged<'r, Skipped: Copy>(
                     ui,
                     memory.with(SIDE_SALT[1]),
                     &modified,
+                    crate::editor_gutter::lane_column(
+                        modified.geometry.gutter_rect,
+                        presentation.options.folding,
+                    ),
                     folded_back
                         .iter()
                         .map(|(index, region)| (*index, region.modified_start)),
-                    presentation.options.folding,
                     request.colors.foreground,
                 ) {
                     pressed = Some((index, BarPress::Collapse));
@@ -3392,7 +3407,7 @@ fn show_staged<'r, Skipped: Copy>(
         #[cfg(any(test, feature = "inspection"))]
         LAYOUT_PAINT_POINT,
         || {
-            let split_x = rect.left() + (rect.width() * state.split).round();
+            let split_x = rect.left() + original_width(state.split, rect.width());
             let revert_gutter_rect = Rect::from_min_max(
                 pos2(split_x - revert_width, rect.top()),
                 pos2(split_x, rect.bottom()),
@@ -3475,10 +3490,6 @@ fn show_staged<'r, Skipped: Copy>(
             hidden_lines: original_collapse.hidden_lines,
             decorations: removed_items,
             text_decorations: original_changes.decorations,
-            gutter_backgrounds: removed_lines
-                .iter()
-                .map(|lines| (lines.clone(), request.colors.removed_line))
-                .collect(),
             line_end_fills: original_changes.fills,
             overview_lines: removed_ranges,
             presentation: original_presentation,
@@ -3503,7 +3514,6 @@ fn show_staged<'r, Skipped: Copy>(
             hidden_lines: modified_collapse.hidden_lines,
             decorations: modified_items,
             text_decorations: modified_changes.decorations,
-            gutter_backgrounds: modified_gutter,
             line_end_fills: modified_changes.fills,
             overview_lines: inserted_ranges,
             presentation: modified_presentation,
@@ -3580,29 +3590,21 @@ fn show_staged<'r, Skipped: Copy>(
                     },
                 ));
             }
-            for (output, salt, is_original) in [
-                (&original, SIDE_SALT[0], true),
-                (&modified, SIDE_SALT[1], false),
-            ] {
-                if let Some(index) = fold_glyphs(
-                    ui,
-                    memory.with(salt),
-                    output,
-                    folded_back.iter().map(|(index, region)| {
-                        (
-                            *index,
-                            if is_original {
-                                region.original_start
-                            } else {
-                                region.modified_start
-                            },
-                        )
-                    }),
-                    presentation.options.folding,
-                    request.colors.foreground,
-                ) {
-                    pressed = Some((index, BarPress::Collapse));
-                }
+            let glyph_margin = egui::Rangef::new(
+                original.geometry.gutter_rect.left(),
+                original.geometry.gutter_rect.left() + line_height,
+            );
+            if let Some(index) = fold_glyphs(
+                ui,
+                memory.with(SIDE_SALT[0]),
+                &original,
+                glyph_margin,
+                folded_back
+                    .iter()
+                    .map(|(index, region)| (*index, region.original_start)),
+                request.colors.foreground,
+            ) {
+                pressed = Some((index, BarPress::Collapse));
             }
             let scroll_delta = settle_bars(
                 ui,
@@ -3846,8 +3848,18 @@ fn show_staged<'r, Skipped: Copy>(
     }))
 }
 
+fn original_width(split: f32, width: f32) -> f32 {
+    if width <= 2.0 * MIN_SIDE_WIDTH {
+        return (width * DEFAULT_SPLIT).floor();
+    }
+    (width * split)
+        .floor()
+        .clamp(MIN_SIDE_WIDTH, width - MIN_SIDE_WIDTH)
+}
+
 /// A split sash (monaco `DiffEditorSash`); dragging it puts the split at the pointer plus
-/// `offset`, the gutter sash's distance from the split. Hovered or dragged it shows `color`.
+/// `offset`, the gutter sash's distance from the split, and a double click puts it back in the
+/// middle. Hovered or dragged it shows `color`.
 fn drag_split(
     ui: &Ui,
     id: Id,
@@ -3857,19 +3869,23 @@ fn drag_split(
     split: &mut f32,
     color: Color32,
 ) {
-    let response =
-        ui.interact(rect, id, Sense::drag())
-            .on_hover_cursor(if ui.ctx().os().is_mac() {
-                CursorIcon::ResizeColumn
-            } else {
-                CursorIcon::ResizeHorizontal
-            });
-    if response.dragged()
+    let response = ui
+        .interact(rect, id, Sense::click_and_drag())
+        .on_hover_cursor(if ui.ctx().os().is_mac() {
+            CursorIcon::ResizeColumn
+        } else {
+            CursorIcon::ResizeHorizontal
+        });
+    let is_moved = ui.input(|input| input.pointer.delta().x != 0.0);
+    if response.double_clicked() {
+        *split = DEFAULT_SPLIT;
+        ui.ctx().request_repaint();
+    } else if response.is_pointer_button_down_on()
+        && is_moved
         && let Some(position) = response.interact_pointer_pos()
         && bounds.width() > 0.0
     {
-        *split =
-            ((position.x + offset - bounds.left()) / bounds.width()).clamp(MIN_SPLIT, MAX_SPLIT);
+        *split = (position.x + offset - bounds.left()) / bounds.width();
         ui.ctx().request_repaint();
     }
     sash::paint(ui.painter(), rect, color, sash::opacity(&response));

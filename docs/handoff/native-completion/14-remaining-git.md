@@ -121,6 +121,8 @@ git-61은 요구사항 문구에 `\|`가 있어 이 명령으로는 열이 밀�
 
 갱신(2026-12-22, dialogs-previews): 태그 만들기 대화상자의 입력을 원본 높이 30으로, 커밋 메시지 입력의 줄 간격을 16px로 고쳤습니다. 근거 `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-20-dialogs-previews.md`.
 
+갱신(2026-12-23): diff 표면은 파일 편집기 설정 대신 Monaco 기본값(`UI/git-diff.rs` `editor`·`presentation`)으로 그리고, `Parts`에서 `services`가 빠지고 `overview`가 들어갔습니다. `MIN_SPLIT`·`MAX_SPLIT`은 `MIN_SIDE_WIDTH`(100px)로 바뀌었습니다. Git 패널의 한 줄 글은 `UI/git-scm.rs` `Line`, 브랜치 팝오버의 열림 상태는 egui memory에 있습니다. diff 양쪽 편집기의 문법과 색은 `diff_view::Tokens::side`가 `SyntaxLease`를 빌려 줍니다. 근거 `docs/quality-assurance/2026-12-23-native-lane-fix-desktop-30-git.md`.
+
 ### 1.3 다른 영역과의 의존·소유 경계
 
 | 다른 영역 | 그 영역이 소유하는 것 | git 영역이 하는 것 | 근거 |

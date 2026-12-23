@@ -11,6 +11,7 @@ use crate::symbol_navigation::{Row, Tree};
 const ROW_HEIGHT: f32 = 20.0;
 const OVERSCAN: usize = 12;
 const TEXT_SIZE: f32 = 12.0;
+const TEXT_LINE_HEIGHT: f32 = 16.0;
 const BASE_INDENT: f32 = 8.0;
 const DEPTH_INDENT: f32 = 16.0;
 const CHEVRON_SIZE: f32 = 12.0;
@@ -208,8 +209,7 @@ impl Panel {
                 appearance.muted.gamma_multiply(EMPTY_OPACITY),
                 0.0,
             )?;
-            ui.painter()
-                .galley(text_row.center_top(), text, appearance.muted);
+            crate::line_text::paint(ui.painter(), text_row.center_top(), text, appearance.muted);
             ui.allocate_rect(rect, Sense::hover());
             return Ok(output);
         }
@@ -339,17 +339,17 @@ impl Panel {
                             node.set_description(symbol.detail.clone());
                         }
                     });
-                    if selected || response.hovered() {
-                        let color = if selected {
-                            if has_focus {
-                                appearance.selected
-                            } else {
-                                appearance.focused
-                            }
-                        } else {
-                            appearance.hover
-                        };
-                        ui.painter().rect_filled(rect, 0.0, color);
+                    let fill = if response.hovered() {
+                        Some(appearance.hover)
+                    } else if selected && has_focus {
+                        Some(appearance.selected)
+                    } else if selected {
+                        Some(appearance.focused)
+                    } else {
+                        None
+                    };
+                    if let Some(fill) = fill {
+                        ui.painter().rect_filled(rect, 0.0, fill);
                     }
                     let left = rect.left() + BASE_INDENT + row.depth as f32 * DEPTH_INDENT;
                     let chevron = Rect::from_center_size(
@@ -437,22 +437,24 @@ fn paint_text(ui: &Ui, rect: Rect, left: f32, name: &str, detail: &str, appearan
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;
         job.wrap.overflow_character = Some('…');
+        for section in &mut job.sections {
+            section.format.line_height = Some(TEXT_LINE_HEIGHT);
+        }
         ui.painter().layout_job(job)
     };
-    let name = label(name, name_width, appearance.foreground);
-    ui.painter().galley(
-        egui::pos2(left, rect.center().y - name.size().y / 2.0),
-        name,
+    let paint = |galley: std::sync::Arc<egui::Galley>, left: f32, color: Color32| {
+        let position = egui::pos2(left, rect.center().y - galley.size().y / 2.0);
+        crate::line_text::paint(ui.painter(), position, galley, color);
+    };
+    paint(
+        label(name, name_width, appearance.foreground),
+        left,
         appearance.foreground,
     );
     if !detail.is_empty() {
-        let detail = label(detail, (available - name_width).max(0.0), appearance.muted);
-        ui.painter().galley(
-            egui::pos2(
-                left + name_width + GAP,
-                rect.center().y - detail.size().y / 2.0,
-            ),
-            detail,
+        paint(
+            label(detail, (available - name_width).max(0.0), appearance.muted),
+            left + name_width + GAP,
             appearance.muted,
         );
     }
