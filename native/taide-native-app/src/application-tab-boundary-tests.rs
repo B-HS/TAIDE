@@ -258,7 +258,13 @@ fn assert_left_fallback(
         !fallback.intersects(right_body),
         "{fallback:?} {right_body:?}"
     );
-    assert!(node_rect(output, RIGHT_FILE, explorer_panel()).is_some());
+    let slot = focused_slot(application);
+    let separator = context
+        .read_response(egui::Id::new(("explorer-separator", &slot)))
+        .expect("the explorer keeps its separator")
+        .rect;
+    let explorer = explorer_panel().with_max_x(separator.right());
+    assert!(node_rect(output, RIGHT_FILE, explorer).is_some());
     assert!(
         node_rect(
             output,

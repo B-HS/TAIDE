@@ -1,8 +1,9 @@
-use egui::{Context, Id, Pos2, Rect, Response, Ui, pos2};
+use egui::{Context, Id, Pos2, Rect, Response, Ui, pos2, vec2};
 use taide_model::ids::{PaneId, ProjectId, ShellSlotId, TabId};
 use taide_model::layout::{DropEdge, Tab};
 
 use crate::commands::ShellMutation;
+use crate::drag_motion::{Clock, Landing, Offsets};
 use crate::project_drag::{
     Gesture, Phase, PointerInput, pointer_within, slot_drop_preview, slot_drop_zones,
     sorting_offset,
@@ -30,11 +31,12 @@ pub(crate) enum TabDropTarget {
     Split { pane: PaneId, edge: DropEdge },
 }
 
-/// How one tab draws this frame while a drag is pending or running.
+/// How one tab draws this frame while a drag is pending or running, or its preview is landing.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct TabItemView {
     pub(crate) offset: f32,
     pub(crate) is_dragging: bool,
+    pub(crate) is_landing: bool,
     pub(crate) suppresses_click: bool,
 }
 
@@ -97,6 +99,9 @@ struct Press {
 struct Memory {
     press: Option<Press>,
     frame: Frame,
+    offsets: Offsets<TabId>,
+    overlay: Option<Rect>,
+    landing: Option<Landing<Press>>,
 }
 
 fn with_memory<R>(context: &Context, update: impl FnOnce(&mut Memory) -> R) -> R {
@@ -242,6 +247,7 @@ impl Press {
                 0.0
             },
             is_dragging: is_active && is_source,
+            is_landing: false,
             suppresses_click: is_source && self.phase != Phase::Pending,
         }
     }
@@ -314,8 +320,15 @@ pub(crate) fn auto_scroll(context: &Context, area: &TabArea, pane: &PaneId, view
 /// tabs where the current pointer puts them, then starts a fresh layout record.
 pub(crate) fn begin_frame(context: &Context) {
     let input = PointerInput::read(context);
+    let clock = Clock::read(context);
     with_memory(context, |memory| {
-        let Memory { press, frame } = memory;
+        let Memory {
+            press,
+            frame,
+            landing,
+            ..
+        } = memory;
+        landing.take_if(|landing| landing.is_over(clock));
         if input.is_down {
             if let Some(current) = press.as_mut() {
                 current.layout = frame.tabs.clone();
@@ -334,13 +347,40 @@ pub(crate) fn discard(context: &Context) {
 /// drag; a drag of another area of the window goes on.
 pub(crate) fn discard_area(context: &Context, area: &TabArea) {
     with_memory(context, |memory| {
-        if memory
-            .press
-            .as_ref()
-            .is_some_and(|press| &press.area == area)
-        {
-            memory.press = None;
+        let pressed = memory.press.take_if(|press| &press.area == area);
+        let landing = memory
+            .landing
+            .take_if(|landing| &landing.press.area == area);
+        if pressed.is_some() || landing.is_some() {
+            memory.offsets.clear();
+            memory.overlay = None;
         }
+    });
+}
+
+pub(crate) fn sync_order(context: &Context, area: &TabArea, pane: &PaneId, tabs: &[Tab]) {
+    with_memory(context, |memory| {
+        let Memory {
+            landing, offsets, ..
+        } = memory;
+        let Some(press) = landing
+            .as_mut()
+            .map(|landing| &mut landing.press)
+            .filter(|press| &press.area == area && &press.pane == pane && !press.layout.is_empty())
+        else {
+            return;
+        };
+        let dropped = press
+            .layout
+            .iter()
+            .filter(|placed| &placed.area == area && &placed.pane == pane)
+            .map(|placed| &placed.tab);
+        if dropped.eq(tabs.iter().map(|tab| &tab.id)) {
+            return;
+        }
+        press.over = None;
+        press.layout.clear();
+        offsets.clear();
     });
 }
 
@@ -375,14 +415,31 @@ pub(crate) fn register_container(context: &Context, area: &TabArea, pane: &PaneI
     });
 }
 
-/// How the tab draws while a drag is pending or running; read before the tab lays itself out.
+/// How the tab draws while a drag is pending or running, or its preview is landing; read before the
+/// tab lays itself out. The tabs a drop displaced keep their places until the preview lands or
+/// [`sync_order`] sees the new order.
 pub(crate) fn tab_view(context: &Context, tab: &TabId) -> TabItemView {
+    let clock = Clock::read(context);
     with_memory(context, |memory| {
-        memory
-            .press
+        let Memory {
+            press,
+            offsets,
+            landing,
+            ..
+        } = memory;
+        let mut view = press
             .as_ref()
             .map(|press| press.view(tab))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let is_active = press
+            .as_ref()
+            .is_some_and(|press| press.phase == Phase::Active);
+        if let Some(landing) = landing.as_ref().filter(|_| !is_active) {
+            view.offset = landing.press.sorting_offset(tab);
+            view.is_landing = landing.has_preview() && &landing.press.tab.id == tab;
+        }
+        view.offset = offsets.sample(tab, view.offset, clock);
+        view
     })
 }
 
@@ -430,48 +487,112 @@ pub(crate) fn register_tab(ui: &Ui, response: &Response, area: &TabArea, pane: &
     });
 }
 
+fn landing_overlay(
+    landing: &mut Option<Landing<Press>>,
+    frame: &Frame,
+    clock: Clock,
+) -> Option<(Tab, Rect)> {
+    let current = landing.as_ref()?;
+    let press = &current.press;
+    let Some(placed) = frame.tabs.iter().find(|placed| {
+        placed.area == press.area && placed.tab == press.tab.id && placed.visible.is_positive()
+    }) else {
+        *landing = None;
+        return None;
+    };
+    let to = placed.rect.min + vec2(press.sorting_offset(&press.tab.id), 0.0);
+    let preview = current.preview(to, clock)?;
+    Some((press.tab.clone(), preview))
+}
+
+fn settle(memory: &mut Memory, input: PointerInput, clock: Clock) -> TabDragFeedback {
+    let Memory {
+        press,
+        frame,
+        overlay,
+        landing,
+        ..
+    } = memory;
+    if !input.is_down {
+        let last = overlay.take();
+        let released = press
+            .take()
+            .filter(|current| current.phase == Phase::Active);
+        let request = released.and_then(|mut current| {
+            current.over = match input.pointer {
+                Some(pointer) => resolve_target(frame, &current.area, pointer),
+                None => current.over,
+            }
+            .filter(|_| !input.cancels(current.content));
+            let request = resolve_drop(&current, current.over.as_ref(), &frame.panes);
+            if request.is_none() {
+                current.over = None;
+            }
+            *landing = Landing::new(current, last, clock);
+            request
+        });
+        return TabDragFeedback {
+            overlay: landing_overlay(landing, frame, clock),
+            split_preview: None,
+            request,
+        };
+    }
+    advance(press, frame, input);
+    let active = press
+        .as_ref()
+        .filter(|current| current.phase == Phase::Active)
+        .zip(input.pointer);
+    let Some((current, pointer)) = active else {
+        if let Some(current) = press
+            .as_ref()
+            .filter(|current| current.phase == Phase::Cancelled)
+            && let Some(last) = overlay.take()
+        {
+            let cancelled = Press {
+                over: None,
+                ..current.clone()
+            };
+            *landing = Landing::new(cancelled, Some(last), clock);
+        }
+        return TabDragFeedback {
+            overlay: landing_overlay(landing, frame, clock),
+            ..TabDragFeedback::default()
+        };
+    };
+    *landing = None;
+    let dragged = current.dragged(pointer);
+    *overlay = Some(dragged);
+    TabDragFeedback {
+        overlay: Some((current.tab.clone(), dragged)),
+        split_preview: match &current.over {
+            Some(TabDropTarget::Split { pane, edge }) => frame
+                .panes
+                .iter()
+                .find(|placed| placed.area == current.area && &placed.pane == pane)
+                .map(|placed| slot_drop_preview(placed.body, *edge)),
+            _ => None,
+        },
+        request: None,
+    }
+}
+
 /// Settles the press once every tab and pane of the frame was laid out: the request a release
-/// makes (`handleDragEnd`), or the `DragOverlay` tab and the hovered zone's preview while it runs.
+/// makes (`handleDragEnd`), or the `DragOverlay` tab and the hovered zone's preview while it runs
+/// and the tab on its way back once it ended.
 pub(crate) fn end_frame(context: &Context) -> TabDragFeedback {
     let input = PointerInput::read(context);
-    with_memory(context, |memory| {
-        let Memory { press, frame } = memory;
-        if !input.is_down {
-            let request = press
-                .take()
-                .filter(|current| current.phase == Phase::Active && !input.cancels(current.content))
-                .and_then(|current| {
-                    let over = match input.pointer {
-                        Some(pointer) => resolve_target(frame, &current.area, pointer),
-                        None => current.over.clone(),
-                    };
-                    resolve_drop(&current, over.as_ref(), &frame.panes)
-                });
-            return TabDragFeedback {
-                request,
-                ..TabDragFeedback::default()
-            };
-        }
-        advance(press, frame, input);
-        let (Some(current), Some(pointer)) = (press.as_ref(), input.pointer) else {
-            return TabDragFeedback::default();
-        };
-        if current.phase != Phase::Active {
-            return TabDragFeedback::default();
-        }
-        TabDragFeedback {
-            overlay: Some((current.tab.clone(), current.dragged(pointer))),
-            split_preview: match &current.over {
-                Some(TabDropTarget::Split { pane, edge }) => frame
-                    .panes
-                    .iter()
-                    .find(|placed| placed.area == current.area && &placed.pane == pane)
-                    .map(|placed| slot_drop_preview(placed.body, *edge)),
-                _ => None,
-            },
-            request: None,
-        }
-    })
+    let clock = Clock::read(context);
+    let (feedback, is_moving) = with_memory(context, |memory| {
+        let feedback = settle(memory, input, clock);
+        (
+            feedback,
+            memory.landing.is_some() || memory.offsets.is_moving(clock),
+        )
+    });
+    if is_moving {
+        context.request_repaint();
+    }
+    feedback
 }
 
 /// Whether a tab drag is past its activation distance; a host hides native overlays such as web

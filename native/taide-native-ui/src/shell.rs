@@ -25,12 +25,12 @@ use crate::snapshot::{
     ShellSnapshot, active_tab, project_group_sections, slot_count, slot_project,
 };
 use crate::split::{
-    DividerPointer, KEYBOARD_RESIZE_STEP, RESIZE_HIT_SIZE, child_rects, divider_cursor,
-    divider_pointer, is_divider_ring, normalized_sizes, resized_pair,
+    DividerPointer, KEYBOARD_RESIZE_PERCENT, PERCENT_TOTAL, RESIZE_HIT_SIZE, child_rects,
+    divider_color, divider_cursor, divider_pointer, normalized_sizes, resized_layout,
 };
 use crate::surfaces::editor::EditorArea;
 use crate::tab_drag::{self, TabArea};
-use crate::{ui_menu, ui_scroll};
+use crate::{line_text, ui_focus, ui_menu, ui_scroll};
 
 const TITLE_BAR_CONTENT_HEIGHT: f32 = 28.0;
 pub const TITLE_HEIGHT: f32 = TITLE_BAR_CONTENT_HEIGHT + BORDER_WIDTH;
@@ -40,6 +40,7 @@ pub const SLOT_HEADER_HEIGHT: f32 = 24.0;
 const SLOT_HEADER_GAP: f32 = 4.0;
 const SLOT_HEADER_ICON_SIZE: f32 = 12.0;
 const SLOT_HEADER_FONT_SIZE: f32 = 12.0;
+const SLOT_HEADER_LINE_HEIGHT: f32 = 16.0;
 const SLOT_HEADER_LABEL_OPACITY: f32 = 0.7;
 pub const TAB_HEIGHT: f32 = 36.0;
 pub const TAB_MIN_WIDTH: f32 = 96.0;
@@ -52,6 +53,8 @@ const TITLE_SECONDARY_MIN_WIDTH: f32 = 768.0;
 const TITLE_BRANCH_MIN_WIDTH: f32 = 1024.0;
 const TITLE_SECONDARY_OPACITY: f32 = 0.7;
 const TITLE_GAP: f32 = 6.0;
+const TITLE_FONT_SIZE: f32 = 12.0;
+const TITLE_LINE_HEIGHT: f32 = 16.0;
 const TITLE_BRANCH_ICON_SIZE: f32 = 12.0;
 const TITLE_BRANCH_ICON_GAP: f32 = 4.0;
 const TITLE_BRANCH_MAX_WIDTH: f32 = 96.0;
@@ -78,7 +81,6 @@ const RAIL_RECENT_LABEL_LINE_HEIGHT: f32 = 16.0;
 const WELCOME_SHORTCUT_COLUMNS: usize = 2;
 const WELCOME_CARD_PADDING: f32 = 16.0;
 const WELCOME_CARD_GAP: f32 = 16.0;
-const WELCOME_CARD_TITLE_SIZE: f32 = 12.0;
 const WELCOME_CARD_ICON_SIZE: f32 = 14.0;
 const WELCOME_CARD_ICON_GAP: f32 = 6.0;
 const WELCOME_SHORTCUT_COLUMN_GAP: f32 = 16.0;
@@ -94,6 +96,7 @@ const WELCOME_GROUP_GAP: f32 = 8.0;
 const WELCOME_TITLE_FONT_SIZE: f32 = 24.0;
 const WELCOME_TITLE_LINE_HEIGHT: f32 = 32.0;
 const WELCOME_TITLE_TRACKING_EM: f32 = -0.025;
+const WELCOME_TITLE_OPTICAL_TRACKING_EM: f32 = -0.0425;
 const WELCOME_BODY_LINE_HEIGHT: f32 = 19.5;
 const WELCOME_TEXT_XS_SIZE: f32 = 12.0;
 const WELCOME_TEXT_XS_LINE_HEIGHT: f32 = 16.0;
@@ -102,23 +105,11 @@ const WELCOME_COLUMN_HEIGHT_ATOM: &str = "welcome-column-height";
 const WELCOME_COLUMN_HEIGHT_SETTLE: f32 = 0.5;
 const WELCOME_COLUMN_DISCARD_REASON: &str = "Welcome column height changed";
 const WELCOME_SCROLL_SALT: &str = "welcome-scroll";
-const LUCIDE_VIEWBOX: f32 = 24.0;
-const LUCIDE_STROKE: f32 = 2.0;
-const LUCIDE_KEYBOARD_FRAME: [f32; 5] = [2.0, 4.0, 20.0, 16.0, 2.0];
-const LUCIDE_KEYBOARD_KEYS: [[f32; 2]; 7] = [
-    [10.0, 8.0],
-    [12.0, 12.0],
-    [14.0, 8.0],
-    [16.0, 12.0],
-    [18.0, 8.0],
-    [6.0, 8.0],
-    [8.0, 12.0],
-];
-const LUCIDE_KEYBOARD_SPACE: [[f32; 2]; 2] = [[7.0, 16.0], [17.0, 16.0]];
 const BORDER_WIDTH: f32 = 1.0;
 const DIRTY_RADIUS: f32 = 4.0;
 const TAB_ACTION_ICON_SIZE: f32 = 12.0;
 const TAB_FONT_SIZE: f32 = 12.0;
+const TAB_LINE_HEIGHT: f32 = 16.0;
 const TAB_ICON_SIZE: f32 = 14.0;
 const TAB_ICON_GAP: f32 = 6.0;
 const TAB_PADDING_X: i8 = 12;
@@ -128,6 +119,7 @@ const TAB_ACTIVE_INDICATOR_HEIGHT: f32 = 2.0;
 const ADD_MENU_SIZE: f32 = 24.0;
 const ADD_MENU_PADDING_X: f32 = 4.0;
 const ADD_MENU_ICON_SIZE: f32 = 14.0;
+const ADD_MENU_RADIUS: f32 = crate::ui_tokens::RADIUS_SM;
 const TAB_BAR_TRACK_THICKNESS: f32 = 3.0;
 const TAB_BAR_SCROLL: &str = "tab-bar-scroll";
 const PROBLEMS_DEFAULT_HEIGHT: f32 = 220.0;
@@ -135,8 +127,10 @@ const PROBLEMS_MIN_HEIGHT: f32 = 120.0;
 const PROBLEMS_MAX_FRACTION: f32 = 0.7;
 const PROBLEMS_KEYBOARD_STEP: f32 = 0.05;
 const EXPLORER_KEYBOARD_STEP: f32 = 0.05;
+const EXPLORER_SIZE_TOLERANCE: f32 = 0.01;
 const PANEL_PERCENT_PRECISION: f32 = 1000.0;
 const SPLIT_RELEASED_SALT: &str = "released";
+const SPLIT_ORIGIN_SALT: &str = "origin";
 const EMPTY_EDITOR_FONT_SIZE: f32 = 14.0;
 const EMPTY_EDITOR_LINE_HEIGHT: f32 = 20.0;
 const EMPTY_EDITOR_TEXT_OPACITY: f32 = 0.4;
@@ -159,21 +153,43 @@ const CHEVRON_DOWN_POINTS: [[f32; 2]; 3] = [[0.25, 0.375], [0.5, 0.625], [0.75, 
 const CHEVRON_RIGHT_POINTS: [[f32; 2]; 3] = [[0.375, 0.25], [0.625, 0.5], [0.375, 0.75]];
 const DROP_PREVIEW_FILL_OPACITY: f32 = 0.25;
 const PROJECT_DRAG_PREVIEW_OPACITY: f32 = 0.9;
+const PROJECT_DRAG_SHADOWS: [DragShadow; 2] = [
+    DragShadow {
+        offset: [0, 10],
+        blur: 15,
+        inset: 3.0,
+    },
+    DragShadow {
+        offset: [0, 4],
+        blur: 6,
+        inset: 4.0,
+    },
+];
+const PROJECT_DRAG_SHADOW_ALPHA: u8 = 26;
+const LANDING_SOURCE_OPACITY: f32 = 0.0;
 const SLOT_DROP_PREVIEW_LAYER: &str = "project-drag-slot-preview";
 const PROJECT_DRAG_PREVIEW_LAYER: &str = "project-drag-preview";
 const TAB_DRAG_PREVIEW_OPACITY: f32 = 0.9;
 const TAB_DRAG_PREVIEW_LAYER: &str = "tab-drag-preview";
+
+struct DragShadow {
+    offset: [i8; 2],
+    blur: u8,
+    inset: f32,
+}
 
 #[derive(Clone, Copy)]
 pub struct ShellColors {
     pub background: Color32,
     pub foreground: Color32,
     pub sidebar: Color32,
+    pub explorer: Color32,
     pub muted: Color32,
     pub section_header: Color32,
     pub border: Color32,
     pub focus_border: Color32,
     pub tab_border: Color32,
+    pub tab_bar: Color32,
     pub active_tab: Color32,
     pub inactive_tab: Color32,
     pub active_indicator: Color32,
@@ -403,25 +419,61 @@ struct ProblemsSplit {
 
 #[derive(Clone, Copy)]
 struct ExplorerSplit {
-    width: f32,
+    share: f32,
+    place: Id,
+    is_opening: bool,
     is_collapsed: bool,
     is_preference_collapsed: bool,
     drag: Option<ExplorerDrag>,
 }
 
-impl ExplorerSplit {
-    fn size(&self, minimum: f32, maximum: f32) -> f32 {
-        if self.is_collapsed {
-            0.0
-        } else {
-            self.width.clamp(minimum, maximum)
+#[derive(Clone, Copy)]
+struct ExplorerLimits {
+    extent: f32,
+    minimum: f32,
+    maximum: f32,
+}
+
+impl ExplorerLimits {
+    fn new(extent: f32) -> Self {
+        let maximum = extent * EXPLORER_MAX_FRACTION;
+        Self {
+            extent,
+            minimum: EXPLORER_MIN_WIDTH.min(maximum),
+            maximum,
         }
     }
 
-    fn resize(&mut self, size: f32) {
+    fn default_size(self) -> f32 {
+        EXPLORER_DEFAULT_WIDTH.clamp(self.minimum, self.maximum)
+    }
+
+    fn share(self, size: f32) -> f32 {
+        if self.extent > 0.0 {
+            size / self.extent
+        } else {
+            0.0
+        }
+    }
+}
+
+impl ExplorerSplit {
+    fn expanded_size(&self, limits: ExplorerLimits) -> f32 {
+        (self.share * limits.extent).clamp(limits.minimum, limits.maximum)
+    }
+
+    fn size(&self, limits: ExplorerLimits) -> f32 {
+        if self.is_collapsed {
+            0.0
+        } else {
+            self.expanded_size(limits)
+        }
+    }
+
+    fn resize(&mut self, size: f32, limits: ExplorerLimits) {
         self.is_collapsed = size <= 0.0;
         if !self.is_collapsed {
-            self.width = size;
+            self.share = limits.share(size);
         }
     }
 }
@@ -436,9 +488,7 @@ struct ExplorerRegions {
     panel: Option<Rect>,
     separator: Rect,
     editor: Rect,
-    extent: f32,
-    minimum: f32,
-    maximum: f32,
+    limits: ExplorerLimits,
 }
 
 struct ProblemsRegions {
@@ -564,7 +614,7 @@ impl NativeShell {
         tab_drag::begin_frame(ui.ctx());
         match &self.scope {
             WindowScope::Main => {
-                project_drag::begin_frame(ui.ctx());
+                project_drag::begin_frame(ui.ctx(), snapshot);
                 self.main_window(ui, rect, snapshot, surfaces, &mut intents);
                 self.project_drag_feedback(ui, snapshot, surfaces, &mut intents);
             }
@@ -599,7 +649,7 @@ impl NativeShell {
                     let (regions, collapsed) = explorer_regions(
                         ui,
                         body,
-                        separator,
+                        (separator, Id::NULL),
                         is_preference_collapsed,
                         snapshot.resizer_thickness,
                     );
@@ -691,7 +741,7 @@ impl NativeShell {
                 .exact_size(panel.width())
                 .resizable(false)
                 .show_separator_line(false)
-                .frame(egui::Frame::NONE.fill(self.colors.sidebar))
+                .frame(egui::Frame::NONE.fill(self.colors.explorer))
                 .show(ui, |ui| {
                     self.sidebar_panel(ui, project, mount, surfaces, intents)
                 });
@@ -954,12 +1004,18 @@ impl NativeShell {
             overlay.multiply_opacity(PROJECT_DRAG_PREVIEW_OPACITY);
             let display = resolve_project_display(&project.display);
             let painter = overlay.painter().clone();
-            painter.add(
-                overlay
-                    .visuals()
-                    .popup_shadow
-                    .as_shape(rect, RAIL_BUTTON_RADIUS),
-            );
+            let shadow = Color32::from_black_alpha(PROJECT_DRAG_SHADOW_ALPHA);
+            for DragShadow {
+                offset,
+                blur,
+                inset,
+            } in PROJECT_DRAG_SHADOWS
+            {
+                painter.add(
+                    crate::ui_tokens::css_shadow(offset, blur, shadow)
+                        .as_shape(rect.shrink(inset), RAIL_BUTTON_RADIUS - inset),
+                );
+            }
             painter.rect_filled(rect, RAIL_BUTTON_RADIUS, self.colors.rail.item_active);
             let color = display
                 .lane
@@ -1076,15 +1132,10 @@ impl NativeShell {
                 ),
                 Vec2::splat(ICON_SIZE),
             );
-            let mut title = RichText::new(&tab.title).size(TAB_FONT_SIZE);
-            if tab.preview {
-                title = title.italics();
-            }
-            let galley = egui::WidgetText::from(title).into_galley(
+            let galley = tab_title(
                 &overlay,
-                Some(egui::TextWrapMode::Truncate),
+                &tab,
                 (trailing.left() - TAB_ICON_GAP - title_left).max(0.0),
-                egui::TextStyle::Button,
             );
             let title_size = galley.size();
             painter.galley(
@@ -1154,80 +1205,87 @@ impl NativeShell {
             .filter(|_| title.width() >= TITLE_SECONDARY_MIN_WIDTH);
         let branch =
             branch.filter(|branch| !branch.is_empty() && title.width() >= TITLE_BRANCH_MIN_WIDTH);
+        let primary_text = primary;
         child(ui, text_rect, "title", |ui| {
-            let mut job = egui::text::LayoutJob::default();
-            if let Some(primary) = primary {
-                RichText::new(primary)
-                    .color(self.colors.foreground)
-                    .append_to(
-                        &mut job,
-                        ui.style(),
-                        egui::FontSelection::Default,
-                        Align::Center,
-                    );
-            }
-            if let Some(project) = secondary {
-                RichText::new(format!(
-                    " {} {}",
-                    surfaces.text("window.titleSeparator"),
-                    project.name
-                ))
-                .color(
-                    self.colors
-                        .foreground
-                        .gamma_multiply(TITLE_SECONDARY_OPACITY),
-                )
-                .append_to(
-                    &mut job,
-                    ui.style(),
-                    egui::FontSelection::Default,
-                    Align::Center,
-                );
-            }
-            let branch = branch.map(|branch| {
-                egui::WidgetText::from(RichText::new(branch).color(self.colors.muted)).into_galley(
-                    ui,
-                    Some(egui::TextWrapMode::Truncate),
-                    TITLE_BRANCH_MAX_WIDTH,
-                    egui::TextStyle::Body,
+            let faded = self
+                .colors
+                .foreground
+                .gamma_multiply(TITLE_SECONDARY_OPACITY);
+            let primary =
+                primary.map(|text| title_text(ui, text, self.colors.foreground, f32::INFINITY));
+            let secondary = secondary.map(|project| {
+                let separator = surfaces.text("window.titleSeparator");
+                (
+                    title_text(ui, &separator, faded, f32::INFINITY),
+                    title_text(ui, &project.name, faded, f32::INFINITY),
+                    &project.name,
                 )
             });
-            let gap = if primary.is_some() { TITLE_GAP } else { 0.0 };
-            let branch_width = branch.as_ref().map_or(0.0, |galley| {
-                gap + TITLE_BRANCH_ICON_SIZE + TITLE_BRANCH_ICON_GAP + galley.size().x
+            let branch = branch
+                .map(|branch| title_text(ui, branch, self.colors.muted, TITLE_BRANCH_MAX_WIDTH));
+            let primary_width = primary.as_ref().map_or(0.0, |text| text.size().x);
+            let secondary_width = secondary.as_ref().map_or(0.0, |(separator, project, _)| {
+                separator.size().x + TITLE_GAP + project.size().x
             });
-            let text = egui::WidgetText::from(job).into_galley(
-                ui,
-                Some(egui::TextWrapMode::Truncate),
-                (text_rect.width() - branch_width).max(0.0),
-                egui::TextStyle::Body,
-            );
-            let left =
-                (text_rect.center().x - (text.size().x + branch_width) / 2.0).max(text_rect.left());
-            let text_right = left + text.size().x;
-            if primary.is_some() {
+            let gap_before = |is_shown: bool| {
+                if is_shown && primary.is_some() {
+                    TITLE_GAP
+                } else {
+                    0.0
+                }
+            };
+            let secondary_gap = gap_before(secondary.is_some());
+            let branch_gap = gap_before(branch.is_some());
+            let branch_width = branch.as_ref().map_or(0.0, |text| {
+                TITLE_BRANCH_ICON_SIZE + TITLE_BRANCH_ICON_GAP + text.size().x
+            });
+            let flexible = primary_width + secondary_width;
+            let fixed = secondary_gap + branch_gap + branch_width;
+            let shown = (text_rect.width() - fixed).clamp(0.0, flexible);
+            let scale = if flexible > 0.0 {
+                shown / flexible
+            } else {
+                1.0
+            };
+            let mut left = text_rect.center().x - (shown + fixed) / 2.0;
+            let put = |ui: &mut Ui, left: f32, text: std::sync::Arc<egui::Galley>| {
                 ui.put(
-                    Rect::from_x_y_ranges(left..=text_right, text_rect.y_range()),
-                    egui::Label::new(text).selectable(false),
+                    Rect::from_x_y_ranges(left..=left + text.size().x, text_rect.y_range()),
+                    line_text::Label::new(text)
+                        .selectable(false)
+                        .show_tooltip_when_elided(false),
                 );
+            };
+            if let (Some(natural), Some(source)) = (primary, primary_text) {
+                let text = if scale < 1.0 {
+                    title_text(ui, source, self.colors.foreground, primary_width * scale)
+                } else {
+                    natural
+                };
+                put(ui, left, text);
+                left += primary_width * scale;
             }
-            if let Some(galley) = branch {
+            if let Some((separator, natural, source)) = secondary {
+                left += secondary_gap;
+                let end = left + secondary_width * scale;
+                let project_left = left + separator.size().x + TITLE_GAP;
+                put(ui, left, separator);
+                let text = if scale < 1.0 {
+                    title_text(ui, source, faded, (end - project_left).max(0.0))
+                } else {
+                    natural
+                };
+                put(ui, project_left, text);
+                left = end;
+            }
+            if let Some(text) = branch {
+                left += branch_gap;
                 let icon = Rect::from_center_size(
-                    pos2(
-                        text_right + gap + TITLE_BRANCH_ICON_SIZE / 2.0,
-                        text_rect.center().y,
-                    ),
+                    pos2(left + TITLE_BRANCH_ICON_SIZE / 2.0, text_rect.center().y),
                     Vec2::splat(TITLE_BRANCH_ICON_SIZE),
                 );
                 surfaces.title_branch_icon(ui, icon, self.colors.muted);
-                let branch_left = icon.right() + TITLE_BRANCH_ICON_GAP;
-                ui.put(
-                    Rect::from_x_y_ranges(
-                        branch_left..=branch_left + galley.size().x,
-                        text_rect.y_range(),
-                    ),
-                    egui::Label::new(galley).selectable(false),
-                );
+                put(ui, icon.right() + TITLE_BRANCH_ICON_GAP, text);
             }
         });
         Rect::from_min_max(pos2(rect.left(), body_top), rect.max)
@@ -1258,21 +1316,13 @@ impl NativeShell {
         child(ui, footer, "rail-settings", |ui| {
             ui.with_layout(Layout::top_down(Align::Center), |ui| {
                 let label = surfaces.text("sidebar.settingsAriaLabel");
-                let (button, response) =
-                    ui.allocate_exact_size(Vec2::splat(RAIL_BUTTON_SIZE), Sense::click());
-                response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &label)
-                });
-                if response.hovered() {
-                    ui.painter().rect_filled(
-                        button,
-                        RAIL_BUTTON_RADIUS,
-                        self.colors.rail.item_hover,
-                    );
-                }
+                let response = self.square_button(ui, RAIL_BUTTON_SIZE, RAIL_BUTTON_RADIUS, &label);
                 crate::lucide_icons::paint(
                     ui.painter(),
-                    Rect::from_center_size(button.center(), Vec2::splat(RAIL_SETTINGS_ICON_SIZE)),
+                    Rect::from_center_size(
+                        response.rect.center(),
+                        Vec2::splat(RAIL_SETTINGS_ICON_SIZE),
+                    ),
                     Lucide::Settings,
                     self.colors.muted,
                 );
@@ -1294,7 +1344,9 @@ impl NativeShell {
             "project-rail",
             |ui| {
                 ui.spacing_mut().item_spacing.y = RAIL_GAP;
-                egui::ScrollArea::vertical().show(ui, |ui| {
+                let scroll = egui::ScrollArea::vertical()
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+                scroll.show(ui, |ui| {
                     let rail = project_group_sections(&snapshot.projects, &snapshot.groups);
                     let has_ungrouped_divider =
                         !rail.sections.is_empty() && !rail.ungrouped.is_empty();
@@ -1393,6 +1445,13 @@ impl NativeShell {
         if response.hovered() {
             painter.rect_filled(rect, GROUP_HEADER_RADIUS, self.colors.rail.item_hover);
         }
+        ui_focus::paint_outline(
+            &header,
+            &response,
+            rect,
+            GROUP_HEADER_RADIUS,
+            self.colors.focus_border,
+        );
         let color = resolve_project_color_lane(group.color.as_deref())
             .map_or(self.colors.muted, |lane| self.colors.rail.lanes[lane]);
         let content = rect.shrink2(vec2(GROUP_HEADER_PADDING_X, 0.0));
@@ -1419,7 +1478,8 @@ impl NativeShell {
         job.wrap =
             egui::text::TextWrapping::truncate_at_width((content.right() - text_left).max(0.0));
         let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-        painter.galley(
+        line_text::paint(
+            &painter,
             pos2(text_left, rect.center().y - galley.size().y / 2.0),
             galley,
             color,
@@ -1435,6 +1495,19 @@ impl NativeShell {
         });
     }
 
+    fn square_button(&self, ui: &mut Ui, side: f32, radius: f32, label: &str) -> egui::Response {
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
+        });
+        if is_button_hovered(&response) {
+            ui.painter()
+                .rect_filled(rect, radius, self.colors.rail.item_hover);
+        }
+        ui_focus::paint_outline(ui, &response, rect, radius, self.colors.focus_border);
+        response
+    }
+
     /// The rail `+` menu (`sidebar-add-project-menu.tsx`).
     fn add_project_menu(
         &self,
@@ -1444,13 +1517,7 @@ impl NativeShell {
     ) {
         let intents = &mut output.intents;
         let label = surfaces.text("sidebar.addProjectMenu");
-        let response = ui.add_sized(
-            Vec2::splat(RAIL_BUTTON_SIZE),
-            egui::Button::new("").frame(false),
-        );
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &label)
-        });
+        let response = self.square_button(ui, RAIL_BUTTON_SIZE, RAIL_BUTTON_RADIUS, &label);
         crate::lucide_icons::paint(
             ui.painter(),
             Rect::from_center_size(response.rect.center(), Vec2::splat(RAIL_ADD_ICON_SIZE)),
@@ -1533,7 +1600,9 @@ impl NativeShell {
                         RailItem::Project(project.id.clone()),
                         tier,
                     );
-                    if drag.is_dragging {
+                    if drag.is_landing {
+                        ui.multiply_opacity(LANDING_SOURCE_OPACITY);
+                    } else if drag.is_dragging {
                         ui.multiply_opacity(DRAGGING_OPACITY);
                     }
                     if project.root_missing {
@@ -1558,7 +1627,7 @@ impl NativeShell {
                         };
                         painter.rect_filled(rect, RAIL_BUTTON_RADIUS, fill);
                     }
-                    if response.has_focus() {
+                    if ui_focus::is_visible(ui, &response) {
                         painter.rect_stroke(
                             rect,
                             RAIL_BUTTON_RADIUS,
@@ -1688,7 +1757,14 @@ impl NativeShell {
                 slot_id,
                 project_id,
             } => {
-                self.project_shell(ui, rect, (slot_id, project_id), snapshot, surfaces, intents);
+                self.project_shell(
+                    ui,
+                    rect,
+                    (slot_id, project_id, path),
+                    snapshot,
+                    surfaces,
+                    intents,
+                );
             }
             ShellSlotTree::Split {
                 dir,
@@ -1738,12 +1814,12 @@ impl NativeShell {
         &self,
         ui: &mut Ui,
         mut rect: Rect,
-        target: (&ShellSlotId, &ProjectId),
+        target: (&ShellSlotId, &ProjectId, &[u32]),
         snapshot: &ShellSnapshot,
         surfaces: &mut impl ShellSurfaces,
         intents: &mut Vec<ShellIntent>,
     ) {
-        let (slot, project) = target;
+        let (slot, project, path) = target;
         let zen = snapshot.shell.window_chrome.zen;
         let slot_area = rect;
         let mut focus_ignored = None;
@@ -1805,30 +1881,32 @@ impl NativeShell {
                                 vec![TooltipLine::text(warning)],
                             );
                         }
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(
-                                    project_ref
-                                        .map(|project| project.name.as_str())
-                                        .unwrap_or(project.as_str()),
+                        let name_width =
+                            (ui.available_width() - ICON_SIZE - SLOT_HEADER_GAP).max(0.0);
+                        ui.scope(|ui| {
+                            ui.set_max_width(name_width);
+                            ui.add(
+                                line_text::Label::new(
+                                    RichText::new(
+                                        project_ref
+                                            .map(|project| project.name.as_str())
+                                            .unwrap_or(project.as_str()),
+                                    )
+                                    .size(SLOT_HEADER_FONT_SIZE)
+                                    .line_height(Some(SLOT_HEADER_LINE_HEIGHT))
+                                    .color(
+                                        self.colors
+                                            .foreground
+                                            .gamma_multiply(SLOT_HEADER_LABEL_OPACITY),
+                                    ),
                                 )
-                                .size(SLOT_HEADER_FONT_SIZE)
-                                .color(
-                                    self.colors
-                                        .foreground
-                                        .gamma_multiply(SLOT_HEADER_LABEL_OPACITY),
-                                ),
-                            )
-                            .truncate(),
-                        );
+                                .truncate()
+                                .show_tooltip_when_elided(false),
+                            );
+                        });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let label = surfaces.text("shellSlot.close");
-                            let close = close_button(
-                                ui,
-                                &label,
-                                self.colors.foreground,
-                                self.colors.rail.item_hover,
-                            );
+                            let close = close_button(ui, &label, &self.colors);
                             surfaces.tooltip(
                                 &close,
                                 egui::RectAlign::BOTTOM,
@@ -1865,7 +1943,7 @@ impl NativeShell {
             let (regions, collapsed) = explorer_regions(
                 ui,
                 rect,
-                id,
+                (id, Id::new(path)),
                 layout.shell_view.sidebar_collapsed,
                 snapshot.resizer_thickness,
             );
@@ -2062,7 +2140,7 @@ impl NativeShell {
                         rect.min,
                         pos2(rect.right(), (rect.top() + TAB_HEIGHT).min(rect.bottom())),
                     );
-                    ui.painter().rect_filled(bar, 0.0, self.colors.inactive_tab);
+                    ui.painter().rect_filled(bar, 0.0, self.colors.tab_bar);
                     let add_width = ADD_MENU_SIZE.min(bar.width());
                     let add_right = (bar.right() - ADD_MENU_PADDING_X)
                         .max(bar.left() + add_width)
@@ -2082,6 +2160,7 @@ impl NativeShell {
                         ),
                     );
                     let agents = surfaces.project_agents(project);
+                    tab_drag::sync_order(ui.ctx(), &area, id, tabs);
                     child(ui, bar, ("tab-bar", project, id), |ui| {
                         ui.style_mut().always_scroll_the_only_direction = true;
                         let tracks = ui_scroll::Tracks::new(ui_scroll::Orientation::Horizontal)
@@ -2150,19 +2229,16 @@ impl NativeShell {
                             });
                         });
                     });
+                    let add_cell = Rect::from_min_max(pos2(tabs_rect.right(), bar.top()), bar.max);
+                    let add_cell = ui.interact(
+                        add_cell,
+                        Id::new(("tab-add-cell", project, id)),
+                        Sense::CLICK,
+                    );
                     child(ui, add_rect, ("tab-add-menu", project, id), |ui| {
-                        let response = ui.add_sized(
-                            Vec2::splat(ADD_MENU_SIZE),
-                            egui::Button::new("").frame(false),
-                        );
                         let label = surfaces.text("tab.newTabMenu");
-                        response.widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::WidgetType::Button,
-                                ui.is_enabled(),
-                                &label,
-                            )
-                        });
+                        let response =
+                            self.square_button(ui, ADD_MENU_SIZE, ADD_MENU_RADIUS, &label);
                         crate::lucide_icons::paint(
                             ui.painter(),
                             Rect::from_center_size(
@@ -2170,14 +2246,18 @@ impl NativeShell {
                                 Vec2::splat(ADD_MENU_ICON_SIZE),
                             ),
                             Lucide::Plus,
-                            self.colors.muted,
+                            if is_button_hovered(&response) {
+                                self.colors.foreground
+                            } else {
+                                self.colors.muted
+                            },
                         );
                         surfaces.tooltip(
                             &response,
                             egui::RectAlign::BOTTOM,
                             vec![TooltipLine::text(label)],
                         );
-                        ui_menu::context_menu(&response, |ui, entries| {
+                        ui_menu::context_menu(&add_cell.union(response.clone()), |ui, entries| {
                             tab_bar_menu(
                                 ui,
                                 entries,
@@ -2268,7 +2348,7 @@ impl NativeShell {
                         ui.painter()
                             .rect_filled(content, 0.0, self.colors.editor_background);
                         ui.centered_and_justified(|ui| {
-                            ui.label(
+                            ui.add(line_text::Label::new(
                                 RichText::new(surfaces.text("editor.noFileOpen"))
                                     .size(EMPTY_EDITOR_FONT_SIZE)
                                     .line_height(Some(EMPTY_EDITOR_LINE_HEIGHT))
@@ -2277,7 +2357,7 @@ impl NativeShell {
                                             .editor_foreground
                                             .gamma_multiply(EMPTY_EDITOR_TEXT_OPACITY),
                                     ),
-                            );
+                            ));
                         });
                     }
                 });
@@ -2341,7 +2421,9 @@ impl NativeShell {
         } else {
             text_color
         };
-        if drag.is_dragging {
+        if drag.is_landing {
+            ui.multiply_opacity(LANDING_SOURCE_OPACITY);
+        } else if drag.is_dragging {
             ui.multiply_opacity(DRAGGING_OPACITY);
         }
         let shift = vec2(drag.offset, 0.0);
@@ -2366,13 +2448,10 @@ impl NativeShell {
                         ui.spacing_mut().item_spacing.x = TAB_ICON_GAP;
                         let icon_left = ui.cursor().left();
                         ui.add_space(TAB_ICON_SIZE + TAB_ICON_GAP);
-                        let mut text = RichText::new(&tab.title).size(TAB_FONT_SIZE);
-                        if tab.preview {
-                            text = text.italics();
-                        }
                         let title_width =
                             (ui.available_width() - ICON_SIZE - ui.spacing().item_spacing.x)
                                 .max(0.0);
+                        let text = tab_title(ui, tab, title_width);
                         let response = ui
                             .scope(|ui| {
                                 ui.set_max_width(title_width);
@@ -2444,6 +2523,12 @@ impl NativeShell {
                             egui::RectAlign::BOTTOM,
                             vec![TooltipLine::text(label)],
                         );
+                        if is_tab_hovered
+                            && !trailing.contains_pointer()
+                            && !ui_menu::is_open(ui.ctx())
+                        {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
                         let anywhere = activation.union(trailing.clone());
                         ui_menu::context_menu(&anywhere, |ui, entries| {
                             tab_menu(ui, entries, tab, menu, surfaces, intents)
@@ -2538,27 +2623,34 @@ impl NativeShell {
         surfaces: &impl ShellSurfaces,
         intents: &mut Vec<ShellIntent>,
     ) {
+        let inherited = if target.is_some() {
+            self.colors.editor_foreground
+        } else {
+            self.colors.foreground
+        };
         let title_family = crate::font_families::semibold(ui);
-        ui.label(
+        ui.add(line_text::Label::new(
             RichText::new(WELCOME_TITLE)
                 .size(WELCOME_TITLE_FONT_SIZE)
                 .line_height(Some(WELCOME_TITLE_LINE_HEIGHT))
-                .extra_letter_spacing(WELCOME_TITLE_FONT_SIZE * WELCOME_TITLE_TRACKING_EM)
+                .extra_letter_spacing(
+                    WELCOME_TITLE_FONT_SIZE
+                        * (WELCOME_TITLE_TRACKING_EM + WELCOME_TITLE_OPTICAL_TRACKING_EM),
+                )
                 .family(title_family)
-                .color(self.colors.foreground),
-        );
+                .color(inherited),
+        ));
         ui.add_space(WELCOME_TITLE_GAP);
-        ui.label(
-            RichText::new(surfaces.text("app.openFolderHint"))
-                .line_height(Some(WELCOME_BODY_LINE_HEIGHT))
-                .color(self.colors.muted),
-        );
+        welcome_hint(ui, &surfaces.text("app.openFolderHint"), self.colors.muted);
         ui.add_space(WELCOME_GAP);
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing = Vec2::splat(WELCOME_GROUP_GAP);
             let wrapped = Layout::left_to_right(Align::Min).with_main_wrap(true);
             ui.with_layout(wrapped, |ui| {
-                let tokens = crate::ui_tokens::Tokens::resolve(ui.ctx());
+                let tokens = crate::ui_tokens::Tokens {
+                    foreground: inherited,
+                    ..crate::ui_tokens::Tokens::resolve(ui.ctx())
+                };
                 let welcome_button = |ui: &mut Ui, key: &str, icon, variant, enabled| {
                     let image = crate::lucide_icons::image(
                         ui.ctx(),
@@ -2624,7 +2716,7 @@ impl NativeShell {
                 }
             });
             if target.is_none() {
-                ui.label(welcome_text_xs(
+                ui.add(welcome_text_xs(
                     surfaces.text("app.openFileHint"),
                     self.colors.muted,
                 ));
@@ -2634,7 +2726,7 @@ impl NativeShell {
         match &content.recent {
             None => {
                 ui.add_space(WELCOME_GAP);
-                ui.label(welcome_text_xs(
+                ui.add(welcome_text_xs(
                     surfaces.text("app.recentProjectsUnavailable"),
                     self.colors.muted,
                 ));
@@ -2647,7 +2739,7 @@ impl NativeShell {
                     let _ = welcome_recent_row(
                         ui,
                         project,
-                        RecentRowPlace::Welcome,
+                        RecentRowPlace::Welcome { name: inherited },
                         surfaces,
                         self.colors,
                         intents,
@@ -2685,22 +2777,82 @@ impl NativeShell {
                 ui.add(clock);
             }
             let family = crate::font_families::medium(ui);
-            ui.label(
+            ui.add(line_text::Label::new(
                 RichText::new(title)
                     .size(WELCOME_TEXT_XS_SIZE)
                     .line_height(Some(WELCOME_TEXT_XS_LINE_HEIGHT))
                     .family(family)
                     .color(color),
-            );
+            ));
         });
     }
 }
 
-fn welcome_text_xs(text: String, color: Color32) -> RichText {
-    RichText::new(text)
-        .size(WELCOME_TEXT_XS_SIZE)
-        .line_height(Some(WELCOME_TEXT_XS_LINE_HEIGHT))
-        .color(color)
+fn tab_title(ui: &Ui, tab: &Tab, max_width: f32) -> std::sync::Arc<egui::Galley> {
+    let mut text = RichText::new(&tab.title)
+        .size(TAB_FONT_SIZE)
+        .line_height(Some(TAB_LINE_HEIGHT));
+    if tab.preview {
+        text = text.italics();
+    }
+    line_text::centered(egui::WidgetText::from(text).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        max_width,
+        egui::TextStyle::Button,
+    ))
+}
+
+fn title_text(ui: &Ui, text: &str, color: Color32, max_width: f32) -> std::sync::Arc<egui::Galley> {
+    egui::WidgetText::from(
+        RichText::new(text)
+            .size(TITLE_FONT_SIZE)
+            .line_height(Some(TITLE_LINE_HEIGHT))
+            .color(color),
+    )
+    .into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        max_width,
+        egui::TextStyle::Body,
+    )
+}
+
+fn welcome_text_xs(text: String, color: Color32) -> line_text::Label {
+    line_text::Label::new(
+        RichText::new(text)
+            .size(WELCOME_TEXT_XS_SIZE)
+            .line_height(Some(WELCOME_TEXT_XS_LINE_HEIGHT))
+            .color(color),
+    )
+}
+
+fn css_height(galley: &egui::Galley, line_height: f32) -> f32 {
+    galley.rows.len() as f32 * line_height
+}
+
+fn welcome_hint(ui: &mut Ui, text: &str, color: Color32) {
+    let galley = egui::WidgetText::from(
+        RichText::new(text)
+            .line_height(Some(WELCOME_BODY_LINE_HEIGHT))
+            .color(color),
+    )
+    .into_galley(
+        ui,
+        Some(egui::TextWrapMode::Wrap),
+        ui.available_width(),
+        egui::TextStyle::Body,
+    );
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(
+            galley.size().x,
+            css_height(&galley, WELCOME_BODY_LINE_HEIGHT),
+        ),
+        Sense::hover(),
+    );
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), text));
+    line_text::paint(ui.painter(), rect.min, galley, color);
 }
 
 #[derive(Clone, Copy)]
@@ -3139,51 +3291,26 @@ fn relative_path<'a>(root: &str, path: &'a str) -> &'a str {
         .unwrap_or(path)
 }
 
-fn paint_lucide_keyboard(painter: &Painter, rect: Rect, color: Color32) {
-    let scale = rect.width() / LUCIDE_VIEWBOX;
-    let point = |[x, y]: [f32; 2]| rect.min + vec2(x, y) * scale;
-    let stroke = Stroke::new(LUCIDE_STROKE * scale, color);
-    let [x, y, width, height, radius] = LUCIDE_KEYBOARD_FRAME;
-    painter.rect_stroke(
-        Rect::from_min_size(point([x, y]), vec2(width, height) * scale),
-        radius * scale,
-        stroke,
-        egui::StrokeKind::Middle,
-    );
-    painter.line_segment(LUCIDE_KEYBOARD_SPACE.map(point), stroke);
-    for cap in LUCIDE_KEYBOARD_KEYS.iter().chain(&LUCIDE_KEYBOARD_SPACE) {
-        painter.circle_filled(point(*cap), stroke.width / 2.0, color);
-    }
-}
-
 fn welcome_card_title(ui: &mut Ui, title: &str, color: Color32) {
-    let (row, _) = ui.allocate_exact_size(
-        vec2(ui.available_width(), WELCOME_CARD_ICON_SIZE),
-        Sense::hover(),
-    );
-    let icon = Rect::from_min_size(row.min, Vec2::splat(WELCOME_CARD_ICON_SIZE));
-    paint_lucide_keyboard(ui.painter(), icon, color);
-    let half = WELCOME_CARD_TITLE_SIZE / 2.0;
-    let text = Rect::from_min_max(
-        pos2(icon.right() + WELCOME_CARD_ICON_GAP, row.center().y - half),
-        pos2(row.right(), row.center().y + half),
-    );
-    let mut title_ui = ui.new_child(
-        UiBuilder::new()
-            .max_rect(text)
-            .layout(Layout::left_to_right(Align::Min)),
-    );
-    let family = crate::font_families::semibold(&title_ui);
-    title_ui.add(
-        egui::Label::new(
-            RichText::new(title)
-                .size(WELCOME_CARD_TITLE_SIZE)
-                .line_height(Some(WELCOME_CARD_TITLE_SIZE))
-                .family(family)
-                .color(color),
-        )
-        .truncate(),
-    );
+    let row = vec2(ui.available_width(), WELCOME_TEXT_XS_LINE_HEIGHT);
+    ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_size(row);
+        ui.spacing_mut().item_spacing.x = WELCOME_CARD_ICON_GAP;
+        let (icon, _) = ui.allocate_exact_size(Vec2::splat(WELCOME_CARD_ICON_SIZE), Sense::hover());
+        crate::lucide_icons::paint(ui.painter(), icon, Lucide::Keyboard, color);
+        let family = crate::font_families::semibold(ui);
+        ui.add(
+            line_text::Label::new(
+                RichText::new(title)
+                    .size(WELCOME_TEXT_XS_SIZE)
+                    .line_height(Some(WELCOME_TEXT_XS_LINE_HEIGHT))
+                    .family(family)
+                    .color(color),
+            )
+            .truncate()
+            .show_tooltip_when_elided(false),
+        );
+    });
 }
 
 fn welcome_shortcut_grid(ui: &mut Ui, shortcuts: &[WelcomeShortcutRow], colors: ShellColors) {
@@ -3209,7 +3336,7 @@ fn welcome_shortcut_grid(ui: &mut Ui, shortcuts: &[WelcomeShortcutRow], colors: 
                         |ui| {
                             ui.set_min_size(vec2(cell, WELCOME_SHORTCUT_LINE_HEIGHT));
                             ui.spacing_mut().item_spacing.x = WELCOME_SHORTCUT_GAP;
-                            ui.label(
+                            ui.add(line_text::Label::new(
                                 text(
                                     &shortcut.label,
                                     colors
@@ -3217,11 +3344,15 @@ fn welcome_shortcut_grid(ui: &mut Ui, shortcuts: &[WelcomeShortcutRow], colors: 
                                         .gamma_multiply(WELCOME_SHORTCUT_KEY_OPACITY),
                                 )
                                 .monospace(),
-                            );
+                            ));
                             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                                 ui.add(
-                                    egui::Label::new(text(&shortcut.description, colors.muted))
-                                        .truncate(),
+                                    line_text::Label::new(text(
+                                        &shortcut.description,
+                                        colors.muted,
+                                    ))
+                                    .truncate()
+                                    .show_tooltip_when_elided(false),
                                 );
                             });
                         },
@@ -3234,7 +3365,7 @@ fn welcome_shortcut_grid(ui: &mut Ui, shortcuts: &[WelcomeShortcutRow], colors: 
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RecentRowPlace {
-    Welcome,
+    Welcome { name: Color32 },
     RailMenu,
 }
 
@@ -3246,17 +3377,19 @@ fn welcome_recent_row(
     colors: ShellColors,
     intents: &mut Vec<ShellIntent>,
 ) -> bool {
-    let is_welcome = place == RecentRowPlace::Welcome;
-    let (padding, name_font, name_line_height) = match place {
-        RecentRowPlace::Welcome => (
+    let is_welcome = place != RecentRowPlace::RailMenu;
+    let (padding, name_font, name_line_height, name_color) = match place {
+        RecentRowPlace::Welcome { name } => (
             WELCOME_RECENT_ROW_PADDING,
             egui::TextStyle::Body.resolve(ui.style()),
             WELCOME_BODY_LINE_HEIGHT,
+            name,
         ),
         RecentRowPlace::RailMenu => (
             ui_menu::ITEM_PADDING,
             egui::FontId::proportional(ui_menu::FONT_SIZE),
             ui_menu::LINE_HEIGHT,
+            colors.foreground,
         ),
     };
     let row_width = ui.available_width();
@@ -3292,7 +3425,7 @@ fn welcome_recent_row(
         &project.name,
         name_font,
         Some(name_line_height),
-        colors.foreground,
+        name_color,
         name_wrap,
     );
     let detail_galley = layout(
@@ -3302,10 +3435,11 @@ fn welcome_recent_row(
         colors.muted,
         egui::text::TextWrapping::truncate_at_width((width - warning_space).max(0.0)),
     );
+    let name_height = css_height(&name, name_line_height);
     let content = Id::new(WELCOME_RECENT_CONTENT_ATOM);
     let content_size = vec2(
         row_width,
-        name.size().y + detail_galley.size().y + padding.y * 2.0,
+        name_height + detail_galley.size().y + padding.y * 2.0,
     );
     let response = ui
         .add_enabled_ui(!project.root_missing, |ui| {
@@ -3314,7 +3448,7 @@ fn welcome_recent_row(
                 .min_size(vec2(row_width, 0.0))
                 .atom_ui(ui);
             let highlight = match place {
-                RecentRowPlace::Welcome => row
+                RecentRowPlace::Welcome { .. } => row
                     .response
                     .contains_pointer()
                     .then_some((crate::ui_tokens::RADIUS_MD, colors.rail.item_hover)),
@@ -3332,8 +3466,8 @@ fn welcome_recent_row(
             }
             if let Some(rect) = row.rect(content).map(|rect| rect.shrink2(padding)) {
                 let painter = ui.painter();
-                let detail_top = rect.top() + name.size().y;
-                painter.galley(rect.min, name.clone(), colors.foreground);
+                let detail_top = rect.top() + name_height;
+                line_text::paint(painter, rect.min, name.clone(), name_color);
                 if project.root_missing {
                     crate::lucide_icons::paint(
                         painter,
@@ -3350,7 +3484,8 @@ fn welcome_recent_row(
                         colors.muted,
                     );
                 }
-                painter.galley(
+                line_text::paint(
+                    painter,
                     pos2(rect.left() + warning_space, detail_top),
                     detail_galley.clone(),
                     colors.muted,
@@ -3439,7 +3574,16 @@ fn rail_group(
     });
 }
 
-fn icon_button(ui: &mut Ui, label: &str, hover_fill: Color32) -> egui::Response {
+fn is_button_hovered(response: &egui::Response) -> bool {
+    response.hovered() && !ui_menu::is_open(&response.ctx)
+}
+
+fn icon_button(
+    ui: &mut Ui,
+    label: &str,
+    hover_fill: Color32,
+    focus_border: Color32,
+) -> egui::Response {
     let response = ui.add(
         egui::Button::new(())
             .frame(false)
@@ -3451,16 +3595,23 @@ fn icon_button(ui: &mut Ui, label: &str, hover_fill: Color32) -> egui::Response 
         ui.painter()
             .rect_filled(response.rect, crate::ui_tokens::RADIUS_SM, hover_fill);
     }
+    ui_focus::paint_outline(
+        ui,
+        &response,
+        response.rect,
+        crate::ui_tokens::RADIUS_SM,
+        focus_border,
+    );
     response
 }
 
-fn close_button(ui: &mut Ui, label: &str, color: Color32, hover_fill: Color32) -> egui::Response {
-    let response = icon_button(ui, label, hover_fill);
+fn close_button(ui: &mut Ui, label: &str, colors: &ShellColors) -> egui::Response {
+    let response = icon_button(ui, label, colors.rail.item_hover, colors.focus_border);
     crate::lucide_icons::paint(
         ui.painter(),
         Rect::from_center_size(response.rect.center(), Vec2::splat(SLOT_CLOSE_ICON_SIZE)),
         Lucide::X,
-        color,
+        colors.foreground,
     );
     response
 }
@@ -3472,7 +3623,7 @@ fn tab_action_button(
     colors: &ShellColors,
     is_tab_hovered: bool,
 ) -> egui::Response {
-    let response = icon_button(ui, label, colors.list_hover);
+    let response = icon_button(ui, label, colors.list_hover, colors.focus_border);
     let glyph = if response.hovered() {
         colors.foreground
     } else {
@@ -3535,7 +3686,7 @@ fn dragged_explorer_size(start: f32, delta: f32, minimum: f32, maximum: f32) -> 
 fn keyboard_explorer_size(size: f32, delta: f32, minimum: f32, maximum: f32) -> f32 {
     let delta = if size <= 0.0 && delta > 0.0 {
         delta.max(minimum)
-    } else if size > 0.0 && size <= minimum && delta < 0.0 {
+    } else if size > 0.0 && size <= minimum + EXPLORER_SIZE_TOLERANCE && delta < 0.0 {
         delta.min(-minimum)
     } else {
         delta
@@ -3550,24 +3701,47 @@ fn validated_explorer_size(size: f32, minimum: f32, maximum: f32) -> f32 {
     size.max(minimum).min(maximum)
 }
 
+fn is_window_enlarged(ui: &Ui) -> bool {
+    ui.input(|input| {
+        let viewport = input.viewport();
+        viewport.fullscreen.unwrap_or(false) || viewport.maximized.unwrap_or(false)
+    })
+}
+
+fn has_press(ui: &Ui) -> bool {
+    ui.input(|input| {
+        input.pointer.any_pressed()
+            || input
+                .events
+                .iter()
+                .any(|event| matches!(event, egui::Event::Key { pressed: true, .. }))
+    })
+}
+
 fn explorer_regions(
     ui: &Ui,
     rect: Rect,
-    id: Id,
+    (id, place): (Id, Id),
     is_preference_collapsed: bool,
     thickness: f32,
 ) -> (ExplorerRegions, Option<bool>) {
     let thickness = thickness.max(0.0).min(rect.width().max(0.0));
-    let maximum = (rect.width() * EXPLORER_MAX_FRACTION).max(0.0);
-    let minimum = EXPLORER_MIN_WIDTH.min(maximum);
+    let limits = ExplorerLimits::new((rect.width() - thickness).max(0.0));
     let mut state = ui
         .data_mut(|data| data.get_temp::<ExplorerSplit>(id))
+        .filter(|state| state.place == place)
         .unwrap_or(ExplorerSplit {
-            width: EXPLORER_DEFAULT_WIDTH,
+            share: limits.share(EXPLORER_DEFAULT_WIDTH),
+            place,
+            is_opening: true,
             is_collapsed: is_preference_collapsed,
             is_preference_collapsed,
             drag: None,
         });
+    if state.is_opening && is_window_enlarged(ui) {
+        state.share = limits.share(EXPLORER_DEFAULT_WIDTH);
+    }
+    state.is_opening &= !has_press(ui);
     if state.is_preference_collapsed != is_preference_collapsed {
         state.is_collapsed = is_preference_collapsed;
         state.is_preference_collapsed = is_preference_collapsed;
@@ -3576,7 +3750,7 @@ fn explorer_regions(
     let response = ui.ctx().read_response(id);
     if let Some(response) = &response {
         if response.drag_started() || (response.dragged() && state.drag.is_none()) {
-            let size = state.size(minimum, maximum);
+            let size = state.size(limits);
             state.drag = ui
                 .input(|input| input.pointer.press_origin())
                 .or(response.interact_pointer_pos())
@@ -3589,12 +3763,13 @@ fn explorer_regions(
             && let Some(drag) = state.drag
             && let Some(pointer) = response.interact_pointer_pos()
         {
-            state.resize(dragged_explorer_size(
+            let size = dragged_explorer_size(
                 drag.size,
                 pointer.x - drag.origin,
-                minimum,
-                maximum,
-            ));
+                limits.minimum,
+                limits.maximum,
+            );
+            state.resize(size, limits);
         }
         if response.drag_stopped() && state.is_collapsed != is_preference_collapsed {
             committed = Some(state.is_collapsed);
@@ -3603,8 +3778,13 @@ fn explorer_regions(
     if !response.is_some_and(|response| response.dragged()) {
         state.drag = None;
     }
-    ui.data_mut(|data| data.insert_temp(id, state));
-    let panel_right = rect.left() + state.size(minimum, maximum);
+    if limits.extent > 0.0 {
+        if !state.is_collapsed {
+            state.share = limits.share(state.expanded_size(limits));
+        }
+        ui.data_mut(|data| data.insert_temp(id, state));
+    }
+    let panel_right = (rect.left() + state.size(limits)).round_to_pixels(ui.pixels_per_point());
     let separator = Rect::from_min_max(
         pos2(panel_right, rect.top()),
         pos2((panel_right + thickness).min(rect.right()), rect.bottom()),
@@ -3614,11 +3794,18 @@ fn explorer_regions(
             .then(|| Rect::from_min_max(rect.min, pos2(panel_right, rect.bottom()))),
         separator,
         editor: Rect::from_min_max(pos2(separator.right(), rect.top()), rect.max),
-        extent: rect.width().max(0.0),
-        minimum,
-        maximum,
+        limits,
     };
     (regions, committed)
+}
+
+fn is_divider_double_clicked(ui: &Ui, response: &egui::Response) -> bool {
+    response.contains_pointer()
+        && ui.input(|input| {
+            input
+                .pointer
+                .button_double_clicked(egui::PointerButton::Primary)
+        })
 }
 
 fn explorer_resize(
@@ -3630,12 +3817,13 @@ fn explorer_resize(
     colors: (Color32, Color32),
 ) -> Option<bool> {
     let &ExplorerRegions {
-        separator,
+        separator, limits, ..
+    } = regions;
+    let ExplorerLimits {
         extent,
         minimum,
         maximum,
-        ..
-    } = regions;
+    } = limits;
     let response = ui.interact(
         Rect::from_center_size(
             separator.center(),
@@ -3649,15 +3837,9 @@ fn explorer_resize(
         response.request_focus();
     }
     let mut state = ui.data_mut(|data| data.get_temp::<ExplorerSplit>(id))?;
-    let previous = state.size(minimum, maximum);
-    if response.contains_pointer()
-        && ui.input(|input| {
-            input
-                .pointer
-                .button_double_clicked(egui::PointerButton::Primary)
-        })
-    {
-        state.resize(EXPLORER_DEFAULT_WIDTH.clamp(minimum, maximum));
+    let previous = state.size(limits);
+    if is_divider_double_clicked(ui, &response) {
+        state.resize(limits.default_size(), limits);
     }
     if response.has_focus() {
         ui.memory_mut(|memory| {
@@ -3679,17 +3861,13 @@ fn explorer_resize(
                 (egui::Key::End, extent),
             ] {
                 if input.consume_key(egui::Modifiers::NONE, key) {
-                    state.resize(keyboard_explorer_size(
-                        state.size(minimum, maximum),
-                        delta,
-                        minimum,
-                        maximum,
-                    ));
+                    let size = keyboard_explorer_size(state.size(limits), delta, minimum, maximum);
+                    state.resize(size, limits);
                 }
             }
             if input.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
-                let expanded = state.width.clamp(minimum, maximum);
-                state.resize(if state.is_collapsed { expanded } else { 0.0 });
+                let expanded = state.expanded_size(limits);
+                state.resize(if state.is_collapsed { expanded } else { 0.0 }, limits);
             }
             input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
             input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
@@ -3705,7 +3883,7 @@ fn explorer_resize(
             });
         });
     }
-    let size = state.size(minimum, maximum);
+    let size = state.size(limits);
     let is_changed = size != previous;
     if is_changed {
         ui.data_mut(|data| data.insert_temp(id, state));
@@ -3717,9 +3895,9 @@ fn explorer_resize(
         }
         node.set_orientation(egui::accesskit::Orientation::Vertical);
         if extent > 0.0 {
-            node.set_numeric_value(f64::from(size / extent * crate::split::PERCENT_TOTAL));
+            node.set_numeric_value(f64::from(size / extent * PERCENT_TOTAL));
             node.set_min_numeric_value(0.0);
-            node.set_max_numeric_value(f64::from(maximum / extent * crate::split::PERCENT_TOTAL));
+            node.set_max_numeric_value(f64::from(maximum / extent * PERCENT_TOTAL));
         }
     });
     if response.hovered() || response.dragged() {
@@ -3728,11 +3906,7 @@ fn explorer_resize(
     ui.painter().rect_filled(
         separator,
         0.0,
-        if is_divider_ring(&response, separator) {
-            colors.1
-        } else {
-            colors.0
-        },
+        divider_color(&response, separator, colors.0, colors.1),
     );
     (is_changed && state.is_collapsed != is_preference_collapsed).then_some(state.is_collapsed)
 }
@@ -3754,7 +3928,7 @@ fn problems_regions(ui: &mut Ui, rect: Rect, id: Id, thickness: f32) -> Problems
             maximum: 0.0,
         };
     }
-    let precision = crate::split::PERCENT_TOTAL * PANEL_PERCENT_PRECISION;
+    let precision = PERCENT_TOTAL * PANEL_PERCENT_PRECISION;
     let minimum_weight = ((PROBLEMS_MIN_HEIGHT / extent * precision).round() / precision).min(1.0);
     let (minimum, maximum) = if minimum_weight > PROBLEMS_MAX_FRACTION {
         let fraction = minimum_weight / (1.0 - PROBLEMS_MAX_FRACTION + minimum_weight);
@@ -3822,6 +3996,9 @@ fn problems_resize(
         state.fraction =
             (state.fraction - response.drag_delta().y / extent).clamp(minimum, maximum);
     }
+    if is_divider_double_clicked(ui, &response) {
+        state.fraction = (PROBLEMS_DEFAULT_HEIGHT / extent).clamp(minimum, maximum);
+    }
     if response.has_focus() {
         ui.memory_mut(|memory| {
             memory.set_focus_lock_filter(
@@ -3866,13 +4043,13 @@ fn problems_resize(
         node.set_controls(vec![editor_control.accesskit_id()]);
         node.set_orientation(egui::accesskit::Orientation::Horizontal);
         let (value, min_value, max_value) = if maximum > PROBLEMS_MAX_FRACTION {
-            let editor_weight = (1.0 - PROBLEMS_MAX_FRACTION) * crate::split::PERCENT_TOTAL;
+            let editor_weight = (1.0 - PROBLEMS_MAX_FRACTION) * PERCENT_TOTAL;
             (editor_weight, editor_weight, editor_weight)
         } else {
             (
-                (1.0 - state.fraction) * crate::split::PERCENT_TOTAL,
-                (1.0 - maximum) * crate::split::PERCENT_TOTAL,
-                (1.0 - minimum) * crate::split::PERCENT_TOTAL,
+                (1.0 - state.fraction) * PERCENT_TOTAL,
+                (1.0 - maximum) * PERCENT_TOTAL,
+                (1.0 - minimum) * PERCENT_TOTAL,
             )
         };
         node.set_numeric_value(f64::from(value));
@@ -3886,11 +4063,7 @@ fn problems_resize(
     ui.painter().rect_filled(
         divider,
         0.0,
-        if is_divider_ring(&response, divider) {
-            colors.1
-        } else {
-            colors.0
-        },
+        divider_color(&response, divider, colors.0, colors.1),
     );
 }
 
@@ -3910,6 +4083,7 @@ fn split_regions(
     } = style;
     let normalized = normalized_sizes(sizes, count);
     let released_id = id.with(SPLIT_RELEASED_SALT);
+    let origin_id = id.with(SPLIT_ORIGIN_SALT);
     let released = ui
         .data_mut(|data| data.get_temp::<(Vec<f32>, Vec<f32>)>(released_id))
         .filter(|(base, sizes)| *base == normalized && sizes.len() == count)
@@ -3950,14 +4124,7 @@ fn split_regions(
                 SplitDir::Vertical => vec2(rect.width(), thickness),
             },
         );
-        let stroke = Stroke::new(
-            thickness,
-            if is_divider_ring(&pointer, line) {
-                ring
-            } else {
-                border
-            },
-        );
+        let stroke = Stroke::new(thickness, divider_color(&pointer, line, border, ring));
         match dir {
             SplitDir::Horizontal => {
                 ui.painter().vline(center.x, rect.y_range(), stroke);
@@ -3966,12 +4133,23 @@ fn split_regions(
                 ui.painter().hline(rect.x_range(), center.y, stroke);
             }
         }
-        let delta = match dir {
-            SplitDir::Horizontal => pointer.drag_delta().x,
-            SplitDir::Vertical => pointer.drag_delta().y,
-        };
+        if pointer.drag_started() {
+            ui.data_mut(|data| data.insert_temp(origin_id, live.clone()));
+        }
         if pointer.dragged()
-            && let Some(resized) = resized_pair(&live, index, delta, extent)
+            && let Some(moved) = pointer.total_drag_delta()
+            && let Some(origin) = ui
+                .data(|data| data.get_temp::<Vec<f32>>(origin_id))
+                .filter(|sizes| sizes.len() == count)
+            && let Some(resized) = resized_layout(
+                &origin,
+                index,
+                match dir {
+                    SplitDir::Horizontal => moved.x,
+                    SplitDir::Vertical => moved.y,
+                },
+                extent,
+            )
         {
             live = resized;
         }
@@ -3979,27 +4157,47 @@ fn split_regions(
             committed = Some(live.clone());
             ui.data_mut(|data| {
                 data.remove::<Vec<f32>>(id);
+                data.remove::<Vec<f32>>(origin_id);
                 data.insert_temp(released_id, (normalized.clone(), live.clone()));
             });
         } else if pointer.dragged() {
             ui.data_mut(|data| data.insert_temp(id, live.clone()));
         }
         if response.has_focus() {
+            ui.memory_mut(|memory| {
+                memory.set_focus_lock_filter(
+                    handle,
+                    egui::EventFilter {
+                        vertical_arrows: true,
+                        horizontal_arrows: true,
+                        ..Default::default()
+                    },
+                )
+            });
             let (decrease, increase) = match dir {
                 SplitDir::Horizontal => (egui::Key::ArrowLeft, egui::Key::ArrowRight),
                 SplitDir::Vertical => (egui::Key::ArrowUp, egui::Key::ArrowDown),
             };
+            let step = KEYBOARD_RESIZE_PERCENT / PERCENT_TOTAL * extent;
             let delta = ui.input_mut(|input| {
-                if input.consume_key(egui::Modifiers::NONE, decrease) {
-                    -KEYBOARD_RESIZE_STEP
-                } else if input.consume_key(egui::Modifiers::NONE, increase) {
-                    KEYBOARD_RESIZE_STEP
-                } else {
-                    0.0
-                }
+                [
+                    (decrease, -step),
+                    (increase, step),
+                    (egui::Key::Home, -extent),
+                    (egui::Key::End, extent),
+                ]
+                .into_iter()
+                .find(|(key, _)| input.consume_key(egui::Modifiers::NONE, *key))
+                .map(|(_, delta)| delta)
             });
-            if delta != 0.0 {
-                committed = resized_pair(&live, index, delta, extent);
+            if let Some(delta) = delta
+                && let Some(resized) = resized_layout(&live, index, delta, extent)
+            {
+                live = resized;
+                committed = Some(live.clone());
+                ui.data_mut(|data| {
+                    data.insert_temp(released_id, (normalized.clone(), live.clone()));
+                });
             }
         }
     }

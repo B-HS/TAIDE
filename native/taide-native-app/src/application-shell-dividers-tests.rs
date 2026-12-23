@@ -233,7 +233,8 @@ fn 실제_app_markdown_편집기와_미리보기_사이_분할선은_hover와_�
     let center = egui::pos2(x, editor.center().y);
     let colors = application.shell.colors;
     let mut findings = Vec::new();
-    let resting = hover(application, &context, editor.left_top());
+    let surface = Surface::ROOT_COLUMNS;
+    let resting = surface.hover(application, &context, editor.left_top());
     let line = vertical_line_colors(&resting, x);
     if !line.contains(&colors.border) {
         findings.push(format!("resting line {line:?}"));
@@ -251,7 +252,7 @@ fn 실제_app_markdown_편집기와_미리보기_사이_분할선은_hover와_�
             colors.border,
         ),
     ] {
-        let output = hover(application, &context, position);
+        let output = surface.hover(application, &context, position);
         if output.platform_output.cursor_icon != egui::CursorIcon::ResizeColumn {
             findings.push(format!(
                 "{label} hover cursor {:?}",
@@ -323,6 +324,51 @@ impl Axis {
     }
 }
 
+fn settled(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    paint: Paint<'_>,
+) -> egui::FullOutput {
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        let output = paint(application, context, Vec::new());
+        if !asks_for_frame(&output) {
+            return output;
+        }
+        assert!(Instant::now() < deadline, "the frames settle");
+        crate::idle_step::idle(context);
+    }
+}
+
+fn asks_for_frame(output: &egui::FullOutput) -> bool {
+    output
+        .viewport_output
+        .values()
+        .any(|viewport| viewport.repaint_delay.is_zero())
+}
+
+pub(in crate::application) fn is_divider_color(
+    color: egui::Color32,
+    [border, ring]: [egui::Color32; 2],
+) -> bool {
+    let (color, border, ring) = (color.to_array(), border.to_array(), ring.to_array());
+    (0..color.len()).all(|channel| {
+        let (low, high) = (
+            border[channel].min(ring[channel]),
+            border[channel].max(ring[channel]),
+        );
+        (low..=high).contains(&color[channel])
+    })
+}
+
+fn color_distance(left: egui::Color32, right: egui::Color32) -> u32 {
+    left.to_array()
+        .into_iter()
+        .zip(right.to_array())
+        .map(|(left, right)| u32::from(left.abs_diff(right)))
+        .sum()
+}
+
 pub(in crate::application) struct Surface<'a> {
     pub(in crate::application) axis: Axis,
     pub(in crate::application) viewport: egui::ViewportId,
@@ -347,7 +393,7 @@ impl Surface<'_> {
             context,
             vec![egui::Event::PointerMoved(position)],
         );
-        (self.paint)(application, context, Vec::new())
+        settled(application, context, self.paint)
     }
 
     fn is_focused(
@@ -397,7 +443,7 @@ pub(in crate::application) fn tall_dividers(
             _ => None,
         })
         .filter(|(rect, color)| {
-            colors.contains(color)
+            is_divider_color(*color, colors)
                 && rect.height() > MIN_LINE_LENGTH
                 && rect.left() > taide_native_ui::shell::PROJECT_RAIL_WIDTH
         })
@@ -429,15 +475,19 @@ pub(in crate::application) fn release_findings(
                  phase: &str,
                  application: &NativeApplication,
                  output: &egui::FullOutput,
-                 pointer: egui::Pos2| {
+                 (pointer, before): (egui::Pos2, Option<egui::Color32>)| {
         let Some((line, color)) = locate(application, output) else {
             findings.push(format!("{label} {phase}: no divider painted"));
             return None;
         };
         let expected = if line.contains(pointer) { ring } else { border };
-        if color != expected {
+        let is_right = match before {
+            Some(before) => color_distance(color, expected) <= color_distance(before, expected),
+            None => color == expected,
+        };
+        if !is_right {
             findings.push(format!(
-                "{label} {phase}: {color:?} for pointer {pointer:?} and line {line:?}"
+                "{label} {phase}: {color:?} after {before:?} for pointer {pointer:?} and line {line:?}"
             ));
         }
         Some((line, color))
@@ -457,23 +507,29 @@ pub(in crate::application) fn release_findings(
         context,
         vec![egui::Event::PointerMoved(release)],
     );
-    paint(application, context, Vec::new());
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        let held = paint(application, context, Vec::new());
+        if locate(application, &held).is_some_and(|(_, color)| color == ring) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{label}: the held divider takes the ring color"
+        );
+        crate::idle_step::idle(context);
+    }
     let mut output = paint(application, context, primary(release, false));
     let mut drawn = check(
         &mut findings,
         "release frame",
         application,
         &output,
-        release,
+        (release, Some(ring)),
     );
     let deadline = Instant::now() + DEADLINE;
     let mut frames = 0;
-    while output
-        .viewport_output
-        .values()
-        .any(|viewport| viewport.repaint_delay.is_zero())
-        || !is_settled(application)
-    {
+    while asks_for_frame(&output) || !is_settled(application) {
         assert!(
             Instant::now() < deadline,
             "{label}: frames after the release"
@@ -485,12 +541,18 @@ pub(in crate::application) fn release_findings(
             &format!("frame {frames} after the release"),
             application,
             &output,
-            release,
+            (release, drawn.map(|(_, color)| color).or(Some(ring))),
         );
         crate::idle_step::idle(context);
     }
     let extra = paint(application, context, Vec::new());
-    let next = check(&mut findings, "next frame", application, &extra, release);
+    let next = check(
+        &mut findings,
+        "next frame",
+        application,
+        &extra,
+        (release, None),
+    );
     if drawn.map(|(_, color)| color) != next.map(|(_, color)| color) {
         findings.push(format!(
             "{label}: the last frame drawn shows {drawn:?} but the next one {next:?}"
@@ -529,7 +591,7 @@ pub(in crate::application) fn release_findings(
         "pointer moved away",
         application,
         &output,
-        away,
+        (away, None),
     );
     findings
 }

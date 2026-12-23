@@ -5,6 +5,19 @@ use egui::{Color32, Context, Id};
 const DURATION: f64 = 0.15;
 const TIMING_X: [f64; 2] = [0.4, 0.2];
 const TIMING_Y: [f64; 2] = [0.0, 1.0];
+const TRANSITION_COLORS: Timing = Timing {
+    duration: DURATION,
+    x: TIMING_X,
+    y: TIMING_Y,
+};
+const MOTION_SALT: &str = "color-motion";
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Timing {
+    pub(crate) duration: f64,
+    pub(crate) x: [f64; 2],
+    pub(crate) y: [f64; 2],
+}
 
 #[derive(Clone)]
 struct ActiveOwner(Id);
@@ -62,8 +75,9 @@ fn active_owner_id(context: &Context) -> Id {
     Id::new(("snippet-button-active-color-owner", context.viewport_id()))
 }
 
-#[derive(Clone)]
-struct Motion {
+#[derive(Clone, Debug)]
+pub(crate) struct Motion {
+    timing: Timing,
     start: [f32; 4],
     end: [f32; 4],
     reversing_start: [f32; 4],
@@ -81,7 +95,12 @@ impl Motion {
     }
 
     fn new_value(value: [f32; 4], time: f64, frame: u64) -> Self {
+        Self::resting(TRANSITION_COLORS, value, time, frame)
+    }
+
+    pub(crate) fn resting(timing: Timing, value: [f32; 4], time: f64, frame: u64) -> Self {
         Self {
+            timing,
             start: value,
             end: value,
             reversing_start: value,
@@ -100,20 +119,26 @@ impl Motion {
     }
 
     fn value(&self, time: f64) -> [f32; 4] {
-        let eased = crate::css_motion::cubic_bezier(self.progress(time), TIMING_X, TIMING_Y);
+        let eased =
+            crate::css_motion::cubic_bezier(self.progress(time), self.timing.x, self.timing.y);
         std::array::from_fn(|index| self.start[index] * (1.0 - eased) + self.end[index] * eased)
     }
 
-    fn sample_value(&mut self, target: [f32; 4], time: f64, frame: u64) -> ([f32; 4], bool) {
+    pub(crate) fn sample_value(
+        &mut self,
+        target: [f32; 4],
+        time: f64,
+        frame: u64,
+    ) -> ([f32; 4], bool) {
         if frame.saturating_sub(self.frame) > 1 {
-            *self = Self::new_value(target, time, frame);
+            *self = Self::resting(self.timing, target, time, frame);
         }
         self.frame = frame;
         if self.end != target {
             let progress = self.progress(time);
             let current = self.value(time);
             if progress < 1.0 && target == self.reversing_start {
-                let eased = crate::css_motion::cubic_bezier(progress, TIMING_X, TIMING_Y);
+                let eased = crate::css_motion::cubic_bezier(progress, self.timing.x, self.timing.y);
                 self.shortening = (eased * self.shortening + 1.0 - self.shortening)
                     .abs()
                     .clamp(0.0, 1.0);
@@ -125,7 +150,7 @@ impl Motion {
             self.start = current;
             self.end = target;
             self.started = time;
-            self.duration = DURATION * f64::from(self.shortening);
+            self.duration = self.timing.duration * f64::from(self.shortening);
         }
         (
             self.value(time),
@@ -142,6 +167,25 @@ impl Motion {
 
 pub(crate) fn animate(context: &Context, id: Id, target: Color32) -> Color32 {
     color(animate_value(context, id, target.to_array().map(f32::from)))
+}
+
+pub(crate) fn animate_by_id(context: &Context, id: Id, target: Color32) -> Color32 {
+    if crate::css_motion::is_reduced_motion(context) {
+        return target;
+    }
+    let time = context.input(|input| input.time);
+    let frame = context.cumulative_frame_nr();
+    let target = target.to_array().map(f32::from);
+    let (value, is_running) = context.data_mut(|data| {
+        data.get_temp_mut_or_insert_with(id.with(MOTION_SALT), || {
+            Motion::new_value(target, time, frame)
+        })
+        .sample_value(target, time, frame)
+    });
+    if is_running {
+        context.request_repaint();
+    }
+    color(value)
 }
 
 pub(crate) fn animate_amount(context: &Context, id: Id, target: f32) -> f32 {

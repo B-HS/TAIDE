@@ -78,6 +78,8 @@
 
 ## 남은 범위
 
+갱신(2026-12-23): 아래의 정렬 전환·놓기 애니메이션과 그림자는 `fix-desktop-27`에서 구현했습니다(`2026-12-23-native-lane-fix-desktop-27-shell.md`).
+
 - dnd-kit의 정렬 전환(200ms ease)과 DragOverlay drop 애니메이션(250ms)은 재현하지 않았습니다. 밀림과 놓기는 즉시 반영됩니다.
 - 미리보기 그림자는 Tailwind `shadow-lg` 수치 대신 테마의 `popup_shadow`를 씁니다.
 - 원본 sensor의 `visibilitychange`·`pointercancel` 취소와, drag 중 브라우저 context menu 억제에 대응하는 egui 입력은 없습니다. 창 resize와 Escape 취소만 옮겼습니다.

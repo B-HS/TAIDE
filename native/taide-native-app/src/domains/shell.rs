@@ -1874,6 +1874,9 @@ pub(in crate::application) mod shell_dividers_tests;
 #[path = "../application-shell-layout-tests.rs"]
 mod shell_layout_tests;
 #[cfg(all(test, unix))]
+#[path = "../application-shell-parity-tests.rs"]
+mod shell_parity_tests;
+#[cfg(all(test, unix))]
 #[path = "../application-shell-tabs-rail-tests.rs"]
 mod shell_tabs_rail_tests;
 #[cfg(all(test, unix))]
