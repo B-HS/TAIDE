@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 #[cfg(any(test, feature = "inspection"))]
 use egui::Id;
-use egui::{self, Align, Color32, Rect, Response, RichText, Stroke, Ui};
+use egui::{self, Align, Color32, FontId, Layout, Rect, Response, RichText, Stroke, Ui};
 use taide_model::{
     error::{AppError, AppResult},
     locale::ResolvedLocale,
@@ -10,14 +10,18 @@ use taide_model::{
 };
 
 use crate::{
+    font_families,
     icons::{Icon, Icons},
+    line_text,
     presentation::{color, message, parse_color},
     settings_owner::Owner,
+    settings_view::input::{self, PanelInput},
     theme_color_picker::{self, Picker},
     theme_draft::{ColorDomain, Draft, Mode, SyntaxPatch},
     theme_edit::{Command, DeleteRequest, LoadRequest, Reply, SaveRequest, Session},
     theme_editor_tokens::{COLORS, SYNTAX, TERMINAL},
-    ui_button, ui_dialog, ui_scroll,
+    ui_button, ui_card, ui_dialog, ui_focus, ui_scroll,
+    ui_tokens::RADIUS_SM,
 };
 
 const HEADER_X: i8 = 24;
@@ -27,14 +31,24 @@ const BODY_Y: i8 = 16;
 const PREVIEW_X: i8 = 16;
 const PREVIEW_WIDTH: f32 = 384.0;
 const BODY_GAP: f32 = 16.0;
-const ROW_GAP: f32 = 8.0;
+const HEADER_GAP: f32 = 12.0;
+const HEADER_ACTION_GAP: f32 = 8.0;
+const CARD_GAP: f32 = 16.0;
+const ROW_GAP: f32 = 12.0;
+const LABEL_GAP: f32 = 8.0;
 const ACTION_GAP: f32 = 4.0;
 const ROW_Y: i8 = 4;
-const CARD_PADDING: i8 = 20;
-const CARD_RADIUS: u8 = 8;
+const CARD_PADDING: ui_card::Padding = ui_card::Padding {
+    vertical: 20.0,
+    horizontal: 20.0,
+};
+const PREVIEW_TITLE_GAP: f32 = 8.0;
+const PREVIEW_HINT_GAP: f32 = 12.0;
 const ROW_FONT: f32 = 12.0;
+const ROW_LINE_HEIGHT: f32 = 16.0;
 const TITLE_FONT: f32 = 14.0;
-const NAME_WIDTH: f32 = 192.0;
+const TITLE_LINE_HEIGHT: f32 = 20.0;
+const NAME_WIDTH: f32 = 198.0;
 const ICON_BUTTON_SIZE: f32 = 24.0;
 const BORDER_WIDTH: f32 = 1.0;
 const MARGIN_SIDES: f32 = 2.0;
@@ -43,8 +57,8 @@ pub struct Appearance {
     background: Color32,
     foreground: Color32,
     muted: Color32,
-    card: Color32,
     border: Color32,
+    focus: Color32,
     input: Color32,
     input_border: Color32,
     active: Color32,
@@ -58,8 +72,8 @@ impl Appearance {
             background: color(theme, "app.background")?,
             foreground: color(theme, "app.foreground")?,
             muted: color(theme, "appSidebar.iconDefault")?,
-            card: color(theme, "panel.background")?,
             border: color(theme, "app.border")?,
+            focus: color(theme, "app.focusBorder")?,
             input: color(theme, "panel.inputBackground")?,
             input_border: color(theme, "panel.inputBorder")?,
             active: color(theme, "appSidebar.itemActive")?,
@@ -78,7 +92,24 @@ impl Appearance {
         ui.visuals_mut().widgets.hovered.weak_bg_fill = self.hover;
         ui.visuals_mut().widgets.active.bg_fill = self.active;
         ui.visuals_mut().widgets.active.weak_bg_fill = self.active;
+        ui.spacing_mut().scroll.fade.strength = 0.0;
     }
+
+    fn input_colors(&self) -> input::Colors {
+        input::Colors {
+            foreground: self.foreground,
+            background: self.input,
+            border: self.input_border,
+            focus: self.focus,
+        }
+    }
+}
+
+fn row_text(text: impl Into<String>, color: Color32) -> RichText {
+    RichText::new(text)
+        .size(ROW_FONT)
+        .line_height(Some(ROW_LINE_HEIGHT))
+        .color(color)
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -287,14 +318,18 @@ impl Editor {
         let mut back = false;
         let mut save = false;
         let mut delete = false;
-        egui::Frame::NONE
+        let header = egui::Frame::NONE
             .fill(palette.background)
             .inner_margin(egui::Margin::symmetric(HEADER_X, HEADER_Y))
             .show(ui, |ui| {
-                ui.set_min_width((container.width() - f32::from(HEADER_X) * MARGIN_SIDES).max(0.0));
+                let size = egui::vec2(
+                    (container.width() - f32::from(HEADER_X) * MARGIN_SIDES).max(0.0),
+                    ui_button::Size::Sm.height(),
+                );
                 let tokens = crate::ui_tokens::Tokens::resolve(ui.ctx());
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = ROW_GAP;
+                ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_min_size(size);
+                    ui.spacing_mut().item_spacing.x = HEADER_GAP;
                     let response = ui_button::show(
                         ui,
                         ui_button::Spec::new(
@@ -307,12 +342,17 @@ impl Editor {
                     back = response.clicked();
                     trace(&mut output, "back", &response);
                     let mut name = draft.current().name.clone();
-                    let response = ui.add(
-                        egui::TextEdit::singleline(&mut name)
-                            .id_salt("name")
-                            .desired_width(NAME_WIDTH)
-                            .font(egui::FontId::proportional(TITLE_FONT))
-                            .hint_text(message(locale, "themeEditor.themeNamePlaceholder", &[])),
+                    let id = ui.make_persistent_id("name");
+                    let response = input::show(
+                        ui,
+                        NAME_WIDTH,
+                        PanelInput {
+                            placeholder: &message(locale, "themeEditor.themeNamePlaceholder", &[]),
+                            font: FontId::new(TITLE_FONT, font_families::medium(ui)),
+                            line_height: TITLE_LINE_HEIGHT,
+                            ..PanelInput::new(id, &mut name)
+                        },
+                        palette.input_colors(),
                     );
                     response.widget_info(|| {
                         egui::WidgetInfo::text_edit(
@@ -326,16 +366,14 @@ impl Editor {
                         draft.rename(name);
                     }
                     trace(&mut output, "name", &response);
-                    ui.label(
-                        RichText::new(message(
-                            locale,
-                            "themeEditor.changedCount",
-                            &[("count", &draft.changed_count().to_string())],
-                        ))
-                        .size(ROW_FONT)
-                        .color(palette.muted),
+                    let count = message(
+                        locale,
+                        "themeEditor.changedCount",
+                        &[("count", &draft.changed_count().to_string())],
                     );
-                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    ui.add(line_text::Label::new(row_text(count, palette.muted)));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = HEADER_ACTION_GAP;
                         let response = ui_button::show(
                             ui,
                             ui_button::Spec::new(
@@ -365,18 +403,19 @@ impl Editor {
                     });
                 });
             });
+        let header_bottom = header.response.rect.bottom();
         let body = Rect::from_min_max(
-            egui::pos2(container.left(), ui.cursor().top()),
+            egui::pos2(container.left(), header_bottom + BORDER_WIDTH),
             container.right_bottom(),
         );
         ui.painter().hline(
             container.x_range(),
-            body.top(),
+            header_bottom + BORDER_WIDTH / MARGIN_SIDES,
             Stroke::new(BORDER_WIDTH, palette.border),
         );
         let split = (body.right() - PREVIEW_WIDTH).max(body.left());
         let left = Rect::from_min_max(body.min, egui::pos2(split, body.bottom()));
-        let right = Rect::from_min_max(egui::pos2(split, body.top()), body.max);
+        let right = Rect::from_min_max(egui::pos2(split + BORDER_WIDTH, body.top()), body.max);
         ui.scope_builder(
             egui::UiBuilder::new()
                 .id_salt("tokens")
@@ -396,16 +435,17 @@ impl Editor {
                                 let width =
                                     (left.width() - f32::from(BODY_X) * MARGIN_SIDES).max(0.0);
                                 ui.set_width(width);
-                                let response = ui.add(
-                                    egui::TextEdit::singleline(&mut self.search)
-                                        .id_salt("search")
-                                        .desired_width(width)
-                                        .font(egui::FontId::proportional(ROW_FONT))
-                                        .hint_text(message(
-                                            locale,
-                                            "themeEditor.searchTokensPlaceholder",
-                                            &[],
-                                        )),
+                                let id = ui.make_persistent_id("search");
+                                let placeholder =
+                                    message(locale, "themeEditor.searchTokensPlaceholder", &[]);
+                                let response = input::show(
+                                    ui,
+                                    width,
+                                    PanelInput {
+                                        placeholder: &placeholder,
+                                        ..PanelInput::new(id, &mut self.search)
+                                    },
+                                    palette.input_colors(),
                                 );
                                 response.widget_info(|| {
                                     egui::WidgetInfo::text_edit(
@@ -503,7 +543,7 @@ impl Editor {
             },
         );
         ui.painter().vline(
-            split,
+            split + BORDER_WIDTH / MARGIN_SIDES,
             body.y_range(),
             Stroke::new(BORDER_WIDTH, palette.border),
         );
@@ -525,21 +565,15 @@ impl Editor {
                                 ui.set_width(
                                     (right.width() - f32::from(PREVIEW_X) * MARGIN_SIDES).max(0.0),
                                 );
-                                ui.label(
-                                    RichText::new(message(locale, "themeEditor.previewTitle", &[]))
-                                        .size(ROW_FONT)
-                                        .strong()
-                                        .color(palette.muted),
-                                );
-                                ui.label(
-                                    RichText::new(message(
-                                        locale,
-                                        "themeEditor.livePreviewHint",
-                                        &[],
-                                    ))
-                                    .size(ROW_FONT)
-                                    .color(palette.muted),
-                                );
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                let title = message(locale, "themeEditor.previewTitle", &[]);
+                                let title = row_text(title, palette.muted)
+                                    .family(font_families::medium(ui));
+                                ui.add(line_text::Label::new(title));
+                                ui.add_space(PREVIEW_TITLE_GAP);
+                                let hint = message(locale, "themeEditor.livePreviewHint", &[]);
+                                ui.add(line_text::Label::new(row_text(hint, palette.muted)).wrap());
+                                ui.add_space(PREVIEW_HINT_GAP);
                                 match crate::theme_live_preview::show(ui, draft.current(), locale) {
                                     Ok(tooltips) => output.tooltips.extend(tooltips),
                                     Err(error) => output.error = Some(error),
@@ -637,20 +671,21 @@ fn matches_query(query: &str, label: &str) -> bool {
 
 fn card(ui: &mut Ui, title: &str, appearance: &Appearance, contents: impl FnOnce(&mut Ui)) {
     let width = ui.available_width();
-    egui::Frame::NONE
-        .fill(appearance.card)
-        .stroke(Stroke::new(BORDER_WIDTH, appearance.border))
-        .corner_radius(CARD_RADIUS)
-        .inner_margin(CARD_PADDING)
-        .show(ui, |ui| {
-            ui.set_width(
-                (width - f32::from(CARD_PADDING) * MARGIN_SIDES - BORDER_WIDTH * MARGIN_SIDES)
-                    .max(0.0),
-            );
+    ui_card::show(ui, CARD_PADDING, |ui| {
+        ui.set_width((width - (CARD_PADDING.horizontal + BORDER_WIDTH) * MARGIN_SIDES).max(0.0));
+        ui.spacing_mut().item_spacing.y = CARD_GAP;
+        ui.add(line_text::Label::new(
+            RichText::new(title)
+                .size(TITLE_FONT)
+                .line_height(Some(TITLE_LINE_HEIGHT))
+                .family(font_families::semibold(ui))
+                .color(appearance.foreground),
+        ));
+        ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = ROW_GAP;
-            ui.label(RichText::new(title).size(TITLE_FONT).strong());
             contents(ui);
         });
+    });
 }
 
 /// An icon `IconButton` tinted `color` at rest and `hover_color` under the pointer, like the
@@ -701,9 +736,66 @@ pub fn icon_button(
 pub fn leading_label(ui: &mut Ui, size: egui::Vec2, text: impl Into<egui::WidgetText>) -> Response {
     ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(Align::Center), |ui| {
         ui.set_min_size(size);
-        ui.add(egui::Label::new(text).truncate())
+        ui.add(
+            line_text::Label::new(text)
+                .truncate()
+                .show_tooltip_when_elided(false),
+        )
     })
     .inner
+}
+
+fn token_row(
+    ui: &mut Ui,
+    width: f32,
+    text: impl FnOnce(&Ui) -> RichText,
+    add_actions: impl FnOnce(&mut Ui),
+) {
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(0, ROW_Y))
+        .show(ui, |ui| {
+            let size = egui::vec2(ui.available_width(), ICON_BUTTON_SIZE);
+            ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let label = egui::vec2((size.x - width - LABEL_GAP).max(0.0), size.y);
+                leading_label(ui, label, text(ui));
+                ui.add_space(LABEL_GAP);
+                ui.spacing_mut().item_spacing.x = ACTION_GAP;
+                add_actions(ui);
+            });
+        });
+}
+
+fn style_toggle(
+    ui: &mut Ui,
+    text: String,
+    format: egui::TextFormat,
+    is_on: bool,
+    appearance: &Appearance,
+) -> Response {
+    let size = egui::Vec2::splat(ICON_BUTTON_SIZE);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    if !ui.is_rect_visible(rect) {
+        return response;
+    }
+    let fill = if is_on {
+        appearance.active
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter().rect(
+        rect,
+        RADIUS_SM,
+        fill,
+        Stroke::new(BORDER_WIDTH, appearance.border),
+        egui::StrokeKind::Inside,
+    );
+    let job = egui::text::LayoutJob::single_section(text, format);
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let position = rect.center() - galley.size() / MARGIN_SIDES;
+    line_text::paint(ui.painter(), position, galley, appearance.foreground);
+    ui_focus::paint_outline(ui, &response, rect, RADIUS_SM, appearance.focus);
+    response
 }
 
 fn color_row(
@@ -733,69 +825,68 @@ fn color_row(
         return;
     };
     ui.push_id((domain, key), |ui| {
-        egui::Frame::NONE
-            .inner_margin(egui::Margin::symmetric(0, ROW_Y))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = ACTION_GAP;
-                    let control = Picker::trigger_width(ui, &value, locale)
-                        + if changed {
-                            ICON_BUTTON_SIZE + ACTION_GAP
-                        } else {
-                            0.0
-                        };
-                    let width = (ui.available_width() - control - ROW_GAP).max(0.0);
-                    let mut text = RichText::new(label)
-                        .size(ROW_FONT)
-                        .color(appearance.foreground);
-                    if changed {
-                        text = text.strong();
-                    }
-                    leading_label(ui, egui::vec2(width, ICON_BUTTON_SIZE), text);
-                    let mut reset = false;
-                    if changed {
-                        let response = icon_button(
-                            ui,
-                            icons,
-                            Icon::ThemeReset,
-                            (appearance.muted, appearance.foreground),
-                            &message(locale, "themeEditor.resetToken", &[]),
-                            false,
-                            &mut output.tooltips,
-                        );
-                        trace(output, &format!("reset-{domain:?}-{key}"), &response);
-                        reset = response.clicked();
-                    }
-                    let picker_key = PickerKey::Color(domain, key.into());
-                    let picker = pickers
-                        .entry(picker_key)
-                        .or_insert_with(|| Picker::new(value.clone()));
-                    if let Some(value) = picker.show(
+        let width = Picker::trigger_width(ui, &value, locale)
+            + if changed {
+                ICON_BUTTON_SIZE + ACTION_GAP
+            } else {
+                0.0
+            };
+        token_row(
+            ui,
+            width,
+            |ui| {
+                let text = row_text(label, appearance.foreground);
+                if changed {
+                    text.family(font_families::medium(ui))
+                } else {
+                    text
+                }
+            },
+            |ui| {
+                let mut reset = false;
+                if changed {
+                    let response = icon_button(
                         ui,
-                        ui.make_persistent_id("picker"),
-                        &value,
-                        locale,
-                        &appearance.picker,
-                    ) && let Err(error) = draft.set_color(domain, key, value)
-                    {
-                        output.error = Some(error);
-                    }
-                    output.tooltips.extend(picker.take_tooltip());
-                    #[cfg(any(test, feature = "inspection"))]
-                    output
-                        .traces
-                        .extend(picker.input_traces().iter().enumerate().filter_map(
-                            |(index, trace)| {
-                                trace.map(|(id, rect)| {
-                                    (format!("picker-{domain:?}-{key}-{index}"), id, rect)
-                                })
-                            },
-                        ));
-                    if reset && let Err(error) = draft.reset_color(domain, key) {
-                        output.error = Some(error);
-                    }
-                });
-            });
+                        icons,
+                        Icon::ThemeReset,
+                        (appearance.muted, appearance.foreground),
+                        &message(locale, "themeEditor.resetToken", &[]),
+                        false,
+                        &mut output.tooltips,
+                    );
+                    trace(output, &format!("reset-{domain:?}-{key}"), &response);
+                    reset = response.clicked();
+                }
+                let picker_key = PickerKey::Color(domain, key.into());
+                let picker = pickers
+                    .entry(picker_key)
+                    .or_insert_with(|| Picker::new(value.clone()));
+                if let Some(value) = picker.show(
+                    ui,
+                    ui.make_persistent_id("picker"),
+                    &value,
+                    locale,
+                    &appearance.picker,
+                ) && let Err(error) = draft.set_color(domain, key, value)
+                {
+                    output.error = Some(error);
+                }
+                output.tooltips.extend(picker.take_tooltip());
+                #[cfg(any(test, feature = "inspection"))]
+                output
+                    .traces
+                    .extend(picker.input_traces().iter().enumerate().filter_map(
+                        |(index, trace)| {
+                            trace.map(|(id, rect)| {
+                                (format!("picker-{domain:?}-{key}-{index}"), id, rect)
+                            })
+                        },
+                    ));
+                if reset && let Err(error) = draft.reset_color(domain, key) {
+                    output.error = Some(error);
+                }
+            },
+        );
     });
 }
 
@@ -827,122 +918,127 @@ fn syntax_row(
         }
     };
     ui.push_id(("syntax", key), |ui| {
-        egui::Frame::NONE
-            .inner_margin(egui::Margin::symmetric(0, ROW_Y))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = ACTION_GAP;
-                    let control = Picker::trigger_width(ui, &style.fg, locale)
-                        + (ICON_BUTTON_SIZE + ACTION_GAP) * MARGIN_SIDES
-                        + if changed {
-                            ICON_BUTTON_SIZE + ACTION_GAP
-                        } else {
-                            0.0
-                        };
-                    let width = (ui.available_width() - control - ROW_GAP).max(0.0);
-                    let mut text = RichText::new(key).size(ROW_FONT).color(foreground);
-                    if style.bold || changed {
-                        text = text.strong();
-                    }
-                    if style.italic {
-                        text = text.italics();
-                    }
-                    leading_label(ui, egui::vec2(width, ICON_BUTTON_SIZE), text);
-                    for (field, selected, abbreviation, label) in [
-                        (
-                            "bold",
-                            style.bold,
-                            "themeEditor.boldAbbreviation",
-                            "themeEditor.boldToggle",
-                        ),
-                        (
-                            "italic",
-                            style.italic,
-                            "themeEditor.italicAbbreviation",
-                            "themeEditor.italicToggle",
-                        ),
-                    ] {
-                        let label = message(locale, label, &[]);
-                        let abbreviation =
-                            RichText::new(message(locale, abbreviation, &[])).size(ROW_FONT);
-                        let abbreviation = if field == "bold" {
-                            abbreviation.strong()
-                        } else {
-                            abbreviation.italics()
-                        };
-                        let (response, trigger) =
-                            crate::tooltip_trigger::wrap_button(ui, &label, false, |ui| {
-                                ui.add(
-                                    egui::Button::new(abbreviation)
-                                        .selected(selected)
-                                        .min_size(egui::Vec2::splat(ICON_BUTTON_SIZE)),
-                                )
-                            });
-                        response.widget_info(|| {
-                            egui::WidgetInfo::selected(
-                                egui::WidgetType::SelectableLabel,
-                                ui.is_enabled(),
-                                selected,
-                                &label,
-                            )
+        let width = Picker::trigger_width(ui, &style.fg, locale)
+            + (ICON_BUTTON_SIZE + ACTION_GAP) * MARGIN_SIDES
+            + if changed {
+                ICON_BUTTON_SIZE + ACTION_GAP
+            } else {
+                0.0
+            };
+        token_row(
+            ui,
+            width,
+            |ui| {
+                let mut text = row_text(key, foreground);
+                if style.bold {
+                    text = text.family(font_families::bold(ui));
+                } else if changed {
+                    text = text.family(font_families::medium(ui));
+                }
+                if style.italic {
+                    text = text.italics();
+                }
+                text
+            },
+            |ui| {
+                for (field, selected, abbreviation, label) in [
+                    (
+                        "bold",
+                        style.bold,
+                        "themeEditor.boldAbbreviation",
+                        "themeEditor.boldToggle",
+                    ),
+                    (
+                        "italic",
+                        style.italic,
+                        "themeEditor.italicAbbreviation",
+                        "themeEditor.italicToggle",
+                    ),
+                ] {
+                    let label = message(locale, label, &[]);
+                    let abbreviation = message(locale, abbreviation, &[]);
+                    let is_bold = field == "bold";
+                    let family = if is_bold {
+                        font_families::bold(ui)
+                    } else {
+                        egui::FontFamily::Proportional
+                    };
+                    let format = egui::TextFormat {
+                        font_id: FontId::new(ROW_FONT, family),
+                        line_height: Some(ROW_LINE_HEIGHT),
+                        color: appearance.foreground,
+                        italics: !is_bold,
+                        ..Default::default()
+                    };
+                    let (response, trigger) =
+                        crate::tooltip_trigger::wrap_button(ui, &label, false, |ui| {
+                            style_toggle(ui, abbreviation, format, selected, appearance)
                         });
-                        trace(output, &format!("{field}-{key}"), &response);
-                        output.tooltips.push(trigger);
-                        if response.clicked() {
-                            let patch = if field == "bold" {
-                                SyntaxPatch {
-                                    bold: Some(!selected),
-                                    ..Default::default()
-                                }
-                            } else {
-                                SyntaxPatch {
-                                    italic: Some(!selected),
-                                    ..Default::default()
-                                }
-                            };
-                            if let Err(error) = draft.set_syntax(key, patch) {
-                                output.error = Some(error);
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::WidgetType::SelectableLabel,
+                            ui.is_enabled(),
+                            selected,
+                            &label,
+                        )
+                    });
+                    trace(output, &format!("{field}-{key}"), &response);
+                    output.tooltips.push(trigger);
+                    if response.clicked() {
+                        let patch = if field == "bold" {
+                            SyntaxPatch {
+                                bold: Some(!selected),
+                                ..Default::default()
                             }
+                        } else {
+                            SyntaxPatch {
+                                italic: Some(!selected),
+                                ..Default::default()
+                            }
+                        };
+                        if let Err(error) = draft.set_syntax(key, patch) {
+                            output.error = Some(error);
                         }
                     }
-                    let mut reset = false;
-                    if changed {
-                        let response = icon_button(
-                            ui,
-                            icons,
-                            Icon::ThemeReset,
-                            (appearance.muted, appearance.foreground),
-                            &message(locale, "themeEditor.resetToken", &[]),
-                            false,
-                            &mut output.tooltips,
-                        );
-                        trace(output, &format!("reset-Syntax-{key}"), &response);
-                        reset = response.clicked();
-                    }
-                    let picker = pickers
-                        .entry(PickerKey::Syntax(key.into()))
-                        .or_insert_with(|| Picker::new(style.fg.clone()));
-                    if let Some(value) = picker.show(
+                }
+                let mut reset = false;
+                if changed {
+                    let response = icon_button(
                         ui,
-                        ui.make_persistent_id("picker"),
-                        &style.fg,
-                        locale,
-                        &appearance.picker,
-                    ) && let Err(error) = draft.set_syntax(
-                        key,
-                        SyntaxPatch {
-                            fg: Some(value),
-                            ..Default::default()
-                        },
-                    ) {
-                        output.error = Some(error);
-                    }
-                    output.tooltips.extend(picker.take_tooltip());
-                    if reset && let Err(error) = draft.reset_syntax(key) {
-                        output.error = Some(error);
-                    }
-                });
-            });
+                        icons,
+                        Icon::ThemeReset,
+                        (appearance.muted, appearance.foreground),
+                        &message(locale, "themeEditor.resetToken", &[]),
+                        false,
+                        &mut output.tooltips,
+                    );
+                    trace(output, &format!("reset-Syntax-{key}"), &response);
+                    reset = response.clicked();
+                }
+                let picker = pickers
+                    .entry(PickerKey::Syntax(key.into()))
+                    .or_insert_with(|| Picker::new(style.fg.clone()));
+                if let Some(value) = picker.show(
+                    ui,
+                    ui.make_persistent_id("picker"),
+                    &style.fg,
+                    locale,
+                    &appearance.picker,
+                ) && let Err(error) = draft.set_syntax(
+                    key,
+                    SyntaxPatch {
+                        fg: Some(value),
+                        ..Default::default()
+                    },
+                ) {
+                    output.error = Some(error);
+                }
+                output.tooltips.extend(picker.take_tooltip());
+                if reset && let Err(error) = draft.reset_syntax(key) {
+                    output.error = Some(error);
+                }
+            },
+        );
     });
 }
 

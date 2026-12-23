@@ -496,7 +496,7 @@ fn native_settings_language_keyboard는_arrow_down_재열기를_보존한다() {
         &appearance,
         (click(trigger), 1.1),
     );
-    assert!(views.inspection()[&owner].language_open);
+    assert!(views.inspection()[&owner].language.is_open());
     frame(
         &mut views,
         &context,
@@ -506,7 +506,7 @@ fn native_settings_language_keyboard는_arrow_down_재열기를_보존한다() {
         &appearance,
         (click(trigger), 1.5),
     );
-    assert!(!views.inspection()[&owner].language_open);
+    assert!(!views.inspection()[&owner].language.is_open());
     let previous_focus = context.memory(|memory| memory.focused());
     let (output, _) = frame(
         &mut views,
@@ -518,13 +518,13 @@ fn native_settings_language_keyboard는_arrow_down_재열기를_보존한다() {
         (key(egui::Key::ArrowDown), 1.6),
     );
     assert!(
-        views.inspection()[&owner].language_open,
+        views.inspection()[&owner].language.is_open(),
         "before={previous_focus:?}, now={:?}, traces={:?}, keys={:?}",
         context.memory(|memory| memory.focused()),
         output.traces,
         context.input(|input| input.events.clone())
     );
-    assert_eq!(views.inspection()[&owner].language_cursor, 0);
+    assert_eq!(views.inspection()[&owner].language.cursor(), 0);
     frame(
         &mut views,
         &context,
@@ -550,7 +550,7 @@ fn native_settings_language_keyboard는_arrow_down_재열기를_보존한다() {
             .iter()
             .any(|change| matches!(change, Change::Language(id) if id == "en"))
     );
-    assert!(!views.inspection()[&owner].language_open);
+    assert!(!views.inspection()[&owner].language.is_open());
 }
 
 #[test]
@@ -1367,7 +1367,7 @@ const CUSTOM_THEME: &str = "custom-synthetic";
 const CUSTOM_NAME: &str = "Custom synthetic";
 const TAIDE_NAMES: [&str; 2] = ["Dark synthetic", "Light synthetic"];
 const PANEL_FRAME_SECONDS: f64 = 0.1;
-const CHECK_POINT_COUNT: usize = 3;
+const CHECK_SIZE: f32 = 16.0;
 const ALIGN_TOLERANCE: f32 = 1.0;
 
 fn theme_summary(id: &str, name: &str, theme_type: ThemeType, builtin: bool) -> ThemeSummary {
@@ -1408,7 +1408,12 @@ fn text_rects(drawing: &egui::FullOutput, value: &str) -> Vec<Rect> {
     rects
 }
 
-fn check_marks(drawing: &egui::FullOutput, accent: Color32) -> Vec<Rect> {
+fn check_marks(context: &egui::Context, drawing: &egui::FullOutput, accent: Color32) -> Vec<Rect> {
+    let check = taide_native_ui::lucide_icons::texture(
+        context,
+        taide_native_ui::lucide_icons::Lucide::Check,
+        CHECK_SIZE,
+    );
     let mut pending = drawing
         .shapes
         .iter()
@@ -1418,11 +1423,10 @@ fn check_marks(drawing: &egui::FullOutput, accent: Color32) -> Vec<Rect> {
     while let Some(shape) = pending.pop() {
         match shape {
             egui::Shape::Vec(shapes) => pending.extend(shapes),
-            egui::Shape::Path(path)
-                if path.points.len() == CHECK_POINT_COUNT
-                    && matches!(path.stroke.color, egui::epaint::ColorMode::Solid(color) if color == accent) =>
+            egui::Shape::Mesh(mesh)
+                if Some(mesh.texture_id) == check && mesh.vertices[0].color == accent =>
             {
-                marks.push(Rect::from_points(&path.points))
+                marks.push(mesh.calc_bounds())
             }
             _ => (),
         }
@@ -1623,14 +1627,14 @@ fn native_settings_appearance는_테마를_원본_3그룹으로_나누고_taide_
     assert!(duplicates[0].left() > bundled[0].right());
     assert!(is_between(duplicates[1], custom_title, custom_header));
     assert!(duplicates[2].top() > custom_header.bottom());
-    let checks = check_marks(&drawing, panel.accent);
+    let checks = check_marks(&panel.context, &drawing, panel.accent);
     assert_eq!(checks.len(), 1, "only the active theme card is checked");
     assert!(is_between(checks[0], bundled_title, custom_title));
     assert!(checks[0].left() >= duplicates[0].right());
 
     settings.theme_id = "taide-light".into();
     let (_, drawing) = panel.step(&settings, Vec::new());
-    let checks = check_marks(&drawing, panel.accent);
+    let checks = check_marks(&panel.context, &drawing, panel.accent);
     assert_eq!(checks.len(), 1);
     assert!(is_between(checks[0], builtin_title, bundled_title));
     let light = text_rects(&drawing, TAIDE_NAMES[1])[0];
@@ -2024,7 +2028,7 @@ fn native_settings_language는_첫_목록_적재가_실패하면_오류_원문_�
         .is_empty(),
         "the original section draws no error text"
     );
-    let picker = trace_rect(&output, "language");
+    let picker = trace_rect(&output, "settings.languageSelectPlaceholder");
     let system = text_rects(&drawing, &panel.text("settings.systemLanguage"));
     assert_eq!(system.len(), 1, "{system:?}");
     assert!(picker.contains_rect(system[0]) || picker.intersects(system[0]));
@@ -2036,7 +2040,7 @@ fn native_settings_language_folder는_오른쪽_끝_버튼으로_locales_폴더�
     let settings = Settings::default();
     let mut panel = Panel::open(Some(Ok(appearance_themes())), &settings);
     let (output, drawing) = panel.step(&settings, Vec::new());
-    let picker = trace_rect(&output, "language");
+    let picker = trace_rect(&output, "settings.languageSelectPlaceholder");
     let folder = trace_rect(&output, "settings.localesOpenFolder");
     assert!(folder.bottom() < SCREEN[1]);
     assert!(folder.top() > picker.bottom());

@@ -54,7 +54,8 @@ const HEADER_GAP: f32 = 8.0;
 const INLINE_GAP: f32 = 6.0;
 const INDENT: i8 = 22;
 const BADGE_TEXT_SIZE: f32 = 10.0;
-const BADGE_PADDING_X: i8 = 4;
+const BADGE_LINE_HEIGHT: f32 = BADGE_TEXT_SIZE * LINE_HEIGHT / TEXT_SIZE;
+const BADGE_PADDING_X: f32 = 4.0;
 const BADGE_RADIUS: u8 = 4;
 const BADGE_BORDER_OPACITY: f32 = 0.4;
 const XS_BUTTON_HEIGHT: f32 = 24.0;
@@ -370,18 +371,6 @@ fn indented<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         .inner
 }
 
-fn small(ui: &mut Ui, text: impl Into<String>, color: Color32) -> egui::Response {
-    ui.add(
-        egui::Label::new(
-            RichText::new(text)
-                .size(TEXT_SIZE)
-                .line_height(Some(LINE_HEIGHT))
-                .color(color),
-        )
-        .wrap(),
-    )
-}
-
 impl Variant {
     fn button(self) -> ui_button::Variant {
         match self {
@@ -433,7 +422,7 @@ fn header(
         |ui| {
             ui.spacing_mut().item_spacing.x = HEADER_GAP;
             trailing(ui);
-            ui.label(RichText::new(status).size(TEXT_SIZE).color(tone));
+            ui.add(line_text::Label::new(xs_text(status, tone)).extend());
             ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
                 if let Some(image) = icons.image(
                     if is_ok {
@@ -445,36 +434,40 @@ fn header(
                 ) {
                     ui.add(image);
                 }
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(name)
-                            .size(TEXT_SIZE)
-                            .color(appearance.foreground),
-                    )
-                    .truncate(),
-                );
+                let family = crate::font_families::medium(ui);
+                let name = xs_text(name, appearance.foreground).family(family);
+                ui.add(truncated_line(name));
                 if let Some(badge) = badge {
-                    egui::Frame::NONE
-                        .stroke(Stroke::new(
-                            BORDER_WIDTH,
-                            appearance
-                                .sections
-                                .warning
-                                .gamma_multiply(BADGE_BORDER_OPACITY),
-                        ))
-                        .corner_radius(BADGE_RADIUS)
-                        .inner_margin(egui::Margin::symmetric(BADGE_PADDING_X, 0))
-                        .show(ui, |ui| {
-                            ui.label(
-                                RichText::new(badge)
-                                    .size(BADGE_TEXT_SIZE)
-                                    .color(appearance.sections.warning),
-                            );
-                        });
+                    experimental_badge(ui, badge, appearance.sections.warning);
                 }
             });
         },
     );
+}
+
+fn experimental_badge(ui: &mut Ui, label: String, color: Color32) {
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        label,
+        FontId::proportional(BADGE_TEXT_SIZE),
+        color,
+    );
+    for section in &mut job.sections {
+        section.format.line_height = Some(BADGE_LINE_HEIGHT);
+    }
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let inset = egui::vec2(BADGE_PADDING_X + BORDER_WIDTH, BORDER_WIDTH);
+    let size = egui::vec2(galley.size().x, BADGE_LINE_HEIGHT) + inset / HALF;
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), galley.text())
+    });
+    ui.painter().rect_stroke(
+        rect,
+        BADGE_RADIUS,
+        Stroke::new(BORDER_WIDTH, color.gamma_multiply(BADGE_BORDER_OPACITY)),
+        egui::StrokeKind::Inside,
+    );
+    line_text::paint(ui.painter(), rect.min + inset, galley, color);
 }
 
 fn traced(output: &mut Output, _field: &'static str, response: egui::Response) -> egui::Response {
@@ -769,10 +762,10 @@ fn hook_project_row(
                     };
                     match installed {
                         None => {
-                            ui.label(
-                                RichText::new(message(locale, "settings.loading", &[]))
-                                    .size(TEXT_SIZE)
-                                    .color(appearance.muted),
+                            small(
+                                ui,
+                                message(locale, "settings.loading", &[]),
+                                appearance.muted,
                             );
                         }
                         Some(true) => {
@@ -787,10 +780,10 @@ fn hook_project_row(
                                     appearance,
                                 ),
                             );
-                            ui.label(
-                                RichText::new(message(locale, "agent.hooksInstalled", &[]))
-                                    .size(TEXT_SIZE)
-                                    .color(appearance.sections.agent_running),
+                            small(
+                                ui,
+                                message(locale, "agent.hooksInstalled", &[]),
+                                appearance.sections.agent_running,
                             );
                             if uninstall.clicked() {
                                 data.change_hooks(target.clone(), HookChange::Uninstall);
@@ -817,14 +810,10 @@ fn hook_project_row(
                         }
                     }
                     ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(&project.name)
-                                    .size(TEXT_SIZE)
-                                    .color(appearance.foreground),
-                            )
-                            .truncate(),
-                        );
+                        ui.add(truncated_line(xs_text(
+                            &project.name,
+                            appearance.foreground,
+                        )));
                     });
                 },
             );
@@ -1008,27 +997,23 @@ pub(super) fn performance(
     };
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = PERF_HEADING_GAP;
-        ui.label(
-            RichText::new(message(locale, "settings.performanceNative", &[]))
-                .size(TEXT_SIZE)
-                .family(crate::font_families::medium(ui))
-                .color(appearance.foreground),
-        );
+        let family = crate::font_families::medium(ui);
+        ui.add(line_text::Label::new(
+            xs_text(
+                message(locale, "settings.performanceNative", &[]),
+                appearance.foreground,
+            )
+            .family(family),
+        ));
         crate::ui_scroll::show_default(
             ui,
             "performance-native",
             crate::ui_scroll::Orientation::Horizontal,
             egui::ScrollArea::horizontal().auto_shrink([false, true]),
             |ui| {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(snapshot)
-                            .monospace()
-                            .size(TEXT_SIZE)
-                            .color(appearance.foreground),
-                    )
-                    .extend(),
-                );
+                let snapshot =
+                    xs_text(snapshot, appearance.foreground).family(egui::FontFamily::Monospace);
+                ui.add(line_text::Label::new(snapshot).extend());
             },
         );
     });
@@ -1198,15 +1183,8 @@ fn lsp_row(
             .filter(|path| !path.is_empty())
         {
             indented(ui, |ui| {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(path)
-                            .monospace()
-                            .size(TEXT_SIZE)
-                            .color(appearance.muted),
-                    )
-                    .wrap(),
-                );
+                let path = xs_text(path, appearance.muted).family(egui::FontFamily::Monospace);
+                ui.add(line_text::Label::new(path).wrap());
             });
         }
         if let Some(progress) = progress.filter(|_| is_active || is_failed) {
@@ -1224,9 +1202,17 @@ fn lsp_row(
                 indented(ui, |ui| small(ui, hint, appearance.muted));
             } else {
                 indented(ui, |ui| {
-                    ui.horizontal(|ui| {
+                    let width = ui.available_width();
+                    let hint_width = (width - INLINE_GAP - XS_BUTTON_HEIGHT).max(0.0);
+                    let height = small_height(ui, hint, appearance.muted, hint_width);
+                    let row = egui::vec2(width, height.max(XS_BUTTON_HEIGHT));
+                    let layout = egui::Layout::left_to_right(Align::Center);
+                    ui.allocate_ui_with_layout(row, layout, |ui| {
                         ui.spacing_mut().item_spacing.x = INLINE_GAP;
-                        small(ui, hint, appearance.muted);
+                        ui.scope(|ui| {
+                            ui.set_max_width(hint_width);
+                            small(ui, hint, appearance.muted);
+                        });
                         let label = message(locale, "settings.lspCopyCommand", &[]);
                         let (response, trigger) =
                             crate::tooltip_trigger::wrap_button(ui, &label, false, |ui| {
@@ -1289,7 +1275,9 @@ fn progress_line(
         .filter(|_| progress.phase == LspInstallPhase::Downloading);
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(INLINE_GAP, PROGRESS_GAP);
-        ui.horizontal(|ui| {
+        let row = egui::vec2(ui.available_width(), LINE_HEIGHT);
+        let layout = egui::Layout::left_to_right(Align::Center);
+        ui.allocate_ui_with_layout(row, layout, |ui| {
             let (spinner, _) =
                 ui.allocate_exact_size(egui::Vec2::splat(Icon::Loader.size()), Sense::hover());
             let turn = ui.input(|input| input.time).rem_euclid(SPIN_SECONDS) / SPIN_SECONDS;
@@ -1308,16 +1296,14 @@ fn progress_line(
                 appearance.muted,
             );
             if let Some(total) = total {
-                ui.label(
-                    RichText::new(format!(
-                        "{} / {}",
-                        format_bytes(progress.received_bytes),
-                        format_bytes(total)
-                    ))
-                    .monospace()
-                    .size(TEXT_SIZE)
-                    .color(appearance.muted),
+                let received = format!(
+                    "{} / {}",
+                    format_bytes(progress.received_bytes),
+                    format_bytes(total)
                 );
+                let received =
+                    xs_text(received, appearance.muted).family(egui::FontFamily::Monospace);
+                ui.add(line_text::Label::new(received));
             }
         });
         if let Some(total) = total {
@@ -1365,9 +1351,6 @@ pub(super) fn ai(
         data.observe(Query::AiModels(selected), mounting, now);
     }
     ui.scope(|ui| {
-        ui.visuals_mut().extreme_bg_color = appearance.code.input_background;
-        ui.visuals_mut().widgets.inactive.bg_stroke =
-            Stroke::new(BORDER_WIDTH, appearance.code.input_border);
         ui.spacing_mut().item_spacing.y = LIST_GAP;
         for (provider, label, warning, draft) in [
             (
@@ -1507,7 +1490,7 @@ pub(super) fn ai(
         .find(|choice| choice.value == selected)
         .map(|choice| choice.label.clone())
         .unwrap_or_default();
-    if let Some(provider) = option_row(
+    if let Some(provider) = code_view::option_row(
         ui,
         "settings.aiProviderLabel",
         &selected_label,
@@ -1571,7 +1554,7 @@ pub(super) fn ai(
                     .find(|choice| choice.value == active)
                     .map(|choice| choice.label.clone());
                 state.model.is_placeholder = active_label.is_none();
-                if let Some(model) = option_row(
+                if let Some(model) = code_view::option_row(
                     ui,
                     "settings.aiModelLabel",
                     &active_label.unwrap_or_else(|| {
@@ -1597,27 +1580,28 @@ pub(super) fn ai(
     } else {
         ui.skip_ahead_auto_ids(SCOPE_AUTO_IDS);
     }
-    let is_auto_tab_disabled = !is_selected_configured;
-    ui.add_enabled_ui(!is_auto_tab_disabled, |ui| {
-        if switch_control(
-            ui,
-            "settings.aiAutoTabToggle",
-            Some(if is_auto_tab_disabled {
-                "settings.aiAutoTabProviderRequired"
-            } else {
-                "settings.aiAutoTabToggleHint"
-            }),
-            settings.ai_auto_tab_enabled,
-            locale,
-            appearance,
-            output,
-        ) {
-            output.changes.push(Change::Hosted(HostedChange::AiAutoTab {
-                provider: selected,
-                enabled: !settings.ai_auto_tab_enabled,
-            }));
-        }
-    });
+    let auto_tab_hint = if is_selected_configured {
+        "settings.aiAutoTabToggleHint"
+    } else {
+        "settings.aiAutoTabProviderRequired"
+    };
+    if switch_lines(
+        ui,
+        "settings.aiAutoTabToggle",
+        &message(locale, "settings.aiAutoTabToggle", &[]),
+        &[(message(locale, auto_tab_hint, &[]), appearance.muted)],
+        SwitchState {
+            checked: settings.ai_auto_tab_enabled,
+            enabled: is_selected_configured,
+        },
+        appearance,
+        output,
+    ) {
+        output.changes.push(Change::Hosted(HostedChange::AiAutoTab {
+            provider: selected,
+            enabled: !settings.ai_auto_tab_enabled,
+        }));
+    }
     let prompts = egui::Frame::NONE
         .inner_margin(egui::Margin {
             top: BORDER_TOP_INSET,
@@ -1992,7 +1976,7 @@ fn plugin_list(
                                     ("settings.pluginDisabled", appearance.muted)
                                 };
                                 let shown = |ui: &Ui, text: RichText, wrap, width| {
-                                    egui::WidgetText::from(text.size(TEXT_SIZE)).into_galley(
+                                    egui::WidgetText::from(text).into_galley(
                                         ui,
                                         Some(wrap),
                                         width,
@@ -2000,17 +1984,15 @@ fn plugin_list(
                                     )
                                 };
                                 let [version, status] = [
-                                    RichText::new(&plugin.manifest.version)
-                                        .monospace()
-                                        .color(appearance.muted),
-                                    RichText::new(message(locale, status, &[])).color(status_color),
+                                    xs_text(&plugin.manifest.version, appearance.muted)
+                                        .family(egui::FontFamily::Monospace),
+                                    xs_text(message(locale, status, &[]), status_color),
                                 ]
                                 .map(|text| {
                                     shown(ui, text, egui::TextWrapMode::Extend, f32::INFINITY)
                                 });
-                                let name = RichText::new(&plugin.manifest.name)
-                                    .family(crate::font_families::medium(ui))
-                                    .color(appearance.foreground);
+                                let name = xs_text(&plugin.manifest.name, appearance.foreground)
+                                    .family(crate::font_families::medium(ui));
                                 let name_width = [&version, &status]
                                     .iter()
                                     .fold(ui.available_width(), |width, beside| {
@@ -2029,10 +2011,10 @@ fn plugin_list(
                                 };
                                 ui.allocate_ui(egui::vec2(name_box, LINE_HEIGHT), |ui| {
                                     ui.set_min_width(name_box);
-                                    ui.label(name);
+                                    ui.add(line_text::Label::new(name));
                                 });
-                                ui.label(version);
-                                ui.label(status);
+                                ui.add(line_text::Label::new(version));
+                                ui.add(line_text::Label::new(status));
                             });
                         },
                     );
@@ -2341,13 +2323,10 @@ fn section_heading(
     locale: &ResolvedLocale,
     appearance: &super::Appearance,
 ) {
-    ui.label(
-        RichText::new(message(locale, key, &[]))
-            .size(TEXT_SIZE)
-            .line_height(Some(LINE_HEIGHT))
-            .family(crate::font_families::medium(ui))
-            .color(appearance.muted),
-    );
+    let family = crate::font_families::medium(ui);
+    ui.add(line_text::Label::new(
+        xs_text(message(locale, key, &[]), appearance.muted).family(family),
+    ));
 }
 
 fn candidate_detail(
@@ -2357,15 +2336,10 @@ fn candidate_detail(
     appearance: &super::Appearance,
     icons: &Icons,
 ) {
-    ui.add(
-        egui::Label::new(
-            RichText::new(&candidate.label)
-                .size(TEXT_SIZE)
-                .line_height(Some(LINE_HEIGHT))
-                .color(appearance.foreground),
-        )
-        .truncate(),
-    );
+    ui.add(truncated_line(xs_text(
+        &candidate.label,
+        appearance.foreground,
+    )));
     ui.allocate_ui_with_layout(
         egui::vec2(ui.available_width(), LINE_HEIGHT),
         egui::Layout::left_to_right(Align::Center),
@@ -2429,7 +2403,7 @@ fn token_input(
 ) {
     let is_saving = data.is_saving_ai_token(provider);
     ui.allocate_ui_with_layout(
-        egui::vec2(ui.available_width(), XS_BUTTON_HEIGHT),
+        egui::vec2(ui.available_width(), PANEL_INPUT_HEIGHT),
         egui::Layout::right_to_left(Align::Center),
         |ui| {
             ui.spacing_mut().item_spacing.x = INLINE_GAP;
@@ -2467,101 +2441,31 @@ fn token_input(
                     data.save_ai_token(provider, Secret::new(token));
                 }
             }
-            let _input = ui.add_sized(
-                [ui.available_width(), LINE_HEIGHT],
-                egui::TextEdit::singleline(draft)
-                    .id_salt(placeholder)
-                    .password(true)
-                    .return_key(None)
-                    .font(FontId::proportional(TEXT_SIZE))
-                    .hint_text(message(locale, placeholder, &[]))
-                    .margin(egui::Margin::symmetric(
-                        code_view::INPUT_PADDING_X,
-                        code_view::INPUT_PADDING_Y,
-                    )),
-            );
+            let _input = password_input(ui, placeholder, draft, locale, appearance);
             #[cfg(any(test, feature = "inspection"))]
             _output.traces.push(Trace::capture(placeholder, &_input));
         },
     );
 }
 
-fn option_row<T: Clone + PartialEq>(
+fn password_input(
     ui: &mut Ui,
-    label_key: &'static str,
-    active_text: &str,
-    active: &T,
-    choices: &[code_view::Choice<T>],
-    picker: &mut code_view::Picker,
-    ViewContext {
-        locale,
+    placeholder: &'static str,
+    draft: &mut String,
+    locale: &ResolvedLocale,
+    appearance: &super::Appearance,
+) -> egui::Response {
+    let id = ui.make_persistent_id(placeholder);
+    panel_input(
+        ui,
+        ui.available_width(),
+        PanelInput {
+            placeholder: &message(locale, placeholder, &[]),
+            is_password: true,
+            ..PanelInput::new(id, draft)
+        },
         appearance,
-        output,
-    }: ViewContext<'_>,
-) -> Option<T> {
-    ui.push_id(label_key, |ui| {
-        let width = ui.available_width();
-        ui.horizontal(|ui| {
-            code_view::left_label(
-                ui,
-                (width - code_view::OPTION_WIDTH - CONTROL_GAP).max(0.0),
-                label_key,
-                locale,
-                appearance,
-            );
-            ui.allocate_ui_with_layout(
-                egui::vec2(code_view::OPTION_WIDTH, COMBO_TRIGGER_HEIGHT),
-                egui::Layout::top_down(Align::Min),
-                |ui| {
-                    ui.set_width(code_view::OPTION_WIDTH);
-                    picker.show(
-                        ui,
-                        code_view::PickerRequest {
-                            label_key,
-                            active_text,
-                            active,
-                            choices,
-                            active_font: None,
-                            font_previews: None,
-                            searchable: false,
-                            align: egui::emath::RectAlign::BOTTOM_END,
-                        },
-                        ViewContext {
-                            locale,
-                            appearance,
-                            output,
-                        },
-                    )
-                },
-            )
-            .inner
-        })
-        .inner
-    })
-    .inner
-}
-
-fn input_visuals(ui: &mut Ui, appearance: &super::Appearance) {
-    ui.visuals_mut().extreme_bg_color = appearance.code.input_background;
-    ui.visuals_mut().widgets.inactive.bg_stroke =
-        Stroke::new(BORDER_WIDTH, appearance.code.input_border);
-}
-
-fn password_edit<'a>(
-    draft: &'a mut String,
-    hint: String,
-    salt: &'static str,
-) -> egui::TextEdit<'a> {
-    egui::TextEdit::singleline(draft)
-        .id_salt(salt)
-        .password(true)
-        .return_key(None)
-        .font(FontId::proportional(TEXT_SIZE))
-        .hint_text(hint)
-        .margin(egui::Margin::symmetric(
-            code_view::INPUT_PADDING_X,
-            code_view::INPUT_PADDING_Y,
-        ))
+    )
 }
 
 fn status_icon(ui: &mut Ui, icons: &Icons, is_ok: bool, tone: Color32) {
@@ -2583,15 +2487,7 @@ fn detail_row(ui: &mut Ui, label: String, value: String, appearance: &super::App
             ui.spacing_mut().item_spacing.x = CONTROL_GAP;
             small(ui, label, appearance.muted);
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(value)
-                            .size(TEXT_SIZE)
-                            .line_height(Some(LINE_HEIGHT))
-                            .color(appearance.foreground),
-                    )
-                    .truncate(),
-                );
+                ui.add(truncated_line(xs_text(value, appearance.foreground)));
             });
         },
     );
@@ -2599,13 +2495,9 @@ fn detail_row(ui: &mut Ui, label: String, value: String, appearance: &super::App
 
 fn selectable_line(ui: &mut Ui, text: &str, appearance: &super::Appearance) -> egui::Response {
     ui.add(
-        egui::Label::new(
-            RichText::new(text)
-                .size(TEXT_SIZE)
-                .color(appearance.foreground),
-        )
-        .wrap()
-        .selectable(true),
+        line_text::Label::new(xs_text(text, appearance.foreground))
+            .wrap()
+            .selectable(true),
     )
 }
 
@@ -2634,7 +2526,6 @@ pub(super) fn sync(
         Status::Ready(_) | Status::Pending | Status::Failed(_) => None,
     };
     ui.spacing_mut().item_spacing.y = SECTION_GAP;
-    input_visuals(ui, appearance);
     match status {
         None => sync_disconnected(ui, data, state, locale, appearance, output),
         Some(status) => {
@@ -2721,7 +2612,7 @@ fn sync_disconnected(
             .push(Trace::capture("settings.syncTokenUrl", &_url));
     });
     ui.allocate_ui_with_layout(
-        egui::vec2(ui.available_width(), XS_BUTTON_HEIGHT),
+        egui::vec2(ui.available_width(), PANEL_INPUT_HEIGHT),
         egui::Layout::right_to_left(Align::Center),
         |ui| {
             ui.spacing_mut().item_spacing.x = INLINE_GAP;
@@ -2739,13 +2630,12 @@ fn sync_disconnected(
                     data.act(Action::SyncConnect(Secret::new(token)));
                 }
             }
-            let _input = ui.add_sized(
-                [ui.available_width(), LINE_HEIGHT],
-                password_edit(
-                    &mut state.sync_token,
-                    message(locale, "settings.syncTokenPlaceholder", &[]),
-                    "settings-sync-token",
-                ),
+            let _input = password_input(
+                ui,
+                "settings.syncTokenPlaceholder",
+                &mut state.sync_token,
+                locale,
+                appearance,
             );
             #[cfg(any(test, feature = "inspection"))]
             {
@@ -2801,15 +2691,13 @@ fn sync_connected(
             }
             ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
                 status_icon(ui, icons, true, appearance.sections.agent_running);
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(message(locale, "settings.syncSectionTitle", &[]))
-                            .size(TEXT_SIZE)
-                            .family(crate::font_families::medium(ui))
-                            .color(appearance.foreground),
-                    )
-                    .truncate(),
-                );
+                let family = crate::font_families::medium(ui);
+                let title = xs_text(
+                    message(locale, "settings.syncSectionTitle", &[]),
+                    appearance.foreground,
+                )
+                .family(family);
+                ui.add(truncated_line(title));
             });
         },
     );

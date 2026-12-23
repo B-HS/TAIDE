@@ -9,7 +9,6 @@ pub(crate) const OPTION_WIDTH: f32 = 128.0;
 pub(crate) const COMBO_INSET_X: f32 = 11.0;
 pub(crate) const COMBO_ICON_GAP: f32 = 6.0;
 pub(crate) const INPUT_PADDING_X: i8 = 8;
-pub(crate) const INPUT_PADDING_Y: i8 = 4;
 const LIST_PADDING: i8 = 4;
 const LIST_ROW_HEIGHT: f32 = 28.0;
 const SHELL_INSET_X: f32 = 13.0;
@@ -18,6 +17,7 @@ const SHELL_CHECK_GAP: f32 = 8.0;
 const SHELL_GAP: f32 = 4.0;
 const HINT_GAP: f32 = 4.0;
 const SYSTEM_FONT_VALUE: &str = "system-default";
+const FONT_FILTER: &str = "settings.fontFamilyMonospaceOnly";
 const PICKER_EVENTS: egui::EventFilter = egui::EventFilter {
     tab: false,
     horizontal_arrows: true,
@@ -318,36 +318,29 @@ fn code_switch(
 }
 
 fn hint(ui: &mut Ui, key: &str, locale: &ResolvedLocale, appearance: &super::Appearance) {
-    ui.label(
-        RichText::new(message(locale, key, &[]))
-            .size(TEXT_SIZE)
-            .color(appearance.muted),
-    );
+    small(ui, message(locale, key, &[]), appearance.muted);
 }
 
+/// The name at the start of a `<label>` row, drawn in a `ui` as large as that row. The response
+/// covers the row up to the control after the name, so its click is the `<label>`'s.
 pub(crate) fn left_label(
     ui: &mut Ui,
     width: f32,
-    key: &str,
+    key: &'static str,
     locale: &ResolvedLocale,
     appearance: &super::Appearance,
-) {
-    ui.allocate_ui_with_layout(
+) -> egui::Response {
+    let row = ui.max_rect();
+    truncated(
+        ui,
         egui::vec2(width, LINE_HEIGHT),
-        egui::Layout::left_to_right(Align::Center),
-        |ui| {
-            ui.set_min_width(width);
-            ui.add(
-                egui::Label::new(
-                    RichText::new(message(locale, key, &[]))
-                        .size(TEXT_SIZE)
-                        .color(appearance.foreground),
-                )
-                .halign(Align::Min)
-                .truncate(),
-            );
-        },
+        xs_text(message(locale, key, &[]), appearance.foreground),
     );
+    let area = Rect::from_min_size(
+        row.min,
+        egui::vec2(width + ui.spacing().item_spacing.x, row.height()),
+    );
+    ui.interact(area, ui.id().with((key, "label")), Sense::CLICK)
 }
 
 fn text_field(
@@ -397,22 +390,27 @@ pub(crate) fn labeled_text(
     ui.push_id(label_key, |ui| {
         let width = ui.available_width();
         input_row(ui, width, |ui| {
-            left_label(
+            ui.spacing_mut().item_spacing.x = CONTROL_GAP;
+            let name = left_label(
                 ui,
                 (width - TEXT_WIDTH - CONTROL_GAP).max(0.0),
                 label_key,
                 locale,
                 appearance,
             );
+            let id = ui.make_persistent_id((label_key, &stored));
             let response = panel_input(
                 ui,
                 TEXT_WIDTH,
-                egui::TextEdit::singleline(&mut draft.text)
-                    .id_salt((label_key, &stored))
-                    .return_key(None)
-                    .hint_text(placeholder),
+                PanelInput {
+                    placeholder: &placeholder,
+                    ..PanelInput::new(id, &mut draft.text)
+                },
                 appearance,
             );
+            if name.clicked() {
+                response.request_focus();
+            }
             #[cfg(any(test, feature = "inspection"))]
             _output.traces.push(Trace::capture(label_key, &response));
             response
@@ -488,10 +486,10 @@ fn shell_profiles(
                 ui.painter().rect(
                     rect,
                     ROW_RADIUS,
-                    if active {
-                        appearance.active
-                    } else if response.hovered() {
+                    if response.hovered() {
                         appearance.hover
+                    } else if active {
+                        appearance.active
                     } else {
                         Color32::TRANSPARENT
                     },
@@ -508,8 +506,8 @@ fn shell_profiles(
                 let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
                 let position = rect.min + egui::vec2(SHELL_INSET_X, SHELL_INSET_Y);
                 let path_position = position + egui::vec2(0.0, name.size().y);
-                painter.galley(position, name, appearance.foreground);
-                painter.galley(path_position, path, appearance.muted);
+                line_text::paint(&painter, position, name, appearance.foreground);
+                line_text::paint(&painter, path_position, path, appearance.muted);
                 if active {
                     check(
                         ui,
@@ -546,7 +544,7 @@ pub(crate) struct Choice<T> {
 }
 
 #[derive(Default)]
-pub(crate) struct Picker {
+pub struct Picker {
     open: bool,
     cursor: usize,
     search: String,
@@ -568,6 +566,8 @@ pub(crate) struct PickerRequest<'a, T> {
     pub(crate) font_previews: Option<&'a mut crate::font_preview::Previews>,
     pub(crate) searchable: bool,
     pub(crate) align: egui::emath::RectAlign,
+    /// A press on the name beside the trigger, which its `<label>` passes on to the trigger.
+    pub(crate) is_label_clicked: bool,
 }
 
 impl Drop for Picker {
@@ -577,6 +577,16 @@ impl Drop for Picker {
 }
 
 impl Picker {
+    #[cfg(any(test, feature = "inspection"))]
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    #[cfg(any(test, feature = "inspection"))]
+    pub fn cursor(&self) -> usize {
+        self.cursor
+    }
+
     fn clear_layer(&mut self) {
         if let Some((context, layer)) = self.layer.take() {
             context.set_transform_layer(layer, egui::emath::TSTransform::IDENTITY);
@@ -596,6 +606,7 @@ impl Picker {
             mut font_previews,
             searchable,
             align,
+            is_label_clicked,
         }: PickerRequest<'_, T>,
         ViewContext {
             locale,
@@ -607,14 +618,20 @@ impl Picker {
         let popup_area = id.with(("popup", ui.ctx().viewport_id()));
         let popup_layer = egui::LayerId::new(egui::Order::Foreground, popup_area);
         let now = ui.input(|input| input.time);
+        let started = crate::ui_popover::transition_start(ui.ctx());
         let was_present = self.motion.is_some_and(|motion| motion.is_present(now));
         if self.open || was_present {
             ui.ctx().register_dismissal_layer(popup_area);
         }
         let focused = ui.memory(|memory| memory.focused());
-        let owns_focus = focused
-            .and_then(|id| ui.ctx().read_response(id))
-            .is_some_and(|response| response.layer_id == popup_layer);
+        let owns_focus = focused.is_some_and(|id| {
+            ui.ctx().viewport(|viewport| {
+                [&viewport.this_pass, &viewport.prev_pass]
+                    .into_iter()
+                    .find_map(|pass| pass.widgets.get(id))
+                    .is_some_and(|widget| widget.layer_id == popup_layer)
+            })
+        });
         if (self.open || self.motion.is_some())
             && self.content_focused
             && focused.is_some()
@@ -725,36 +742,36 @@ impl Picker {
             ),
             egui::Vec2::splat(CHECK_SIZE),
         );
-        ui.painter().add(egui::Shape::line(
-            CHEVRON_POINTS
-                .map(|[x, y]| icon.min + egui::vec2(icon.width() * x, icon.height() * y))
-                .to_vec(),
-            Stroke::new(CHECK_STROKE, appearance.muted),
-        ));
+        lucide_icons::paint(ui.painter(), icon, Lucide::ChevronDown, appearance.muted);
         let opened_with_arrow = !self.open
             && keyboard_enabled
             && trigger.has_focus()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown));
-        if trigger.clicked() || opened_with_arrow {
+        let is_pressed = trigger.clicked() || is_label_clicked || opened_with_arrow;
+        if is_pressed {
             self.open = opened_with_arrow || !self.open;
-            if self.open && !was_present {
-                self.search.clear();
-                self.cursor = 0;
-                self.focus_content = true;
-                self.composing = false;
+            self.focus_content = self.open;
+            if self.open {
+                if !was_present {
+                    self.search.clear();
+                    self.cursor = 0;
+                    self.composing = false;
+                }
                 self.restore_focus = true;
                 self.content_focused = false;
             }
             ui.memory_mut(|memory| memory.request_focus_with_filter(id, PICKER_EVENTS));
         }
+        let is_opening = is_pressed && self.open;
+        let is_pointer_clicked = ui.input(|input| input.pointer.any_click());
         if escape {
             self.open = false;
         }
         if self.open && self.motion.is_none() {
-            self.motion = Some(crate::tooltips::motion::Motion::new(true, now));
+            self.motion = Some(crate::tooltips::motion::Motion::new(true, started));
         }
         if let Some(motion) = &mut self.motion {
-            motion.target(self.open, now);
+            motion.target(self.open, started);
         }
         let present = self.motion.is_some_and(|motion| motion.is_present(now));
         if !present {
@@ -847,6 +864,7 @@ impl Picker {
                                     .traces
                                     .push(Trace::capture("font-search", &response));
                                 if self.focus_content
+                                    && !is_pointer_clicked
                                     && ui.is_visible()
                                     && !ui.is_sizing_pass()
                                     && ui.is_enabled()
@@ -898,6 +916,7 @@ impl Picker {
                             }
                             let mut list_id = None;
                             let mut option_ids = Vec::new();
+                            ui.spacing_mut().scroll.fade.strength = 0.0;
                             egui::ScrollArea::vertical()
                                 .id_salt((label_key, "options"))
                                 .max_height(COMBO_HEIGHT)
@@ -1090,7 +1109,7 @@ impl Picker {
                                 && !ui.is_sizing_pass()
                                 && ui.is_enabled()
                             {
-                                if self.focus_content {
+                                if self.focus_content && !is_pointer_clicked {
                                     ui.memory_mut(|memory| {
                                         memory.request_focus_with_filter(dialog.id, POPUP_EVENTS)
                                     });
@@ -1111,6 +1130,7 @@ impl Picker {
             (layer, start, end, frame.response.rect)
         });
         if let Some(popup) = &shown
+            && !is_opening
             && popup.response.should_close()
         {
             let outside_click =
@@ -1126,7 +1146,7 @@ impl Picker {
             self.open = false;
         }
         if let Some(motion) = &mut self.motion {
-            motion.target(self.open, now);
+            motion.target(self.open, started);
         }
         if let Some(shown) = &shown
             && let Some(motion) = self.motion
@@ -1168,24 +1188,7 @@ impl Picker {
                     })
                 });
             }
-            let opacity = sample.opacity;
-            ui.ctx().graphics_mut(|graphics| {
-                let list = graphics.entry(layer);
-                for index in start.0..end.0 {
-                    list.mutate_shape(egui::layers::ShapeIdx(index), |shape| {
-                        if opacity < 1.0 {
-                            egui::epaint::shape_transform::adjust_colors(
-                                &mut shape.shape,
-                                move |color| {
-                                    if *color != Color32::PLACEHOLDER {
-                                        *color = color.gamma_multiply(opacity);
-                                    }
-                                },
-                            );
-                        }
-                    });
-                }
-            });
+            crate::ui_popover::fade(ui.ctx(), layer, start.0..end.0, &sample);
         }
         ui.ctx().accesskit_node_builder(id, |node| {
             node.clear_toggled();
@@ -1239,33 +1242,44 @@ impl FontPicker {
         ui.push_id(field.label(), |ui| {
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing.y = PICKER_GAP;
-                ui.horizontal(|ui| {
-                    let filter_label = message(locale, "settings.fontFamilyMonospaceOnly", &[]);
+                let row = egui::vec2(ui.available_width(), SWITCH_HEIGHT);
+                let layout = egui::Layout::left_to_right(Align::Center);
+                ui.allocate_ui_with_layout(row, layout, |ui| {
+                    let filter_label = message(locale, FONT_FILTER, &[]);
                     let filter_width =
                         ui.fonts_mut(|fonts| {
                             fonts.layout_no_wrap(
-                                filter_label,
+                                filter_label.clone(),
                                 FontId::proportional(TEXT_SIZE),
                                 appearance.muted,
                             )
                         })
                         .size()
                         .x + SWITCH_WIDTH
-                            + CONTROL_GAP;
-                    let label_width = (ui.available_width() - filter_width - CONTROL_GAP).max(0.0);
-                    left_label(ui, label_width, field.label(), locale, appearance);
+                            + PICKER_GAP;
+                    let label_width = (row.x - filter_width - CONTROL_GAP).max(0.0);
+                    truncated(
+                        ui,
+                        egui::vec2(label_width, LINE_HEIGHT),
+                        xs_text(message(locale, field.label(), &[]), appearance.foreground),
+                    );
                     ui.allocate_ui_with_layout(
                         egui::vec2(filter_width, SWITCH_HEIGHT),
                         egui::Layout::top_down(Align::Min),
                         |ui| {
                             ui.set_width(filter_width);
-                            if switch_control(
+                            if switch_row(
                                 ui,
-                                "settings.fontFamilyMonospaceOnly",
-                                None,
-                                self.monospace_only,
-                                locale,
-                                appearance,
+                                SwitchRow {
+                                    label_key: FONT_FILTER,
+                                    name: (&filter_label, appearance.muted),
+                                    hints: &[],
+                                    gap: PICKER_GAP,
+                                    state: SwitchState {
+                                        checked: self.monospace_only,
+                                        enabled: true,
+                                    },
+                                },
                                 output,
                             ) {
                                 self.monospace_only = !self.monospace_only;
@@ -1314,6 +1328,7 @@ impl FontPicker {
                         font_previews: Some(font_previews),
                         searchable: true,
                         align: egui::emath::RectAlign::BOTTOM_START,
+                        is_label_clicked: false,
                     },
                     ViewContext {
                         locale,
@@ -1367,13 +1382,57 @@ fn option(
     appearance: &super::Appearance,
     output: &mut Output,
 ) {
-    ui.push_id(current.label(), |ui| {
-        let width = ui.available_width();
-        ui.horizontal(|ui| {
-            left_label(
+    let choices = current
+        .choices()
+        .iter()
+        .map(|value| Choice {
+            identity: value.option_label().into(),
+            value: *value,
+            label: message(locale, value.option_label(), &[]),
+            search: String::new(),
+            font: None,
+        })
+        .collect::<Vec<_>>();
+    if let Some(value) = option_row(
+        ui,
+        current.label(),
+        &message(locale, current.option_label(), &[]),
+        &current,
+        &choices,
+        picker,
+        ViewContext {
+            locale,
+            appearance,
+            output,
+        },
+    ) {
+        output
+            .changes
+            .push(Change::Code(CodeChange::Selection(value)));
+    }
+}
+
+pub(super) fn option_row<T: Clone + PartialEq>(
+    ui: &mut Ui,
+    label_key: &'static str,
+    active_text: &str,
+    active: &T,
+    choices: &[Choice<T>],
+    picker: &mut Picker,
+    ViewContext {
+        locale,
+        appearance,
+        output,
+    }: ViewContext<'_>,
+) -> Option<T> {
+    ui.push_id(label_key, |ui| {
+        let row = egui::vec2(ui.available_width(), COMBO_TRIGGER_HEIGHT);
+        let layout = egui::Layout::left_to_right(Align::Center);
+        ui.allocate_ui_with_layout(row, layout, |ui| {
+            let name = left_label(
                 ui,
-                (width - OPTION_WIDTH - CONTROL_GAP).max(0.0),
-                current.label(),
+                (row.x - OPTION_WIDTH - CONTROL_GAP).max(0.0),
+                label_key,
                 locale,
                 appearance,
             );
@@ -1382,41 +1441,30 @@ fn option(
                 egui::Layout::top_down(Align::Min),
                 |ui| {
                     ui.set_width(OPTION_WIDTH);
-                    let choices = current
-                        .choices()
-                        .iter()
-                        .map(|value| Choice {
-                            identity: value.option_label().into(),
-                            value: *value,
-                            label: message(locale, value.option_label(), &[]),
-                            search: String::new(),
-                            font: None,
-                        })
-                        .collect::<Vec<_>>();
-                    if let Some(value) = picker.show(
+                    picker.show(
                         ui,
                         PickerRequest {
-                            label_key: current.label(),
-                            active_text: &message(locale, current.option_label(), &[]),
-                            active: &current,
-                            choices: &choices,
+                            label_key,
+                            active_text,
+                            active,
+                            choices,
                             active_font: None,
                             font_previews: None,
                             searchable: false,
                             align: egui::emath::RectAlign::BOTTOM_END,
+                            is_label_clicked: name.clicked(),
                         },
                         ViewContext {
                             locale,
                             appearance,
                             output,
                         },
-                    ) {
-                        output
-                            .changes
-                            .push(Change::Code(CodeChange::Selection(value)));
-                    }
+                    )
                 },
-            );
-        });
-    });
+            )
+            .inner
+        })
+        .inner
+    })
+    .inner
 }

@@ -659,6 +659,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (g) 없음.
 - 갱신(2026-11-09): partial. `UI/ui-card.rs` `show(ui, Padding, add_contents)`(header·content 클로저를 나누지 않고 내용 클로저 하나, `shadow-sm` 포함)를 Settings 카드와 Welcome 단축키 카드(`shell.rs` `Frame::group` 대체)가 씀. 남은 것: Welcome 카드 안쪽 원본 대조(제목 12px+아이콘, 2열 grid gap 16/6)와 workbench Welcome 카드 여백 단언.
 - 갱신(2026-11-30): complete. `shell.rs` `welcome_card_title`(lucide keyboard 벡터 14px)·`welcome_shortcut_grid`, workbench `welcome_단축키_카드는_원본_여백과_제목_아이콘_간격과_2열_grid_간격으로_그린다`.
+- 갱신(2026-12-23, fix-desktop-28 editors): (c)의 "테마 편집기의 `card`는 Card 소비자가 아님"은 틀렸습니다. 원본 `theme-editor.tsx` 218은 `SettingsSection`(Card)을 쓰고, 이제 `UI/theme-editor.rs`의 `card`도 `ui_card::show`를 씁니다.
 
 #### commands-ui-79 switch
 

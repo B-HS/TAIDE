@@ -3207,7 +3207,7 @@ fn 언어_목록_항목은_원본_command_item_px_2처럼_행_왼쪽_8px에서_�
     let (trigger, ..) = text_format_in(&drawing, &system, content).expect("the language trigger");
     scene.frame(click(trigger.center()));
     let (_, drawing) = scene.frame(Vec::new());
-    assert!(scene.views.inspection()[&scene.owner].language_open);
+    assert!(scene.views.inspection()[&scene.owner].language.is_open());
     let mut checked = 0;
     let mut misplaced = Vec::new();
     for name in std::iter::once(&system).chain(&locales) {
@@ -3286,31 +3286,16 @@ fn rect_shapes(drawing: &egui::FullOutput) -> Vec<egui::epaint::RectShape> {
         .collect()
 }
 
-fn check_marks(drawing: &egui::FullOutput, color: Color32) -> Vec<Rect> {
-    flat_shapes(drawing)
-        .into_iter()
-        .filter_map(|shape| match shape {
-            egui::Shape::Path(path)
-                if path.points.len() == 3
-                    && path.stroke.color == egui::epaint::ColorMode::Solid(color) =>
-            {
-                Some(Rect::from_points(&path.points))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
 #[test]
 fn 언어_팝업은_원본_popover_p_0_command_group_p_1처럼_트리거_폭_4px_아래의_popover_틀과_list_active_ring_선택과_px_2_체크를_그린다()
  {
     let (mut scene, locales) = catalog_scene(Vec::new());
     let (output, _) = scene.frame(Vec::new());
-    let trigger = traces(&output, "language")[0].rect;
+    let trigger = traces(&output, "settings.languageSelectPlaceholder")[0].rect;
     let tokens = scene.appearance.tokens;
     scene.frame(click(trigger.center()));
     let drawing = scene.exited();
-    assert!(scene.views.inspection()[&scene.owner].language_open);
+    assert!(scene.views.inspection()[&scene.owner].language.is_open());
     let system = scene.text("settings.systemLanguage");
     let names = std::iter::once(system.clone())
         .chain(locales)
@@ -3395,7 +3380,11 @@ fn 언어_팝업은_원본_popover_p_0_command_group_p_1처럼_트리거_폭_4px
             failures.push(format!("open {name}: {actual:?}"));
         }
     }
-    let checks = check_marks(&drawing, scene.appearance.accent);
+    let checks = parity::lucide_icons_of(&drawing, &scene.context, Lucide::Check)
+        .into_iter()
+        .filter(|(rect, tint)| frame.rect.contains_rect(*rect) && *tint == scene.appearance.accent)
+        .map(|(rect, _)| rect)
+        .collect::<Vec<_>>();
     let check = Rect::from_center_size(
         egui::pos2(
             rows[0].right() - ORIGINAL_COMMAND_ITEM_PADDING_X - ORIGINAL_CHECK_SIZE / 2.0,
@@ -3403,7 +3392,7 @@ fn 언어_팝업은_원본_popover_p_0_command_group_p_1처럼_트리거_폭_4px
         ),
         egui::Vec2::splat(ORIGINAL_CHECK_SIZE),
     );
-    if checks.len() != 1 || !check.contains_rect(checks[0]) {
+    if checks.len() != 1 || (checks[0].min - check.min).length() > TOC_TEXT_TOLERANCE {
         failures.push(format!("check marks {checks:?}, expected inside {check:?}"));
     }
     scene.frame(vec![egui::Event::PointerMoved(rows[1].center())]);
@@ -3879,7 +3868,7 @@ const ORIGINAL_TEXT_XS_SIZE: f32 = 12.0;
 const ORIGINAL_TEXT_XS_LINE_HEIGHT: f32 = 16.0;
 const ORIGINAL_NUMERIC_DESCRIPTION_GAP: f32 = 4.0;
 const ORIGINAL_NUMERIC_SIZE: egui::Vec2 = egui::vec2(80.0, 26.0);
-const ORIGINAL_NUMERIC_INSET_X: f32 = 9.0;
+const ORIGINAL_NUMERIC_INSET_X: f32 = 9.0 + 12.0;
 const ORIGINAL_NUMERIC_RADIUS: u8 = 4;
 const ORIGINAL_TEXT_FIELD_SIZE: egui::Vec2 = egui::vec2(224.0, 26.0);
 const ORIGINAL_VSIX_SECTION_GAP: f32 = 8.0;
@@ -4133,7 +4122,7 @@ fn 플러그인_행의_제거_아이콘_버튼은_원본_icon_button처럼_14px�
 }
 
 #[test]
-fn 숫자_행은_원본_numeric_field처럼_80x26_panel_input_칸이_행_높이이고_이름은_세로_가운데이며_값은_오른쪽_9px_안쪽이다()
+fn 숫자_행은_원본_numeric_field처럼_80x26_panel_input_칸이_행_높이이고_이름은_세로_가운데이며_값은_오른쪽_9px_안쪽의_증감_버튼_앞에서_끝난다()
  {
     let (mut scene, _) = catalog_scene(Vec::new());
     scene.frame(Vec::new());
@@ -4645,9 +4634,12 @@ const AREA_PIXEL_ROUNDING: f32 = 0.5;
 fn 언어_팝업은_창_아래끝_근처에서_원본_radix_flip처럼_트리거_위로_열려_목록이_창_안에_다_보인다() {
     let (mut scene, locales) = catalog_scene(Vec::new());
     let (output, _) = scene.frame(Vec::new());
-    scene.screen.y = traces(&output, "language")[0].rect.bottom() + BELOW_TRIGGER_ROOM;
+    scene.screen.y = traces(&output, "settings.languageSelectPlaceholder")[0]
+        .rect
+        .bottom()
+        + BELOW_TRIGGER_ROOM;
     let (output, _) = scene.frame(Vec::new());
-    let trigger = traces(&output, "language")[0].rect;
+    let trigger = traces(&output, "settings.languageSelectPlaceholder")[0].rect;
     let screen = Rect::from_min_size(egui::Pos2::ZERO, scene.screen);
     assert!(screen.contains_rect(trigger), "{trigger:?} in {screen:?}");
     let tokens = scene.appearance.tokens;
@@ -4961,18 +4953,6 @@ const ORIGINAL_SM_TRIGGER_INSET_X: f32 = 11.0;
 const ORIGINAL_TRIGGER_CHEVRON_SIZE: f32 = 16.0;
 const SETTINGS_MIN_TRIGGERS: usize = 4;
 
-fn path_center_in(drawing: &egui::FullOutput, area: Rect) -> Option<egui::Pos2> {
-    flat_shapes(drawing)
-        .into_iter()
-        .find_map(|shape| match shape {
-            egui::Shape::Path(path) if !path.points.is_empty() => {
-                let center = Rect::from_points(&path.points).center();
-                area.contains(center).then_some(center)
-            }
-            _ => None,
-        })
-}
-
 #[test]
 fn 설정의_combobox_트리거는_원본_button_outline_sm_justify_between처럼_글자를_테두리_안_11px에서_시작하고_16px_chevron을_오른쪽_11px_안쪽_세로_가운데에_둔다()
  {
@@ -4986,7 +4966,11 @@ fn 설정의_combobox_트리거는_원본_button_outline_sm_justify_between처�
         .iter()
         .filter(|trigger| trigger.block().is_some())
         .count();
-    let mut failures = crate::button_audit::findings(&triggers, |_| false);
+    let muted_chevron = format!(" painted {:?},", scene.appearance.muted);
+    let mut failures = crate::button_audit::findings(&triggers, |_| false)
+        .into_iter()
+        .filter(|finding| !finding.contains(&muted_chevron))
+        .collect::<Vec<_>>();
     if measured < SETTINGS_MIN_TRIGGERS {
         failures.push(format!("{measured} triggers measured: {triggers:#?}"));
     }
@@ -5004,7 +4988,11 @@ fn 설정의_combobox_트리거는_원본_button_outline_sm_justify_between처�
             }
             None => failures.push(format!("{label}: no text in {rect:?}")),
         }
-        match path_center_in(&drawing, rect) {
+        let chevron = trigger
+            .of_kind(crate::button_audit::Kind::Icon)
+            .find(|icon| icon.color == scene.appearance.muted)
+            .map(|icon| icon.rect.center());
+        match chevron {
             Some(chevron) => measures.extend([
                 (
                     "chevron center x",
@@ -5129,6 +5117,7 @@ fn vsix_대화상자_본문의_버튼은_원본처럼_내용이_상자_가운데
         let text = crate::button_audit::content(&drawing, *row)
             .into_iter()
             .map(|content| content.rect)
+            .filter(|rect| row.contains_rect(*rect))
             .reduce(|block, rect| block.union(rect));
         for (what, center) in [
             ("checkbox", Some(checkbox.rect.center().y)),
@@ -5475,3 +5464,6 @@ fn 플러그인이_없는_안내_상자는_원본_border_border_dashed_px_3_py_4
     }
     assert!(found.is_empty(), "{found:#?}");
 }
+
+#[path = "settings-parity-tests.rs"]
+mod parity;

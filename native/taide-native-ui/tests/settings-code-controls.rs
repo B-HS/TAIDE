@@ -9,7 +9,7 @@ use taide_native_ui::{
     settings_code_controls::{
         Change as CodeChange, Font, Selection, Switch, Text, TextDraft, parse_rulers,
     },
-    settings_controls::{Change, Numeric, NumericDraft},
+    settings_controls::{Change, Numeric, NumericDraft, Step},
 };
 
 const RULER_CAP: usize = 16;
@@ -244,4 +244,30 @@ fn 편집기와_터미널_변경은_원본_범위_타입_단일_patch와_ack_초
     );
     assert_eq!(Font::Editor.value(&settings), None);
     assert_eq!(Font::Terminal.value(&settings), None);
+}
+
+#[test]
+fn 숫자_입력의_증감은_원본_webkit의_step_up_from_renderer처럼_빈_값과_소수와_범위_밖을_다룬다() {
+    for (field, typed, step, expected) in [
+        (Numeric::EditorFontSize, "13", Step::Up, "14"),
+        (Numeric::EditorFontSize, "13", Step::Down, "12"),
+        (Numeric::EditorFontSize, "13.5", Step::Up, "14"),
+        (Numeric::EditorFontSize, "13.5", Step::Down, "13"),
+        (Numeric::EditorFontSize, "48", Step::Up, "48"),
+        (Numeric::EditorFontSize, "6", Step::Down, "6"),
+        (Numeric::EditorFontSize, "99", Step::Up, "99"),
+        (Numeric::EditorFontSize, "99", Step::Down, "48"),
+        (Numeric::EditorFontSize, "1", Step::Up, "6"),
+        (Numeric::EditorFontSize, "1", Step::Down, "1"),
+        (Numeric::EditorFontSize, "", Step::Up, "6"),
+        (Numeric::EditorFontSize, "abc", Step::Down, "6"),
+        (Numeric::ResizerThickness, "", Step::Up, "1"),
+        (Numeric::ResizerThickness, "", Step::Down, "0"),
+        (Numeric::ResizerThickness, "0", Step::Down, "0"),
+    ] {
+        let mut draft = NumericDraft::new(field.bounds().0);
+        draft.text = typed.into();
+        draft.step(field, step);
+        assert_eq!(draft.text, expected, "{field:?} {typed:?} {step:?}");
+    }
 }

@@ -346,7 +346,7 @@ fn 실제_언어_목록_항목은_원본_command_item_px_2처럼_행_왼쪽_8px�
             .settings_views
             .inspection()
             .values()
-            .any(|view| view.language_open)
+            .any(|view| view.language.is_open())
             && locales.iter().all(|name| !nodes(output, name).is_empty())
     });
     let mut checked = 0;

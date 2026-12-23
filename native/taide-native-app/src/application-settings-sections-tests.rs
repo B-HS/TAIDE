@@ -980,12 +980,18 @@ const AUTO_TAB_SOURCE: &str = "let value = ";
 const AUTO_TAB_MODEL: &str = "fixture";
 const REFUSED_OMLX_URL: &str = "http://127.0.0.1:9";
 const SETTLE_FRAMES: usize = 4;
+const SLOW_TAB_SWITCH: Duration = Duration::from_millis(300);
 
 pub(super) fn focus_editor_end(scene: &mut Scene, view: taide_native_editor::view::ViewId) {
     let deadline = Instant::now() + DEADLINE;
     let body = loop {
         scene.step(Vec::new());
-        if let Some(body) = crate::editor_context_menu::body(scene.context(), view) {
+        let body = crate::editor_context_menu::body(scene.context(), view).filter(|body| {
+            scene
+                .context()
+                .viewport(|viewport| viewport.prev_pass.widgets.contains(*body))
+        });
+        if let Some(body) = body {
             break body;
         }
         assert!(Instant::now() < deadline, "editor body is painted");
@@ -1002,6 +1008,29 @@ pub(super) fn focus_editor_end(scene: &mut Scene, view: taide_native_editor::vie
 
 #[test]
 fn 실제_auto_tab_토글은_편집기_자동완성_요청_경로를_켠다() {
+    assert_auto_tab_requests(Duration::ZERO);
+}
+
+#[test]
+fn 실제_auto_tab_요청은_파일_탭으로_늦게_바뀌어도_그_뒤에_친_글자까지_담는다() {
+    assert_auto_tab_requests(SLOW_TAB_SWITCH);
+}
+
+fn until_text(
+    scene: &mut Scene,
+    document: taide_native_editor::document::DocumentId,
+    expected: &str,
+) {
+    scene.until("the typed text", |application, _| {
+        application
+            .store
+            .documents()
+            .snapshot(document)
+            .is_ok_and(|snapshot| snapshot.rope == expected)
+    });
+}
+
+fn assert_auto_tab_requests(switch_delay: Duration) {
     let mut scene = Scene::launch(None, |state| {
         let mut settings = state.settings.write();
         settings.ai_provider = Some(AiProviderId::Omlx);
@@ -1068,22 +1097,12 @@ fn 실제_auto_tab_토글은_편집기_자동완성_요청_경로를_켠다() {
             .unwrap();
         (view.id, document, view.key.tab.clone())
     };
-    let text = |scene: &mut Scene| {
-        scene
-            .application()
-            .store
-            .documents()
-            .snapshot(document)
-            .unwrap()
-            .rope
-            .to_string()
-    };
     focus_editor_end(&mut scene, view);
     scene.step(vec![egui::Event::Text(";".into())]);
+    until_text(&mut scene, document, &format!("{AUTO_TAB_SOURCE};"));
     for _ in 0..SETTLE_FRAMES {
         scene.step(Vec::new());
     }
-    assert_eq!(text(&mut scene), format!("{AUTO_TAB_SOURCE};"));
     assert!(requests.lock().unwrap().is_empty());
 
     scene
@@ -1114,6 +1133,17 @@ fn 실제_auto_tab_토글은_편집기_자동완성_요청_경로를_켠다() {
             .ai_auto_tab_enabled
     });
 
+    if !switch_delay.is_zero() {
+        scene
+            .application()
+            .controller
+            .set_before_mutation(Arc::new(move |_, _| {
+                Box::pin(async move {
+                    tokio::time::sleep(switch_delay).await;
+                    Ok(())
+                })
+            }));
+    }
     scene
         .application()
         .controller
@@ -1121,11 +1151,16 @@ fn 실제_auto_tab_토글은_편집기_자동완성_요청_경로를_켠다() {
         .unwrap();
     focus_editor_end(&mut scene, view);
     scene.step(vec![egui::Event::Text(";".into())]);
-    scene.until("inline completion requested", |_, _| {
-        !requests.lock().unwrap().is_empty()
+    let typed = format!("{AUTO_TAB_SOURCE};;");
+    until_text(&mut scene, document, &typed);
+    scene.until("inline completion requested for the typed text", |_, _| {
+        requests
+            .lock()
+            .unwrap()
+            .last()
+            .is_some_and(|request| request.prefix == typed)
     });
     let request = requests.lock().unwrap().last().unwrap().clone();
-    assert_eq!(request.prefix, format!("{AUTO_TAB_SOURCE};;"));
     assert_eq!(request.provider, AiProviderId::Omlx);
     assert_eq!(request.model, AUTO_TAB_MODEL);
     assert_eq!(

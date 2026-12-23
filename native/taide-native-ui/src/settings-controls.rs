@@ -14,6 +14,7 @@ const TAB_SIZE_MIN: u32 = 1;
 const TAB_SIZE_MAX: u32 = 8;
 const SCROLLBACK_MIN: u32 = 100;
 const SCROLLBACK_MAX: u32 = 100_000;
+const NUMERIC_STEP: f64 = 1.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
@@ -455,9 +456,17 @@ impl Numeric {
     }
 }
 
+/// One press of an arrow key or a half of the spin button of an `<input type="number">`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Up,
+    Down,
+}
+
 pub struct NumericDraft {
     committed: u32,
     pub text: String,
+    pub(crate) repeat_at: Option<f64>,
 }
 
 impl NumericDraft {
@@ -465,6 +474,7 @@ impl NumericDraft {
         Self {
             committed: value,
             text: value.to_string(),
+            repeat_at: None,
         }
     }
 
@@ -473,6 +483,25 @@ impl NumericDraft {
             self.committed = value;
             self.text = value.to_string();
         }
+    }
+
+    /// Changes the typed text like WebKit's `stepUpFromRenderer` with `step=1`: to the next whole
+    /// number inside the bounds of `field`, from 0 when the text is not a number and into the range
+    /// when it is outside.
+    pub fn step(&mut self, field: Numeric, step: Step) {
+        let (min, max) = field.bounds();
+        let (min, max) = (f64::from(min), f64::from(max));
+        let current = html_number(&self.text);
+        let next = match (current, step) {
+            (None, _) if min > 0.0 => min,
+            (None, Step::Up) => NUMERIC_STEP,
+            (None, Step::Down) => min,
+            (Some(value), Step::Up) if value > max => return,
+            (Some(value), Step::Down) if value < min => return,
+            (Some(value), Step::Up) => (value.floor() + NUMERIC_STEP).clamp(min, max),
+            (Some(value), Step::Down) => (value.ceil() - NUMERIC_STEP).clamp(min, max),
+        };
+        self.text = next.to_string();
     }
 
     pub fn commit(&mut self, field: Numeric, value: u32) -> AppResult<Option<Change>> {

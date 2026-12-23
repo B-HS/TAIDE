@@ -7,6 +7,9 @@ use taide_model::{
 };
 use taide_runtime::{AppState, TaskSupervisor, theme_actions};
 
+#[path = "theme-editor-parity-tests.rs"]
+mod parity;
+
 const SCREEN: [f32; 2] = [1280.0, 900.0];
 const FRAME_TIME: f64 = 0.1;
 const DIALOG_EXIT_FRAMES: usize = 2;

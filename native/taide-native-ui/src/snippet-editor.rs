@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 #[cfg(any(test, feature = "inspection"))]
 use egui::Id;
-use egui::{Align, AtomExt, Color32, FontId, Rect, Response, RichText, Stroke, Ui};
+use egui::{Align, Color32, FontId, Rect, Response, RichText, Stroke, Ui};
 use taide_model::{
     error::{AppError, AppResult},
     locale::ResolvedLocale,
@@ -12,20 +12,23 @@ use taide_model::{
 };
 
 use crate::{
+    font_families,
     icons::{Icon, Icons},
+    line_text::{self, InputLine},
     modal,
     presentation::{color, message},
     settings_owner::Owner,
     settings_view::{
         self,
         code_view::{Choice, OPTION_WIDTH, Picker, PickerRequest, left_label},
+        input::{self, PanelInput},
     },
     snippet_draft::{Draft, LANGUAGE_IDS, Validation},
     snippet_edit::{Kind, Outcome, Reply, Request},
     snippet_editor_state::{Navigation, State},
     tooltip_trigger::Trigger,
     ui_button::{self, Size, Spec, Variant},
-    ui_dialog,
+    ui_dialog, ui_focus,
     ui_tokens::Tokens,
 };
 
@@ -43,7 +46,9 @@ const SIDES: f32 = 2.0;
 const FONT: f32 = 12.0;
 const TITLE_FONT: f32 = 14.0;
 const HINT_FONT: f32 = 11.0;
+const HINT_LINE_HEIGHT: f32 = 16.5;
 const LINE_HEIGHT: f32 = 16.0;
+const BODY_LINE_HEIGHT: f32 = 19.5;
 const FIELD_GAP: f32 = 4.0;
 const ROW_GAP: f32 = 8.0;
 const CARD_GAP: f32 = 12.0;
@@ -108,6 +113,7 @@ impl Appearance {
         ui.visuals_mut().widgets.active.weak_bg_fill = self.active;
         ui.spacing_mut().item_spacing = egui::vec2(ROW_GAP, ROW_GAP);
         ui.spacing_mut().button_padding = egui::vec2(BUTTON_X, 0.0);
+        ui.spacing_mut().scroll.fade.strength = 0.0;
     }
 }
 
@@ -375,11 +381,12 @@ impl Editor {
                             output.close = self.state.request_close() == Navigation::Closed;
                         }
                         if let Some(name) = self.state.selected_file_name() {
-                            ui.label(
+                            ui.add(line_text::Label::new(
                                 RichText::new(name)
                                     .size(TITLE_FONT)
-                                    .family(crate::font_families::medium(ui)),
-                            );
+                                    .line_height(Some(TITLE_LINE_HEIGHT))
+                                    .family(font_families::medium(ui)),
+                            ));
                             ui.allocate_ui_with_layout(
                                 egui::vec2(ui.available_width(), BUTTON_HEIGHT),
                                 egui::Layout::right_to_left(Align::Center),
@@ -489,36 +496,18 @@ impl Editor {
                                 ui.set_width(
                                     (rect.width() - f32::from(SIDEBAR_PADDING) * SIDES).max(0.0),
                                 );
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(message(
-                                            locale,
-                                            "snippetEditor.fileListTitle",
-                                            &[],
-                                        ))
-                                        .size(FONT)
-                                        .family(crate::font_families::medium(ui))
-                                        .color(appearance.muted),
-                                    );
-                                    ui.allocate_ui_with_layout(
-                                        egui::vec2(ui.available_width(), SMALL_BUTTON_HEIGHT),
-                                        egui::Layout::right_to_left(Align::Center),
-                                        |ui| {
-                                            let new = small_button(
-                                                ui,
-                                                Icon::Plus,
-                                                "snippetEditor.newFileButton",
-                                                locale,
-                                                appearance,
-                                                icons,
-                                            );
-                                            trace(output, "new-file", &new);
-                                            if new.clicked() {
-                                                self.state.new_file.open = true;
-                                            }
-                                        },
-                                    );
-                                });
+                                let new = list_header(
+                                    ui,
+                                    "snippetEditor.fileListTitle",
+                                    "snippetEditor.newFileButton",
+                                    locale,
+                                    appearance,
+                                    icons,
+                                );
+                                trace(output, "new-file", &new);
+                                if new.clicked() {
+                                    self.state.new_file.open = true;
+                                }
                                 let names = self
                                     .state
                                     .files()
@@ -531,63 +520,26 @@ impl Editor {
                                         node.set_role(egui::accesskit::Role::List);
                                     });
                                     if names.is_empty() {
-                                        ui.label(
-                                            RichText::new(message(
-                                                locale,
-                                                "snippetEditor.noFiles",
-                                                &[],
-                                            ))
-                                            .size(FONT)
-                                            .color(appearance.muted),
+                                        muted_text(
+                                            ui,
+                                            "snippetEditor.noFiles",
+                                            BODY_LINE_HEIGHT,
+                                            locale,
+                                            appearance,
                                         );
                                     }
                                     for name in names {
                                         let selected =
                                             self.state.selected_file_name() == Some(&name);
                                         ui.push_id(&name, |ui| {
-                                            ui.spacing_mut().button_padding =
-                                                egui::vec2(BUTTON_X + BORDER, FILE_ROW_Y);
                                             ui.ctx().accesskit_node_builder(
                                                 ui.unique_id(),
                                                 |node| {
                                                     node.set_role(egui::accesskit::Role::ListItem);
                                                 },
                                             );
-                                            ui.visuals_mut().widgets.inactive.weak_bg_fill =
-                                                if selected {
-                                                    appearance.active
-                                                } else {
-                                                    Color32::TRANSPARENT
-                                                };
-                                            ui.visuals_mut().widgets.active.weak_bg_fill =
-                                                if selected {
-                                                    appearance.active
-                                                } else {
-                                                    appearance.hover
-                                                };
-                                            let response = ui.add(
-                                                egui::Button::new(
-                                                    RichText::new(&name)
-                                                        .size(FONT)
-                                                        .line_height(Some(LINE_HEIGHT))
-                                                        .atom_grow(true)
-                                                        .atom_align(egui::Align2::LEFT_CENTER),
-                                                )
-                                                .truncate()
-                                                .min_size(egui::vec2(
-                                                    ui.available_width(),
-                                                    FILE_ROW_HEIGHT,
-                                                ))
-                                                .stroke(Stroke::new(
-                                                    BORDER,
-                                                    if selected {
-                                                        appearance.focus
-                                                    } else {
-                                                        appearance.border
-                                                    },
-                                                ))
-                                                .corner_radius(CARD_RADIUS),
-                                            );
+                                            let response =
+                                                file_row(ui, &name, selected, appearance);
                                             response.widget_info(|| {
                                                 egui::WidgetInfo::selected(
                                                     egui::WidgetType::Button,
@@ -642,58 +594,36 @@ impl Editor {
                                 if self.state.selected_file_name().is_none()
                                     || self.state.drafts().is_none()
                                 {
-                                    ui.label(
-                                        RichText::new(message(
-                                            locale,
-                                            "snippetEditor.noFiles",
-                                            &[],
-                                        ))
-                                        .size(FONT)
-                                        .color(appearance.muted),
+                                    muted_text(
+                                        ui,
+                                        "snippetEditor.noFiles",
+                                        BODY_LINE_HEIGHT,
+                                        locale,
+                                        appearance,
                                     );
                                     return;
                                 }
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(message(
-                                            locale,
-                                            "snippetEditor.snippetListTitle",
-                                            &[],
-                                        ))
-                                        .size(FONT)
-                                        .family(crate::font_families::medium(ui))
-                                        .color(appearance.muted),
-                                    );
-                                    ui.allocate_ui_with_layout(
-                                        egui::vec2(ui.available_width(), SMALL_BUTTON_HEIGHT),
-                                        egui::Layout::right_to_left(Align::Center),
-                                        |ui| {
-                                            let add = small_button(
-                                                ui,
-                                                Icon::Plus,
-                                                "snippetEditor.addSnippetButton",
-                                                locale,
-                                                appearance,
-                                                icons,
-                                            );
-                                            trace(output, "add-entry", &add);
-                                            if add.clicked() {
-                                                self.state.append_entry();
-                                            }
-                                        },
-                                    );
-                                });
+                                let add = list_header(
+                                    ui,
+                                    "snippetEditor.snippetListTitle",
+                                    "snippetEditor.addSnippetButton",
+                                    locale,
+                                    appearance,
+                                    icons,
+                                );
+                                trace(output, "add-entry", &add);
+                                if add.clicked() {
+                                    self.state.append_entry();
+                                }
                                 let show_scope = self.state.show_scope();
                                 if let Some(drafts) = self.state.drafts_mut() {
                                     if drafts.is_empty() {
-                                        ui.label(
-                                            RichText::new(message(
-                                                locale,
-                                                "snippetEditor.noSnippets",
-                                                &[],
-                                            ))
-                                            .size(FONT)
-                                            .color(appearance.muted),
+                                        muted_text(
+                                            ui,
+                                            "snippetEditor.noSnippets",
+                                            LINE_HEIGHT,
+                                            locale,
+                                            appearance,
                                         );
                                     }
                                     let mut delete = None;
@@ -979,7 +909,7 @@ impl Editor {
                         egui::Layout::left_to_right(Align::Center),
                         |ui| {
                             ui.spacing_mut().item_spacing.x = OPTION_GAP;
-                            left_label(
+                            let name = left_label(
                                 ui,
                                 (width - OPTION_WIDTH - OPTION_GAP).max(0.0),
                                 NEW_FILE_LANGUAGE,
@@ -997,6 +927,7 @@ impl Editor {
                                     font_previews: None,
                                     searchable: false,
                                     align: egui::emath::RectAlign::BOTTOM_END,
+                                    is_label_clicked: name.clicked(),
                                 },
                                 settings_view::ViewContext {
                                     locale,
@@ -1019,42 +950,24 @@ impl Editor {
                             .push((trace.field.into(), trace.id, trace.rect));
                     }
                     if state.new_file.is_global() {
-                        let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, _: f32| {
-                            let mut job = egui::text::LayoutJob::simple(
-                                buffer.as_str().into(),
-                                FontId::proportional(TITLE_FONT),
-                                appearance.foreground,
-                                f32::INFINITY,
-                            );
-                            job.keep_trailing_whitespace = true;
-                            for section in &mut job.sections {
-                                section.format.line_height = Some(TITLE_LINE_HEIGHT);
-                            }
-                            ui.fonts_mut(|fonts| fonts.layout_job(job))
-                        };
-                        let response = ui.add(
-                            egui::TextEdit::singleline(&mut state.new_file.global_name)
-                                .id_salt("snippet-global-name")
-                                .desired_width(ui.available_width())
-                                .font(FontId::proportional(TITLE_FONT))
-                                .layouter(&mut layouter)
-                                .hint_text(
-                                    RichText::new(message(
-                                        locale,
-                                        "snippetEditor.newFileGlobalNamePlaceholder",
-                                        &[],
-                                    ))
-                                    .size(TITLE_FONT)
-                                    .line_height(Some(TITLE_LINE_HEIGHT)),
-                                )
-                                .margin(egui::Margin::symmetric(INPUT_X, INPUT_Y))
-                                .frame(
-                                    egui::Frame::NONE
-                                        .fill(appearance.input)
-                                        .inner_margin(egui::Margin::symmetric(INPUT_X, INPUT_Y))
-                                        .stroke(Stroke::new(BORDER, appearance.input_border))
-                                        .corner_radius(INPUT_RADIUS),
-                                ),
+                        let id = ui.make_persistent_id("snippet-global-name");
+                        let placeholder =
+                            message(locale, "snippetEditor.newFileGlobalNamePlaceholder", &[]);
+                        let response = input::show(
+                            ui,
+                            ui.available_width(),
+                            PanelInput {
+                                placeholder: &placeholder,
+                                font: FontId::proportional(TITLE_FONT),
+                                line_height: TITLE_LINE_HEIGHT,
+                                ..PanelInput::new(id, &mut state.new_file.global_name)
+                            },
+                            input::Colors {
+                                foreground: appearance.foreground,
+                                background: appearance.input,
+                                border: appearance.input_border,
+                                focus: appearance.input_border,
+                            },
                         );
                         response.widget_info(|| {
                             egui::WidgetInfo::text_edit(
@@ -1103,6 +1016,102 @@ impl Editor {
         }
         (confirm, cancel || shown.close, shown.frame)
     }
+}
+
+fn muted_text(
+    ui: &mut Ui,
+    key: &str,
+    line_height: f32,
+    locale: &ResolvedLocale,
+    appearance: &Appearance,
+) {
+    ui.add(
+        line_text::Label::new(
+            RichText::new(message(locale, key, &[]))
+                .size(FONT)
+                .line_height(Some(line_height))
+                .color(appearance.muted),
+        )
+        .wrap(),
+    );
+}
+
+fn list_header(
+    ui: &mut Ui,
+    title: &str,
+    action: &str,
+    locale: &ResolvedLocale,
+    appearance: &Appearance,
+    icons: &Icons,
+) -> Response {
+    let size = egui::vec2(ui.available_width(), SMALL_BUTTON_HEIGHT);
+    ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(Align::Center), |ui| {
+        ui.add(line_text::Label::new(
+            RichText::new(message(locale, title, &[]))
+                .size(FONT)
+                .line_height(Some(LINE_HEIGHT))
+                .family(font_families::medium(ui))
+                .color(appearance.muted),
+        ));
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            small_button(ui, Icon::Plus, action, locale, appearance, icons)
+        })
+        .inner
+    })
+    .inner
+}
+
+fn file_row(ui: &mut Ui, name: &str, is_selected: bool, appearance: &Appearance) -> Response {
+    let size = egui::vec2(ui.available_width(), FILE_ROW_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    if !ui.is_rect_visible(rect) {
+        return response;
+    }
+    let fill = if response.hovered() {
+        appearance.hover
+    } else if is_selected {
+        appearance.active
+    } else {
+        Color32::TRANSPARENT
+    };
+    let border = if is_selected {
+        appearance.focus
+    } else {
+        appearance.border
+    };
+    ui.painter().rect(
+        rect,
+        CARD_RADIUS,
+        fill,
+        Stroke::new(BORDER, border),
+        egui::StrokeKind::Inside,
+    );
+    let padding = egui::vec2(BUTTON_X + BORDER, FILE_ROW_Y + BORDER);
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        name.into(),
+        FontId::proportional(FONT),
+        appearance.foreground,
+    );
+    job.wrap =
+        egui::text::TextWrapping::truncate_at_width((rect.width() - padding.x * SIDES).max(0.0));
+    for section in &mut job.sections {
+        section.format.line_height = Some(LINE_HEIGHT);
+    }
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    line_text::paint(
+        ui.painter(),
+        rect.min + padding,
+        galley,
+        appearance.foreground,
+    );
+    ui_focus::paint_outline(
+        ui,
+        &response,
+        rect,
+        f32::from(CARD_RADIUS),
+        appearance.focus,
+    );
+    response
 }
 
 fn small_button(
@@ -1288,11 +1297,15 @@ fn field(
     ui.push_id(identity, |ui| {
         ui.spacing_mut().item_spacing.y = FIELD_GAP;
         let label_text = message(locale, label, &[]);
-        let label = ui.label(
-            RichText::new(&label_text)
-                .size(FONT)
-                .line_height(Some(LINE_HEIGHT))
-                .color(appearance.muted),
+        let label = ui.add(
+            line_text::Label::new(
+                RichText::new(&label_text)
+                    .size(FONT)
+                    .line_height(Some(LINE_HEIGHT))
+                    .color(appearance.muted),
+            )
+            .selectable(false)
+            .sense(egui::Sense::CLICK),
         );
         let old = value.clone();
         let font = if multiline {
@@ -1300,19 +1313,25 @@ fn field(
         } else {
             FontId::proportional(FONT)
         };
-        let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, width: f32| {
-            let mut job = egui::text::LayoutJob::simple(
-                buffer.as_str().into(),
-                font.clone(),
-                appearance.foreground,
-                width,
-            );
+        let body = |ui: &Ui, text: String, color: Color32, width: f32| {
+            let mut job = egui::text::LayoutJob::simple(text, font.clone(), color, width);
             job.keep_trailing_whitespace = true;
             for section in &mut job.sections {
                 section.format.line_height = Some(LINE_HEIGHT);
             }
-            ui.fonts_mut(|fonts| fonts.layout_job(job))
+            line_text::centered(ui.fonts_mut(|fonts| fonts.layout_job(job)))
         };
+        let mut body_layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, width: f32| {
+            body(ui, buffer.as_str().into(), appearance.foreground, width)
+        };
+        let line = InputLine {
+            font: font.clone(),
+            line_height: LINE_HEIGHT,
+            color: appearance.foreground,
+            align: Align::Min,
+        };
+        let mut line_layouter =
+            |ui: &Ui, buffer: &dyn egui::TextBuffer, _: f32| line.text(ui, buffer.as_str().into());
         let padding = egui::Margin::symmetric(INPUT_X, INPUT_Y);
         let input_frame = egui::Frame::NONE
             .fill(appearance.input)
@@ -1325,19 +1344,25 @@ fn field(
             });
         let response = input_frame
             .show(ui, |ui| {
-                let edit = if multiline {
-                    egui::TextEdit::multiline(value).desired_rows(BODY_ROWS)
+                let placeholder = message(locale, placeholder, &[]);
+                let faded = appearance.tokens.placeholder();
+                let width = ui.available_width();
+                let (edit, placeholder) = if multiline {
+                    let hint = body(ui, placeholder, faded, width - padding.sum().x);
+                    let edit = egui::TextEdit::multiline(value).desired_rows(BODY_ROWS);
+                    (edit.layouter(&mut body_layouter), hint.into())
                 } else {
-                    egui::TextEdit::singleline(value)
+                    let hint = line.placeholder(ui, &placeholder, faded, width);
+                    let edit = egui::TextEdit::singleline(value);
+                    (edit.layouter(&mut line_layouter), hint)
                 };
                 let edit = edit
                     .id_salt("input")
                     .desired_width(ui.available_width())
                     .font(font.clone())
-                    .hint_text(message(locale, placeholder, &[]))
+                    .hint_text(placeholder)
                     .margin(egui::Margin::ZERO)
-                    .frame(egui::Frame::NONE)
-                    .layouter(&mut layouter);
+                    .frame(egui::Frame::NONE);
                 if multiline {
                     let height = BODY_HEIGHT + padding.sum().y;
                     return crate::ui_scroll::show_default(
@@ -1357,6 +1382,9 @@ fn field(
             })
             .inner
             .labelled_by(label.id);
+        if label.clicked() {
+            response.request_focus();
+        }
         response.widget_info(|| {
             egui::WidgetInfo::text_edit(
                 response.enabled(),
@@ -1367,10 +1395,14 @@ fn field(
         });
         trace(output, identity, &response);
         if let Some(hint) = hint {
-            ui.label(
-                RichText::new(message(locale, hint, &[]))
-                    .size(HINT_FONT)
-                    .color(appearance.muted),
+            ui.add(
+                line_text::Label::new(
+                    RichText::new(message(locale, hint, &[]))
+                        .size(HINT_FONT)
+                        .line_height(Some(HINT_LINE_HEIGHT))
+                        .color(appearance.muted),
+                )
+                .wrap(),
             );
         }
     });

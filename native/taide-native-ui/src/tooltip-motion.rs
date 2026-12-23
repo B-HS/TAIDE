@@ -1,6 +1,6 @@
 use super::egui::{self, Pos2, Vec2, emath::TSTransform};
 
-const DURATION: f64 = 0.15;
+pub(crate) const DURATION: f64 = 0.15;
 const SCALE_DELTA: f32 = 0.05;
 const SLIDE: f32 = 8.0;
 

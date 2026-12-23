@@ -2,6 +2,9 @@ use super::*;
 use taide_model::{ids::ProjectId, paths::AppPaths};
 use taide_runtime::AppState;
 
+#[path = "keybinding-parity-tests.rs"]
+mod parity;
+
 const SCREEN: [f32; 2] = [1000.0, 800.0];
 const ROW_FOCUS_CONTROL_LIMIT: usize = 4;
 const HEADER_FOCUS_CONTROL_COUNT: usize = 5;
@@ -302,7 +305,7 @@ fn keybinding_controls는_검색glyph_pill_헤더와_필터입력을_연결한�
             _ => None,
         })
         .unwrap();
-    assert_eq!(pill.rect.height(), 24.0);
+    assert_eq!(pill.rect.height().round(), 22.0);
     assert!(pill.corner_radius.nw >= 12);
     click(&mut editor, &context, &locale, position, None);
     assert!(editor.unassigned_only);

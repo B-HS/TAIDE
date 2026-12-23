@@ -1,10 +1,13 @@
 use std::{collections::HashMap, time::Duration};
 
 use super::Instant;
-use egui::{self, Color32, Event, Id, Key, RichText, Stroke};
+use egui::{self, Align, Color32, Event, FontId, Id, Key, Layout, RichText, Stroke};
 use taide_model::{error::AppResult, locale::ResolvedLocale, theme::ResolvedTheme};
 
-use super::{font_families, ui_button, ui_dialog, ui_scroll, ui_tokens::Tokens};
+use super::{
+    font_families, line_text, ui_button, ui_command_list, ui_dialog, ui_focus, ui_scroll,
+    ui_tokens::{BORDER_WIDTH, RADIUS_SM, Tokens},
+};
 use crate::keybinding_search::{Search, label};
 use crate::keymap::{
     Context,
@@ -15,6 +18,7 @@ use crate::keymap::{
 };
 use crate::modal::{self, Composition, FocusReturn};
 use crate::presentation::{color, message};
+use crate::settings_view::input::{self, PanelInput};
 
 use crate::ui_icons::{Icon, Icons};
 
@@ -30,26 +34,30 @@ const SECTION_GAP: f32 = 16.0;
 const ROW_GAP: f32 = 4.0;
 const ROW_PADDING_X: i8 = 12;
 const ROW_PADDING_Y: i8 = 6;
+const LIST_PADDING_RIGHT: f32 = 8.0;
 const SMALL_FONT: f32 = 12.0;
+const SMALL_LINE_HEIGHT: f32 = 16.0;
+const PILL_LINE_HEIGHT: f32 = 511.0 / 32.0;
 const DETAIL_FONT: f32 = 10.0;
+const DETAIL_LINE_HEIGHT: f32 = 15.0;
+const ROW_DETAIL_LINE_HEIGHT: f32 = DETAIL_FONT * SMALL_LINE_HEIGHT / SMALL_FONT;
+const WIDE_LETTER_SPACING: f32 = DETAIL_FONT * 0.025;
 const TITLE_FONT: f32 = 18.0;
-const ROW_RADIUS: u8 = 2;
-const BORDER_WIDTH: f32 = 1.0;
 const ROW_CONTROL_GAP: f32 = 12.0;
 const ICON_BUTTON_SIZE: f32 = 24.0;
 const CONTROL_GAP: f32 = 4.0;
 const BINDING_GAP: f32 = 6.0;
 const LABEL_GAP: f32 = 2.0;
 const BUTTON_PADDING: f32 = 8.0;
-const LINE_HEIGHT_RATIO: f32 = 1.5;
-const BUTTON_RADIUS: u8 = 6;
-const CAPTURE_HEIGHT: f32 = 28.0;
-const BADGE_PADDING_X: i8 = 4;
-const BADGE_PADDING_Y: i8 = 2;
+const INPUT_PADDING: egui::Vec2 = egui::vec2(8.0, 4.0);
+const PILL_PADDING: egui::Vec2 = egui::vec2(8.0, 2.0);
+const CHIP_PADDING: egui::Vec2 = egui::vec2(6.0, 2.0);
+const BADGE_PADDING: egui::Vec2 = egui::vec2(4.0, 2.0);
 const BADGE_OPACITY: f32 = 0.15;
 const BODY_FONT: f32 = 13.0;
+const BODY_LINE_HEIGHT: f32 = 19.5;
 const SEARCH_GAP: f32 = 8.0;
-const PILL_RADIUS: u8 = u8::MAX;
+const PILL_RADIUS: f32 = 255.0;
 const ACTIVE_WARNING_BORDER_OPACITY: f32 = 0.4;
 
 fn reveal_focused_control(response: &egui::Response) {
@@ -121,9 +129,6 @@ pub struct Appearance {
     focus: Color32,
     input: Color32,
     input_border: Color32,
-    button_background: Color32,
-    button_hover: Color32,
-    button_hover_foreground: Color32,
 }
 
 impl Appearance {
@@ -138,51 +143,97 @@ impl Appearance {
             focus: color(theme, "app.focusBorder")?,
             input: color(theme, "panel.inputBackground")?,
             input_border: color(theme, "panel.inputBorder")?,
-            button_background: color(theme, "app.background")?,
-            button_hover: color(theme, "list.hoverBackground")?,
-            button_hover_foreground: color(theme, "list.foreground")?,
         })
     }
+}
 
-    fn buttons(&self, ui: &mut egui::Ui, outline: bool) {
-        ui.visuals_mut().override_text_color = None;
-        ui.spacing_mut().interact_size.y = ICON_BUTTON_SIZE;
-        let padding = BUTTON_PADDING + if outline { BORDER_WIDTH } else { 0.0 };
-        ui.spacing_mut().button_padding = egui::vec2(padding, 0.0);
-        let widgets = &mut ui.visuals_mut().widgets;
-        for (visuals, fill, foreground) in [
-            (
-                &mut widgets.inactive,
-                if outline {
-                    self.button_background
-                } else {
-                    Color32::TRANSPARENT
-                },
-                self.foreground,
-            ),
-            (
-                &mut widgets.hovered,
-                self.button_hover,
-                self.button_hover_foreground,
-            ),
-            (
-                &mut widgets.active,
-                self.button_hover,
-                self.button_hover_foreground,
-            ),
-        ] {
-            visuals.weak_bg_fill = fill;
-            visuals.bg_fill = fill;
-            visuals.bg_stroke = if outline {
-                Stroke::new(BORDER_WIDTH, self.border)
-            } else {
-                Stroke::NONE
-            };
-            visuals.fg_stroke.color = foreground;
-            visuals.corner_radius = BUTTON_RADIUS.into();
-            visuals.expansion = 0.0;
-        }
+struct TextBox {
+    font: FontId,
+    line_height: f32,
+    padding: egui::Vec2,
+    radius: f32,
+    fill: Color32,
+    foreground: Color32,
+    border: Option<Color32>,
+}
+
+impl TextBox {
+    fn inset(&self) -> egui::Vec2 {
+        let border = if self.border.is_some() {
+            BORDER_WIDTH
+        } else {
+            0.0
+        };
+        self.padding + egui::Vec2::splat(border)
     }
+
+    fn show(
+        &self,
+        ui: &mut egui::Ui,
+        text: String,
+        width: Option<f32>,
+        sense: egui::Sense,
+    ) -> egui::Response {
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            text.clone(),
+            self.font.clone(),
+            self.foreground,
+        );
+        for section in &mut job.sections {
+            section.format.line_height = Some(self.line_height);
+        }
+        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+        let inset = self.inset();
+        let size = egui::vec2(
+            width.unwrap_or(galley.size().x + inset.x * 2.0),
+            self.line_height + inset.y * 2.0,
+        );
+        let response = ui.allocate_response(size, sense);
+        let role = if sense.senses_click() {
+            egui::WidgetType::Button
+        } else {
+            egui::WidgetType::Label
+        };
+        response.widget_info(|| egui::WidgetInfo::labeled(role, response.enabled(), text.as_str()));
+        if ui.is_rect_visible(response.rect) {
+            ui.painter().rect(
+                response.rect,
+                self.radius,
+                self.fill,
+                self.border
+                    .map_or(Stroke::NONE, |color| Stroke::new(BORDER_WIDTH, color)),
+                egui::StrokeKind::Inside,
+            );
+            line_text::paint(
+                &ui.painter_at(response.rect),
+                egui::pos2(
+                    response.rect.left() + inset.x,
+                    response.rect.center().y - galley.size().y / 2.0,
+                ),
+                galley,
+                self.foreground,
+            );
+        }
+        response
+    }
+}
+
+fn small_text(text: impl Into<String>, color: Color32) -> RichText {
+    RichText::new(text)
+        .size(SMALL_FONT)
+        .line_height(Some(SMALL_LINE_HEIGHT))
+        .color(color)
+}
+
+fn detail_text(text: impl Into<String>, line_height: f32, color: Color32) -> RichText {
+    RichText::new(text)
+        .size(DETAIL_FONT)
+        .line_height(Some(line_height))
+        .color(color)
+}
+
+fn line(text: RichText) -> line_text::Label {
+    line_text::Label::new(text).show_tooltip_when_elided(false)
 }
 
 #[derive(Default)]
@@ -395,42 +446,38 @@ impl Editor {
         selected: bool,
         warning: bool,
     ) -> egui::Response {
-        ui.scope(|ui| {
-            self.appearance.buttons(ui, true);
-            let (fill, foreground, border) = match (selected, warning) {
-                (true, true) => (
-                    self.appearance.warning.gamma_multiply(BADGE_OPACITY),
-                    self.appearance.warning,
-                    self.appearance
-                        .warning
-                        .gamma_multiply(ACTIVE_WARNING_BORDER_OPACITY),
-                ),
-                (true, false) => (
-                    self.appearance.active,
-                    self.appearance.foreground,
-                    self.appearance.border,
-                ),
-                (false, _) => (
-                    Color32::TRANSPARENT,
-                    self.appearance.muted,
-                    self.appearance.border,
-                ),
-            };
-            ui.add(
-                egui::Button::new(
-                    RichText::new(text)
-                        .size(SMALL_FONT)
-                        .line_height(Some(SMALL_FONT * LINE_HEIGHT_RATIO))
-                        .color(foreground),
-                )
-                .small()
-                .min_size(egui::vec2(0.0, ICON_BUTTON_SIZE))
-                .corner_radius(PILL_RADIUS)
-                .fill(fill)
-                .stroke(Stroke::new(BORDER_WIDTH, border)),
-            )
-        })
-        .inner
+        let (fill, foreground, border) = match (selected, warning) {
+            (true, true) => (
+                self.appearance.warning.gamma_multiply(BADGE_OPACITY),
+                self.appearance.warning,
+                self.appearance
+                    .warning
+                    .gamma_multiply(ACTIVE_WARNING_BORDER_OPACITY),
+            ),
+            (true, false) => (
+                self.appearance.active,
+                self.appearance.foreground,
+                self.appearance.border,
+            ),
+            (false, _) => (
+                Color32::TRANSPARENT,
+                self.appearance.muted,
+                self.appearance.border,
+            ),
+        };
+        let pill = TextBox {
+            font: FontId::proportional(SMALL_FONT),
+            line_height: PILL_LINE_HEIGHT,
+            padding: PILL_PADDING,
+            radius: PILL_RADIUS,
+            fill,
+            foreground,
+            border: Some(border),
+        };
+        let response = pill.show(ui, text, None, egui::Sense::click());
+        let focus = self.appearance.focus;
+        ui_focus::paint_outline(ui, &response, response.rect, PILL_RADIUS, focus);
+        response
     }
 
     fn text_button(
@@ -452,18 +499,37 @@ impl Editor {
     }
 
     fn badge(&self, ui: &mut egui::Ui, text: String, color: Color32) {
-        egui::Frame::NONE
-            .fill(color.gamma_multiply(BADGE_OPACITY))
-            .corner_radius(ROW_RADIUS)
-            .inner_margin(egui::Margin::symmetric(BADGE_PADDING_X, BADGE_PADDING_Y))
-            .show(ui, |ui| {
-                ui.label(
-                    RichText::new(text)
-                        .size(DETAIL_FONT)
-                        .line_height(Some(DETAIL_FONT * LINE_HEIGHT_RATIO))
-                        .color(color),
-                );
-            });
+        TextBox {
+            font: FontId::proportional(DETAIL_FONT),
+            line_height: ROW_DETAIL_LINE_HEIGHT,
+            padding: BADGE_PADDING,
+            radius: RADIUS_SM,
+            fill: color.gamma_multiply(BADGE_OPACITY),
+            foreground: color,
+            border: None,
+        }
+        .show(ui, text, None, egui::Sense::hover());
+    }
+
+    fn caption(&self, key: &str, locale: &ResolvedLocale) -> RichText {
+        detail_text(
+            message(locale, key, &[]).to_uppercase(),
+            DETAIL_LINE_HEIGHT,
+            self.appearance.muted,
+        )
+        .extra_letter_spacing(WIDE_LETTER_SPACING)
+    }
+
+    fn capture_box(&self, font_size: f32, line_height: f32) -> TextBox {
+        TextBox {
+            font: FontId::monospace(font_size),
+            line_height,
+            padding: INPUT_PADDING,
+            radius: RADIUS_SM,
+            fill: self.appearance.active,
+            foreground: self.appearance.foreground,
+            border: Some(self.appearance.focus),
+        }
     }
 
     fn icon_button(
@@ -884,21 +950,19 @@ impl Editor {
             Id::new(("native-keybinding-focus-container", ui.ctx().viewport_id())),
             egui::Sense::focusable_noninteractive(),
         );
-        ui.visuals_mut().extreme_bg_color = self.appearance.input;
-        ui.visuals_mut().widgets.inactive.bg_stroke =
-            Stroke::new(1.0, self.appearance.input_border);
-        ui.visuals_mut().widgets.inactive.corner_radius = ROW_RADIUS.into();
+        ui.spacing_mut().scroll.fade.strength = 0.0;
         let mut closed = false;
         let dialog = ui.unique_id();
-        ui.horizontal(|ui| {
-            let title = ui.add(egui::Label::new(
-                RichText::new(message(locale, "settings.keymapEditorTitle", &[]))
-                    .size(TITLE_FONT)
-                    .strong(),
-            ));
-            ui_dialog::describe(ui, (dialog, egui::accesskit::Role::Dialog), &title, None);
-        });
-        ui.horizontal(|ui| {
+        let title = ui.add(line_text::Label::new(
+            RichText::new(message(locale, "settings.keymapEditorTitle", &[]))
+                .size(TITLE_FONT)
+                .line_height(Some(TITLE_FONT))
+                .family(font_families::semibold(ui)),
+        ));
+        ui_dialog::describe(ui, (dialog, egui::accesskit::Role::Dialog), &title, None);
+        let search_row = egui::vec2(ui.available_width(), input::height(BODY_LINE_HEIGHT));
+        let centered = Layout::left_to_right(Align::Center);
+        ui.allocate_ui_with_layout(search_row, centered, |ui| {
             ui.spacing_mut().item_spacing.x = SEARCH_GAP;
             let medium = font_families::medium(ui);
             let search_button_width = ui.fonts_mut(|fonts| {
@@ -921,11 +985,11 @@ impl Editor {
                     .as_ref()
                     .map(|binding| binding.label(self.is_mac))
                     .unwrap_or_else(|| message(locale, "settings.keymapCapturePrompt", &[]));
-                let capture = ui.add_sized(
-                    [width, 0.0],
-                    egui::Button::new(RichText::new(text).monospace())
-                        .fill(self.appearance.active)
-                        .stroke(Stroke::new(1.0, self.appearance.focus)),
+                let capture = self.capture_box(BODY_FONT, BODY_LINE_HEIGHT).show(
+                    ui,
+                    text,
+                    Some(width),
+                    egui::Sense::click(),
                 );
                 self.capture_focus = Some(capture.id);
                 register_focus_control(&mut self.focus_order, &capture);
@@ -937,16 +1001,22 @@ impl Editor {
                     memory.set_focus_lock_filter(capture.id, modal::FOCUS_FILTER)
                 });
             } else {
-                let response = ui.add_sized(
-                    [width, 0.0],
-                    egui::TextEdit::singleline(&mut self.query)
-                        .id_salt("native-keybinding-search")
-                        .font(egui::FontId::proportional(BODY_FONT))
-                        .margin(egui::Margin::symmetric(
-                            BUTTON_PADDING as i8,
-                            BADGE_PADDING_Y * 2,
-                        ))
-                        .hint_text(message(locale, "settings.keymapSearchPlaceholder", &[])),
+                let id = ui.make_persistent_id("native-keybinding-search");
+                let response = input::show(
+                    ui,
+                    width,
+                    PanelInput {
+                        placeholder: &message(locale, "settings.keymapSearchPlaceholder", &[]),
+                        font: FontId::proportional(BODY_FONT),
+                        line_height: BODY_LINE_HEIGHT,
+                        ..PanelInput::new(id, &mut self.query)
+                    },
+                    input::Colors {
+                        foreground: self.appearance.foreground,
+                        background: self.appearance.input,
+                        border: self.appearance.input_border,
+                        focus: self.appearance.focus,
+                    },
                 );
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(
@@ -997,8 +1067,12 @@ impl Editor {
         let unassigned_count = self.rows.iter().filter(|row| row.is_unassigned()).count();
         let mut conflicts_only = self.conflicts_only;
         let mut unassigned_only = self.unassigned_only;
+        let filter_row = egui::vec2(
+            ui.available_width(),
+            PILL_LINE_HEIGHT + (PILL_PADDING.y + BORDER_WIDTH) * 2.0,
+        );
         let filters = ui
-            .horizontal(|ui| {
+            .allocate_ui_with_layout(filter_row, centered, |ui| {
                 ui.spacing_mut().item_spacing.x = SEARCH_GAP;
                 let conflict_filter = self.filter_button(
                     ui,
@@ -1031,82 +1105,71 @@ impl Editor {
         register_focus_control(&mut self.focus_order, &filters.1);
         self.conflicts_only = conflicts_only;
         self.unassigned_only = unassigned_only;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = SEARCH_GAP;
-            ui.label(
-                RichText::new(message(locale, "settings.keymapInspectorTitle", &[]).to_uppercase())
-                    .size(DETAIL_FONT)
-                    .color(self.appearance.muted),
-            );
-            if self.context_keys.is_empty() {
-                ui.label(
-                    RichText::new(message(locale, "settings.keymapInspectorEmpty", &[]))
-                        .size(DETAIL_FONT)
-                        .color(self.appearance.muted),
-                );
-            }
-            for key in &self.context_keys {
-                egui::Frame::NONE
-                    .fill(self.appearance.active)
-                    .corner_radius(PILL_RADIUS)
-                    .inner_margin(egui::Margin::symmetric(BINDING_GAP as i8, BADGE_PADDING_Y))
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(*key)
-                                .monospace()
-                                .size(DETAIL_FONT)
-                                .line_height(Some(DETAIL_FONT * LINE_HEIGHT_RATIO))
-                                .color(self.appearance.foreground),
-                        );
-                    });
+        let chip = TextBox {
+            font: FontId::monospace(DETAIL_FONT),
+            line_height: DETAIL_LINE_HEIGHT,
+            padding: CHIP_PADDING,
+            radius: PILL_RADIUS,
+            fill: self.appearance.active,
+            foreground: self.appearance.foreground,
+            border: None,
+        };
+        ui.scope(|ui| {
+            ui.spacing_mut().interact_size.y = if self.context_keys.is_empty() {
+                DETAIL_LINE_HEIGHT
+            } else {
+                DETAIL_LINE_HEIGHT + chip.inset().y * 2.0
+            };
+            ui.spacing_mut().item_spacing = egui::Vec2::splat(SEARCH_GAP);
+            ui.horizontal_wrapped(|ui| {
+                let title = self.caption("settings.keymapInspectorTitle", locale);
+                ui.add(line(title).extend());
+                if self.context_keys.is_empty() {
+                    let empty = message(locale, "settings.keymapInspectorEmpty", &[]);
+                    let muted = self.appearance.muted;
+                    ui.add(line(detail_text(empty, DETAIL_LINE_HEIGHT, muted)).extend());
+                }
+                for key in &self.context_keys {
+                    chip.show(ui, (*key).to_owned(), None, egui::Sense::hover());
+                }
+            });
+        });
+        let columns = egui::vec2(ui.available_width(), DETAIL_LINE_HEIGHT);
+        ui.allocate_ui_with_layout(columns, centered, |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let [command, key, source] = [
+                "settings.keymapCommandColumn",
+                "settings.keymapKeyColumn",
+                "settings.keymapSourceColumn",
+            ]
+            .map(|key| self.caption(key, locale));
+            let trailing = [&key, &source]
+                .map(|text| {
+                    egui::WidgetText::from(text.clone())
+                        .into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Extend),
+                            f32::INFINITY,
+                            egui::FontSelection::Default,
+                        )
+                        .size()
+                        .x
+                })
+                .into_iter()
+                .sum::<f32>()
+                + ROW_CONTROL_GAP * 2.0
+                + f32::from(ROW_PADDING_X) * 2.0;
+            ui.add_space(f32::from(ROW_PADDING_X));
+            let command_size = egui::vec2((columns.x - trailing).max(0.0), DETAIL_LINE_HEIGHT);
+            ui.allocate_ui_with_layout(command_size, centered, |ui| {
+                ui.set_min_size(command_size);
+                ui.add(line(command).truncate());
+            });
+            for text in [key, source] {
+                ui.add_space(ROW_CONTROL_GAP);
+                ui.add(line(text).extend());
             }
         });
-        egui::Frame::NONE
-            .inner_margin(egui::Margin::symmetric(ROW_PADDING_X, 0))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = ROW_CONTROL_GAP;
-                    let key = message(locale, "settings.keymapKeyColumn", &[]).to_uppercase();
-                    let source = message(locale, "settings.keymapSourceColumn", &[]).to_uppercase();
-                    let widths = ui.fonts_mut(|fonts| {
-                        [key.clone(), source.clone()].map(|text| {
-                            fonts
-                                .layout_no_wrap(
-                                    text,
-                                    egui::FontId::proportional(DETAIL_FONT),
-                                    self.appearance.muted,
-                                )
-                                .size()
-                                .x
-                        })
-                    });
-                    let trailing_width = widths.iter().sum::<f32>() + ROW_CONTROL_GAP * 2.0;
-                    ui.add_sized(
-                        [
-                            (ui.available_width() - trailing_width).max(0.0),
-                            DETAIL_FONT * LINE_HEIGHT_RATIO,
-                        ],
-                        egui::Label::new(
-                            RichText::new(
-                                message(locale, "settings.keymapCommandColumn", &[]).to_uppercase(),
-                            )
-                            .size(DETAIL_FONT)
-                            .color(self.appearance.muted),
-                        )
-                        .truncate(),
-                    );
-                    for (text, width) in [key, source].into_iter().zip(widths) {
-                        ui.add_sized(
-                            [width, DETAIL_FONT * LINE_HEIGHT_RATIO],
-                            egui::Label::new(
-                                RichText::new(text)
-                                    .size(DETAIL_FONT)
-                                    .color(self.appearance.muted),
-                            ),
-                        );
-                    }
-                });
-            });
         let visible = self.visible_rows(locale, &conflicts);
         let displayed = visible
             .iter()
@@ -1142,12 +1205,16 @@ impl Editor {
             |ui| {
                 ui.spacing_mut().item_spacing.y = ROW_GAP;
                 if displayed.is_empty() {
-                    ui.label(
-                        RichText::new(message(locale, "settings.keymapNoResults", &[]))
-                            .size(SMALL_FONT)
-                            .color(self.appearance.muted),
-                    );
+                    let empty = message(locale, "settings.keymapNoResults", &[]);
+                    let style = ui_command_list::Empty::Compact;
+                    let rect = ui_command_list::empty(ui, &empty, style, self.appearance.muted);
+                    ui.interact(rect, ui.id().with("empty"), egui::Sense::hover())
+                        .widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &empty)
+                        });
+                    return;
                 }
+                ui.set_width((ui.available_width() - LIST_PADDING_RIGHT).max(0.0));
                 for (row, conflict) in &displayed {
                     let scope = egui::UiBuilder::new().id(Id::new((
                         "native-keybinding-row",
@@ -1227,8 +1294,9 @@ impl Editor {
             })
         };
         let mut binding_width = width(binding_text, egui::FontId::monospace(SMALL_FONT));
+        let capture_box = self.capture_box(SMALL_FONT, SMALL_LINE_HEIGHT);
         if pending.is_some() {
-            binding_width += (BUTTON_PADDING + BORDER_WIDTH) * 2.0;
+            binding_width += capture_box.inset().x * 2.0;
         }
         if matches!(pending, Some(Some(_))) {
             binding_width += BINDING_GAP * 2.0
@@ -1236,7 +1304,7 @@ impl Editor {
                     message(locale, "settings.keymapChordWaitingBadge", &[]),
                     egui::FontId::proportional(DETAIL_FONT),
                 )
-                + CONTROL_GAP * 2.0
+                + BADGE_PADDING.x * 2.0
                 + width(
                     message(locale, "settings.keymapChordConfirmSingle", &[]),
                     button_font.clone(),
@@ -1248,7 +1316,7 @@ impl Editor {
                     message(locale, "settings.keymapConflictBadge", &[]),
                     egui::FontId::proportional(DETAIL_FONT),
                 )
-                + CONTROL_GAP * 2.0;
+                + BADGE_PADDING.x * 2.0;
         }
         let source_width = width(
             message(locale, source, &[]),
@@ -1264,107 +1332,51 @@ impl Editor {
             - controls_width
             - ROW_CONTROL_GAP * 3.0)
             .max(0.0);
+        let label_height = SMALL_LINE_HEIGHT
+            + row
+                .when
+                .as_ref()
+                .map_or(0.0, |_| LABEL_GAP + ROW_DETAIL_LINE_HEIGHT)
+            + conflict.map_or(0.0, |_| LABEL_GAP + ICON_BUTTON_SIZE);
+        let binding_height = if pending.is_some() {
+            SMALL_LINE_HEIGHT + capture_box.inset().y * 2.0
+        } else if conflict.is_some() {
+            ROW_DETAIL_LINE_HEIGHT + BADGE_PADDING.y * 2.0
+        } else {
+            SMALL_LINE_HEIGHT
+        };
+        let centered = Layout::left_to_right(Align::Center);
         egui::Frame::NONE
-            .stroke(Stroke::new(1.0, self.appearance.border))
-            .corner_radius(ROW_RADIUS)
+            .stroke(Stroke::new(BORDER_WIDTH, self.appearance.border))
+            .corner_radius(RADIUS_SM)
             .inner_margin(egui::Margin::symmetric(ROW_PADDING_X, ROW_PADDING_Y))
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.x = ROW_CONTROL_GAP;
-                ui.horizontal(|ui| {
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(label_width, 0.0),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            ui.set_max_width(label_width);
-                            ui.spacing_mut().item_spacing.y = LABEL_GAP;
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(label(row, locale))
-                                        .size(SMALL_FONT)
-                                        .line_height(Some(SMALL_FONT * LINE_HEIGHT_RATIO)),
-                                )
-                                .truncate(),
-                            );
-                            if let Some(when) = &row.when {
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(when)
-                                            .monospace()
-                                            .size(DETAIL_FONT)
-                                            .line_height(Some(DETAIL_FONT * LINE_HEIGHT_RATIO))
-                                            .color(self.appearance.muted),
-                                    )
-                                    .truncate(),
-                                );
-                            }
-                            if let Some((id, text)) = conflict {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = CONTROL_GAP;
-                                    let unbind_label =
-                                        message(locale, "settings.keymapUnbind", &[]);
-                                    let medium = font_families::medium(ui);
-                                    let button_width = ui.fonts_mut(|fonts| {
-                                        fonts
-                                            .layout_no_wrap(
-                                                unbind_label.clone(),
-                                                egui::FontId::new(SMALL_FONT, medium),
-                                                self.appearance.foreground,
-                                            )
-                                            .size()
-                                            .x
-                                    }) + BUTTON_PADDING * 2.0;
-                                    let warning_width = (ui.available_width()
-                                        - Icon::Warning.size()
-                                        - button_width
-                                        - CONTROL_GAP * 2.0)
-                                        .max(0.0);
-                                    if let Some(image) =
-                                        self.icons.image(Icon::Warning, self.appearance.warning)
-                                    {
-                                        ui.add(image);
-                                    }
-                                    ui.add_sized(
-                                        [warning_width, 0.0],
-                                        egui::Label::new(
-                                            RichText::new(message(
-                                                locale,
-                                                "settings.keymapConflictWarning",
-                                                &[("action", text)],
-                                            ))
-                                            .size(SMALL_FONT)
-                                            .color(self.appearance.warning),
-                                        )
-                                        .truncate(),
-                                    );
-                                    let unbind = self.text_button(
-                                        ui,
-                                        row,
-                                        RowControlKind::ResolveConflict,
-                                        ui_button::Spec::new(
-                                            &unbind_label,
-                                            ui_button::Variant::Ghost,
-                                            ui_button::Size::Xs,
-                                        )
-                                        .color(Some(self.appearance.warning)),
-                                    );
-                                    self.register_row_control(
-                                        row,
-                                        RowControlKind::ResolveConflict,
-                                        &unbind,
-                                    );
-                                    if unbind.clicked() {
-                                        output.saves.push(self.overrides.unbind(id));
-                                    }
-                                });
-                            }
-                        },
-                    );
-                    ui.horizontal(|ui| {
+                let size = egui::vec2(
+                    ui.available_width(),
+                    label_height.max(binding_height).max(ICON_BUTTON_SIZE),
+                );
+                ui.allocate_ui_with_layout(size, centered, |ui| {
+                    ui.set_min_size(size);
+                    ui.spacing_mut().item_spacing.x = ROW_CONTROL_GAP;
+                    let label_size = egui::vec2(label_width, label_height);
+                    ui.allocate_ui_with_layout(label_size, Layout::top_down(Align::Min), |ui| {
+                        ui.set_min_size(label_size);
+                        ui.set_max_width(label_width);
+                        ui.spacing_mut().item_spacing.y = LABEL_GAP;
+                        let name = small_text(label(row, locale), self.appearance.foreground);
+                        ui.add(line(name).truncate());
+                        if let Some(when) = &row.when {
+                            let muted = self.appearance.muted;
+                            let when = detail_text(when, ROW_DETAIL_LINE_HEIGHT, muted);
+                            ui.add(line(when.monospace()).truncate());
+                        }
+                        if let Some(conflict) = conflict {
+                            self.conflict_line(ui, locale, row, conflict, output);
+                        }
+                    });
+                    let binding_size = egui::vec2(binding_width, binding_height);
+                    ui.allocate_ui_with_layout(binding_size, centered, |ui| {
                         ui.spacing_mut().item_spacing.x = BINDING_GAP;
-                        ui.spacing_mut().button_padding = egui::vec2(
-                            BUTTON_PADDING + BORDER_WIDTH,
-                            f32::from(BADGE_PADDING_Y) * 2.0 + BORDER_WIDTH,
-                        );
                         if let Some(first) = pending {
                             let text = first
                                 .as_ref()
@@ -1382,18 +1394,7 @@ impl Editor {
                             let capture = ui
                                 .scope_builder(control.scope(ui.ctx()), |ui| {
                                     self.prepare_row_focus(ui, &control);
-                                    ui.add(
-                                        egui::Button::new(
-                                            RichText::new(text)
-                                                .monospace()
-                                                .size(SMALL_FONT)
-                                                .line_height(Some(SMALL_FONT * LINE_HEIGHT_RATIO)),
-                                        )
-                                        .fill(self.appearance.active)
-                                        .stroke(Stroke::new(BORDER_WIDTH, self.appearance.focus))
-                                        .corner_radius(ROW_RADIUS)
-                                        .min_size(egui::vec2(0.0, CAPTURE_HEIGHT)),
-                                    )
+                                    capture_box.show(ui, text, None, egui::Sense::click())
                                 })
                                 .inner;
                             self.capture_focus = Some(capture.id);
@@ -1439,13 +1440,7 @@ impl Editor {
                             } else {
                                 self.appearance.foreground
                             };
-                            ui.label(
-                                RichText::new(assigned)
-                                    .monospace()
-                                    .size(SMALL_FONT)
-                                    .line_height(Some(SMALL_FONT * LINE_HEIGHT_RATIO))
-                                    .color(color),
-                            );
+                            ui.add(line(small_text(assigned, color).monospace()).extend());
                             if conflict.is_some() {
                                 self.badge(
                                     ui,
@@ -1455,13 +1450,10 @@ impl Editor {
                             }
                         }
                     });
-                    ui.label(
-                        RichText::new(message(locale, source, &[]))
-                            .size(SMALL_FONT)
-                            .line_height(Some(SMALL_FONT * LINE_HEIGHT_RATIO))
-                            .color(self.appearance.muted),
-                    );
-                    ui.horizontal(|ui| {
+                    let source = small_text(message(locale, source, &[]), self.appearance.muted);
+                    ui.add(line(source).extend());
+                    let controls_size = egui::vec2(controls_width, ICON_BUTTON_SIZE);
+                    ui.allocate_ui_with_layout(controls_size, centered, |ui| {
                         ui.spacing_mut().item_spacing.x = CONTROL_GAP;
                         let change = self.text_button(
                             ui,
@@ -1518,6 +1510,63 @@ impl Editor {
                     });
                 });
             });
+    }
+
+    fn conflict_line(
+        &mut self,
+        ui: &mut egui::Ui,
+        locale: &ResolvedLocale,
+        row: &Row,
+        (id, action): &(String, String),
+        output: &mut Output,
+    ) {
+        let size = egui::vec2(ui.available_width(), ICON_BUTTON_SIZE);
+        let centered = Layout::left_to_right(Align::Center);
+        ui.allocate_ui_with_layout(size, centered, |ui| {
+            ui.spacing_mut().item_spacing.x = CONTROL_GAP;
+            let warning = self.appearance.warning;
+            let unbind = message(locale, "settings.keymapUnbind", &[]);
+            let action = [("action", action.as_str())];
+            let text = message(locale, "settings.keymapConflictWarning", &action);
+            let medium = font_families::medium(ui);
+            let [text_width, unbind_width] = ui.fonts_mut(|fonts| {
+                [
+                    (text.clone(), FontId::proportional(SMALL_FONT)),
+                    (unbind.clone(), FontId::new(SMALL_FONT, medium)),
+                ]
+                .map(|(text, font)| fonts.layout_no_wrap(text, font, warning).size().x)
+            });
+            let available = (size.x
+                - Icon::Warning.size()
+                - unbind_width
+                - BUTTON_PADDING * 2.0
+                - CONTROL_GAP * 2.0)
+                .max(0.0);
+            if let Some(image) = self.icons.image(Icon::Warning, warning) {
+                ui.add(image);
+            }
+            let text = line(small_text(text, warning));
+            if text_width <= available {
+                ui.add(text.extend());
+            } else {
+                let text_size = egui::vec2(available, SMALL_LINE_HEIGHT);
+                ui.allocate_ui_with_layout(text_size, centered, |ui| {
+                    ui.set_min_size(text_size);
+                    ui.add(text.truncate());
+                });
+            }
+            let resolve = self.text_button(
+                ui,
+                row,
+                RowControlKind::ResolveConflict,
+                ui_button::Spec::new(&unbind, ui_button::Variant::Ghost, ui_button::Size::Xs)
+                    .color(Some(warning)),
+            );
+            self.register_row_control(row, RowControlKind::ResolveConflict, &resolve);
+            if resolve.clicked() {
+                output.saves.push(self.overrides.unbind(id));
+            }
+        });
     }
 }
 
