@@ -2,6 +2,8 @@
 pub mod auto_closing;
 #[path = "auto-indent.rs"]
 mod auto_indent;
+#[path = "auto-whitespace.rs"]
+mod auto_whitespace;
 #[path = "bracket-model.rs"]
 pub mod bracket_model;
 #[path = "bracket-navigation.rs"]

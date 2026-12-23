@@ -296,8 +296,12 @@ pub fn run(
         .get(view)
         .ok_or(EditorError::NotFound)?
         .selection;
-    let head = selection.selections[selection.primary].head;
+    let Selection { anchor, head } = selection.selections[selection.primary];
     store.request_selection_reveal(view, head..head, false)?;
-    let inserted = replacement.bytes.start;
+    let inserted = if replacement.selects_value {
+        anchor
+    } else {
+        head - replacement.caret_bytes
+    };
     Ok(Some(inserted..inserted + replacement.value.len()))
 }

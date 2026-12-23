@@ -342,6 +342,98 @@ fn 실제_app은_찾기_창이_열린_채_본문에_초점이_있어도_escape�
 }
 
 #[test]
+fn 실제_app은_찾기_창이_열린_채_본문에서_누른_찾기_키를_모두_실행한다() {
+    const SELECTED_WORD: std::ops::Range<usize> = 20..24;
+    let mut scene = Scene::new("foo one\nfoo two\nfoo last\n");
+    let view = scene.view;
+    let body = crate::editor_context_menu::body(&scene.context, view).unwrap();
+    let focus_body = |scene: &mut Scene| {
+        scene
+            .context
+            .memory_mut(|memory| memory.request_focus(body));
+        scene.settle();
+    };
+    let selected = |scene: &mut Scene| {
+        let store = &scene.application().store;
+        let selection = &store.views().get(view).unwrap().selection;
+        let primary = selection.selections[selection.primary];
+        (primary.anchor, primary.head)
+    };
+    let content = |scene: &mut Scene| {
+        let store = &scene.application().store;
+        let document = store.views().get(view).unwrap().document;
+        store
+            .documents()
+            .snapshot(document)
+            .unwrap()
+            .rope
+            .to_string()
+    };
+    scene.press(egui::Key::F, REPLACE);
+    scene.frame(vec![egui::Event::Text("foo".into())]);
+    scene.settle();
+    focus_body(&mut scene);
+    scene
+        .application()
+        .editor_state
+        .editor_find
+        .get_mut(&view)
+        .unwrap()
+        .replacement = "bar".into();
+    assert_eq!(selected(&mut scene), (0, 3));
+    scene.press(egui::Key::G, COMMAND);
+    assert_eq!(selected(&mut scene), (8, 11));
+    scene.press(egui::Key::G, COMMAND | egui::Modifiers::SHIFT);
+    assert_eq!(selected(&mut scene), (0, 3));
+    scene.press(egui::Key::Num1, COMMAND | egui::Modifiers::SHIFT);
+    assert_eq!(content(&mut scene), "bar one\nfoo two\nfoo last\n");
+    scene.press(egui::Key::Enter, REPLACE);
+    assert_eq!(content(&mut scene), "bar one\nbar two\nbar last\n");
+    scene.select(SELECTED_WORD.start, SELECTED_WORD.end);
+    focus_body(&mut scene);
+    scene.press(egui::Key::E, COMMAND);
+    assert_eq!(
+        scene.application().editor_state.editor_find[&view].search,
+        "last"
+    );
+    assert!(
+        scene.context.memory(|memory| memory.has_focus(body)),
+        "⌘E는 초점을 옮기지 않습니다"
+    );
+    scene.press(egui::Key::F, COMMAND);
+    scene.frame(vec![egui::Event::Text("two".into())]);
+    scene.settle();
+    assert_eq!(
+        scene.application().editor_state.editor_find[&view].search,
+        "two"
+    );
+    assert_eq!(content(&mut scene), "bar one\nbar two\nbar last\n");
+}
+
+#[test]
+fn 실제_app에서_바꾸기를_열면_원본처럼_선택이_한_줄_안일_때만_바꾸기_칸에_초점을_준다() {
+    for (selected, search, replacement) in [
+        ((0, 8), "typed", ""),
+        ((0, 13), "typed", ""),
+        ((4, 7), "one", "typed"),
+        ((0, 0), "typed", ""),
+    ] {
+        let mut scene = Scene::new("foo one\nfoo two\n");
+        let view = scene.view;
+        scene.select(selected.0, selected.1);
+        scene.press(egui::Key::F, REPLACE);
+        scene.frame(vec![egui::Event::Text("typed".into())]);
+        scene.settle();
+        let find = &scene.application().editor_state.editor_find[&view];
+        assert_eq!(
+            (find.search.as_str(), find.replacement.as_str()),
+            (search, replacement),
+            "{selected:?}"
+        );
+    }
+}
+
+#[test]
 fn 실제_app은_찾기_창과_제안_목록이_함께_열려_있으면_원본처럼_escape로_제안_목록부터_닫는다() {
     const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
     let mut scene = Scene::new(&lines());

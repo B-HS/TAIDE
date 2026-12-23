@@ -1,0 +1,1135 @@
+[
+  {
+    "name": "커서 뒤에서 줄 나누기",
+    "language": "plaintext",
+    "content": "    abc\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+O",
+        "content": "    abc\n    \n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+O",
+        "content": "    abc\n    \n\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "    abc1\n\n\n",
+        "selections": [
+          [
+            8,
+            8
+          ]
+        ]
+      },
+      {
+        "key": "cmd+Z",
+        "content": "    abc\n    \n\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "cmd+Z",
+        "content": "    abc\n    \n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "줄 가운데에서 나누기",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            19,
+            19
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            19,
+            19
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+O",
+        "content": "hello world\n    sec\n    ond line\nthird\n",
+        "selections": [
+          [
+            19,
+            19
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "hello world\n    sec1\n    ond line\nthird\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "선택을 덮어쓰며 나누기",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            2,
+            8
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            2,
+            8
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+O",
+        "content": "he\nrld\n    second line\nthird\n",
+        "selections": [
+          [
+            2,
+            2
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "he1\nrld\n    second line\nthird\n",
+        "selections": [
+          [
+            3,
+            3
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "여러 커서에서 나누기",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            5,
+            5
+          ],
+          [
+            22,
+            22
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            5,
+            5
+          ],
+          [
+            22,
+            22
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+O",
+        "content": "hello\n world\n    second\n     line\nthird\n",
+        "selections": [
+          [
+            5,
+            5
+          ],
+          [
+            23,
+            23
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "hello1\n world\n    second1\n     line\nthird\n",
+        "selections": [
+          [
+            6,
+            6
+          ],
+          [
+            25,
+            25
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "자동 들여쓰기 줄에서 나누기",
+    "language": "plaintext",
+    "content": "    abc\n",
+    "steps": [
+      {
+        "select": [
+          [
+            7,
+            7
+          ]
+        ],
+        "content": "    abc\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "Enter",
+        "content": "    abc\n    \n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+O",
+        "content": "    abc\n\n    \n",
+        "selections": [
+          [
+            8,
+            8
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "    abc\n1\n\n",
+        "selections": [
+          [
+            9,
+            9
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "⌃A",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            20,
+            20
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+A",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+A",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "hello world\n1    second line\nthird\n",
+        "selections": [
+          [
+            13,
+            13
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "⇧⌃A",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            20,
+            20
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+shift+A",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            20,
+            12
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "hello world\n1nd line\nthird\n",
+        "selections": [
+          [
+            13,
+            13
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "⌃E",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            13,
+            13
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            13,
+            13
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+E",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            27,
+            27
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+E",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            27,
+            27
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "hello world\n    second line1\nthird\n",
+        "selections": [
+          [
+            28,
+            28
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "⇧⌃E",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            20,
+            20
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+shift+E",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            20,
+            27
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "hello world\n    seco1\nthird\n",
+        "selections": [
+          [
+            21,
+            21
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "⌃B",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            13,
+            13
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            13,
+            13
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+B",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+B",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            11,
+            11
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+B",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            10,
+            10
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "hello worl1d\n    second line\nthird\n",
+        "selections": [
+          [
+            11,
+            11
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "⌃F",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            10,
+            10
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            10,
+            10
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+F",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            11,
+            11
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+F",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+F",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            13,
+            13
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "hello world\n 1   second line\nthird\n",
+        "selections": [
+          [
+            14,
+            14
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "⌃N",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            8,
+            8
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            8,
+            8
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+N",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+N",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            33,
+            33
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "hello world\n    second line\nthird1\n",
+        "selections": [
+          [
+            34,
+            34
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "⌃P",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            31,
+            31
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            31,
+            31
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+P",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            15,
+            15
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+P",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            3,
+            3
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "hel1lo world\n    second line\nthird\n",
+        "selections": [
+          [
+            4,
+            4
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "⌃D",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            10,
+            10
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            10,
+            10
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+D",
+        "content": "hello worl\n    second line\nthird\n",
+        "selections": [
+          [
+            10,
+            10
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+D",
+        "content": "hello worl    second line\nthird\n",
+        "selections": [
+          [
+            10,
+            10
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+D",
+        "content": "hello worl   second line\nthird\n",
+        "selections": [
+          [
+            10,
+            10
+          ]
+        ]
+      },
+      {
+        "key": "cmd+Z",
+        "content": "hello worl\n    second line\nthird\n",
+        "selections": [
+          [
+            10,
+            10
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "⌃H",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            17,
+            17
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            17,
+            17
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+H",
+        "content": "hello world\n    econd line\nthird\n",
+        "selections": [
+          [
+            16,
+            16
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+H",
+        "content": "hello world\necond line\nthird\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+H",
+        "content": "hello worldecond line\nthird\n",
+        "selections": [
+          [
+            11,
+            11
+          ]
+        ]
+      },
+      {
+        "key": "cmd+Z",
+        "content": "hello world\necond line\nthird\n",
+        "selections": [
+          [
+            12,
+            12
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "⌃Backspace와 ⌃Delete",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            8,
+            8
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            8,
+            8
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+Backspace",
+        "content": "hello wrld\n    second line\nthird\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+Delete",
+        "content": "hello wld\n    second line\nthird\n",
+        "selections": [
+          [
+            7,
+            7
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "선택에서 ⌃B",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            3,
+            8
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            3,
+            8
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+B",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            3,
+            3
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "선택에서 ⌃F",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            8,
+            3
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            8,
+            3
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+F",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            8,
+            8
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "선택에서 ⌃N과 ⌃P",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            3,
+            8
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            3,
+            8
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+N",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      },
+      {
+        "select": [
+          [
+            13,
+            20
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            13,
+            20
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+P",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            1,
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "여러 커서의 ⌃A와 ⌃E",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            3,
+            3
+          ],
+          [
+            20,
+            20
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            3,
+            3
+          ],
+          [
+            20,
+            20
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+E",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            11,
+            11
+          ],
+          [
+            27,
+            27
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+A",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            0,
+            0
+          ],
+          [
+            12,
+            12
+          ]
+        ]
+      },
+      {
+        "text": "1",
+        "content": "1hello world\n1    second line\nthird\n",
+        "selections": [
+          [
+            1,
+            1
+          ],
+          [
+            14,
+            14
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "⇧와 함께 누른 ⌃B ⌃F ⌃N ⌃P",
+    "language": "plaintext",
+    "content": "hello world\n    second line\nthird\n",
+    "steps": [
+      {
+        "select": [
+          [
+            20,
+            20
+          ]
+        ],
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+shift+B",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+shift+F",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+shift+N",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+shift+P",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+shift+D",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+shift+H",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      },
+      {
+        "key": "ctrl+shift+O",
+        "content": "hello world\n    second line\nthird\n",
+        "selections": [
+          [
+            20,
+            20
+          ]
+        ]
+      }
+    ]
+  }
+]

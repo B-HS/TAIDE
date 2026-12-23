@@ -3,7 +3,8 @@ use lsp_types::{
     SymbolKind, SymbolTag, Uri,
 };
 use taide_model::ids::TabId;
-use taide_native_editor::document::{Edit, EditorError, UndoGroup};
+use taide_native_editor::change_journal::MAX_JOURNAL_ENTRIES;
+use taide_native_editor::document::{DocumentId, Edit, EditorError, UndoGroup};
 use taide_native_editor::document_symbols::DocumentSymbols;
 use taide_native_editor::store::{EditorLimits, EditorStore, Transaction};
 
@@ -202,4 +203,98 @@ fn 잘못된_선택과_surrogate_중간은_거절하고_편집_언어_신원_교
         )
         .unwrap();
     assert!(!model.describes(&store.documents().snapshot(id).unwrap()));
+}
+
+fn edit(store: &mut EditorStore, document: DocumentId, edits: &[(std::ops::Range<usize>, &str)]) {
+    let revision = store.documents().snapshot(document).unwrap().revision;
+    store
+        .apply(
+            document,
+            Transaction {
+                revision,
+                edits: edits
+                    .iter()
+                    .map(|(bytes, text)| Edit {
+                        bytes: bytes.clone(),
+                        text: (*text).into(),
+                    })
+                    .collect(),
+                group: UndoGroup(revision),
+                origin: None,
+                selection_after: None,
+            },
+        )
+        .unwrap();
+}
+
+#[test]
+fn 편집을_따라간_심볼은_그_편집만큼_옮겨지고_가장자리에_친_글은_품지_않는다() {
+    type Edits = &'static [(std::ops::Range<usize>, &'static str)];
+    let cases: [(&[Edits], &str, usize); 9] = [
+        (&[&[(0..0, "// note\n")]], "method", 20),
+        (&[&[(14..14, "x")]], "mexthod", 12),
+        (&[&[(12..12, "y")]], "method", 13),
+        (&[&[(18..18, "z")]], "method", 12),
+        (&[&[(13..20, "")]], "m", 12),
+        (&[&[(6..20, "")]], "", 6),
+        (
+            &[&[(0..5, "impl"), (12..13, "M"), (19..19, "    ")]],
+            "Method",
+            11,
+        ),
+        (
+            &[&[(0..0, "a")], &[(0..0, "b\n")], &[(15..15, "c")]],
+            "method",
+            16,
+        ),
+        (&[&[(0..33, "\u{ac00}\u{b098}\u{b2e4}")]], "", 9),
+    ];
+    for (steps, name, start) in cases {
+        let (mut store, id) = fixture();
+        let before = store.documents().snapshot(id).unwrap();
+        let mut model =
+            DocumentSymbols::new(&before, &URI.parse::<Uri>().unwrap(), Some(response())).unwrap();
+        for edits in steps {
+            edit(&mut store, id, edits);
+        }
+        let after = store.documents().snapshot(id).unwrap();
+        assert!(!model.locates(&after) && model.belongs_to(&after));
+        model.follow(
+            store.changes_since(id, model.located_revision()).unwrap(),
+            &after,
+        );
+        assert!(model.locates(&after), "{steps:?}");
+        assert!(!model.locates(&before) && !model.describes(&after));
+        let selection = model.symbols()[1].selection.clone();
+        assert_eq!(selection.start, start, "{steps:?}");
+        assert_eq!(after.rope.byte_slice(selection).to_string(), name);
+        for symbol in model.symbols() {
+            assert!(
+                symbol.bytes.start <= symbol.selection.start
+                    && symbol.selection.end <= symbol.bytes.end
+                    && symbol.bytes.end <= after.rope.len_bytes(),
+                "{steps:?}: {symbol:?}"
+            );
+            after.rope.byte_slice(symbol.bytes.clone());
+        }
+    }
+}
+
+#[test]
+fn 기록에_남지_않은_편집은_따라가지_않고_이전_위치를_둔다() {
+    let (mut store, id) = fixture();
+    let before = store.documents().snapshot(id).unwrap();
+    let mut model =
+        DocumentSymbols::new(&before, &URI.parse::<Uri>().unwrap(), Some(response())).unwrap();
+    let answered = model.clone();
+    for _ in 0..=MAX_JOURNAL_ENTRIES {
+        edit(&mut store, id, &[(0..0, "x")]);
+    }
+    let after = store.documents().snapshot(id).unwrap();
+    model.follow(
+        store.changes_since(id, model.located_revision()).unwrap(),
+        &after,
+    );
+    assert_eq!(model, answered);
+    assert!(!model.locates(&after) && model.belongs_to(&after));
 }

@@ -505,6 +505,18 @@ impl RowText {
         }
     }
 
+    /// Where the room of the character at `index` starts in the row's `galley`, left of the space
+    /// that leads a swatch or a hint padding.
+    pub(crate) fn leading_edge(&self, galley: &Galley, index: usize) -> f32 {
+        let space = self
+            .hint_formats
+            .get(index)
+            .copied()
+            .flatten()
+            .map_or(0.0, |format| format.spacing);
+        galley.pos_from_cursor(CCursor::new(index)).left() - space
+    }
+
     /// The display characters of the color decorators with their colors.
     pub(crate) fn swatch_chars(&self) -> impl Iterator<Item = (usize, [u8; 4])> + '_ {
         self.swatches
@@ -532,8 +544,8 @@ impl RowText {
             {
                 end += 1;
             }
-            let left = origin.x + galley.pos_from_cursor(CCursor::new(first)).left();
-            let right = origin.x + galley.pos_from_cursor(CCursor::new(end)).left();
+            let left = origin.x + self.leading_edge(galley, first);
+            let right = origin.x + self.leading_edge(galley, end);
             let rect = Rect::from_min_max(
                 pos2(left, origin.y + galley.rect.top()),
                 pos2(right, origin.y + galley.rect.bottom()),
@@ -731,7 +743,7 @@ impl RowText {
                         self.underline_colors.get(index).copied().flatten()
                     };
                     LayoutSection {
-                        leading_space: 0.0,
+                        leading_space: hint_format.map_or(0.0, |format| format.spacing),
                         byte_range: text_byte(section.chars.start)..text_byte(section.chars.end),
                         format: TextFormat {
                             background: hint_format.map_or_else(
@@ -749,7 +761,6 @@ impl RowText {
                                 },
                                 |format| format.background,
                             ),
-                            extra_letter_spacing: hint_format.map_or(0.0, |format| format.spacing),
                             italics: font_style.is_italic,
                             underline: underline.map_or_else(
                                 || decoration(font_style.is_underlined),

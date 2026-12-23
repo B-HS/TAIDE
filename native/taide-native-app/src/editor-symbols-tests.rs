@@ -6,6 +6,10 @@ const BYTE_LIMIT: usize = 4096;
 const PATH: &str = "/synthetic/symbols.rs";
 
 fn fixture() -> (EditorStore, DocumentId, ProjectId) {
+    fixture_with(true)
+}
+
+fn fixture_with(read_only: bool) -> (EditorStore, DocumentId, ProjectId) {
     let mut store = EditorStore::new(EditorLimits {
         max_documents: 2,
         max_views: 2,
@@ -24,7 +28,7 @@ fn fixture() -> (EditorStore, DocumentId, ProjectId) {
                 line_count: 3,
                 language_id: "rust".into(),
                 tier: FileSizeTier::Normal,
-                read_only: true,
+                read_only,
                 encoding_lossy: false,
                 modified_ms: 0.0,
                 editor_config: Default::default(),
@@ -447,4 +451,157 @@ fn 두_프로젝트의_같은_문서_요청은_서로를_취소하거나_섞지_
             .position(&first_project, &snapshot, second.generation, 0)
             .is_none()
     );
+}
+
+fn insert(store: &mut EditorStore, id: DocumentId, byte: usize, text: &str) {
+    let revision = store.documents().snapshot(id).unwrap().revision;
+    store
+        .apply(
+            id,
+            taide_native_editor::store::Transaction {
+                revision,
+                edits: vec![taide_native_editor::document::Edit {
+                    bytes: byte..byte,
+                    text: text.into(),
+                }],
+                group: taide_native_editor::document::UndoGroup(revision),
+                origin: None,
+                selection_after: None,
+            },
+        )
+        .unwrap();
+}
+
+fn names<'a>(
+    state: &'a State,
+    project: &ProjectId,
+    snapshot: &DocumentSnapshot,
+) -> Option<Vec<&'a str>> {
+    let index = state.palette(Some(project), Some(snapshot));
+    Some(
+        index
+            .entries?
+            .iter()
+            .map(|symbol| symbol.name.as_str())
+            .collect(),
+    )
+}
+
+#[test]
+fn 고치는_동안_이전_심볼을_편집만큼_옮겨_보이고_새_회신은_세대를_바꾸며_실패하면_비운다() {
+    let (mut store, id, project) = fixture_with(false);
+    let before = store.documents().snapshot(id).unwrap();
+    let now = Instant::now();
+    let mut state = State::default();
+    let first = state
+        .observe(&project, before.clone(), HashSet::new(), now)
+        .unwrap();
+    state
+        .accept(
+            &first,
+            &before,
+            HashSet::new(),
+            Ok(response(None, model(&before))),
+        )
+        .unwrap();
+    insert(&mut store, id, 0, "// \u{ac00}\n");
+    let edited = store.documents().snapshot(id).unwrap();
+    assert_eq!(names(&state, &project, &edited).unwrap(), ["Class"]);
+    assert!(
+        state
+            .position(&project, &edited, first.generation, 0)
+            .is_none(),
+        "a symbol the edits have not moved yet must not navigate"
+    );
+    state.follow(&store);
+    assert!(
+        state
+            .observe(&project, edited.clone(), HashSet::new(), now)
+            .is_none()
+    );
+    assert_eq!(names(&state, &project, &edited).unwrap(), ["Class"]);
+    let position = state
+        .position(&project, &edited, first.generation, 0)
+        .unwrap();
+    assert_eq!((position.line, position.column), (3.0, 5.0));
+    assert!(state.sticky(&project, &edited).is_none());
+    let second = state
+        .observe(
+            &project,
+            edited.clone(),
+            HashSet::new(),
+            now + REFRESH_DEBOUNCE,
+        )
+        .unwrap();
+    let pending = state.palette(Some(&project), Some(&edited));
+    assert!(pending.is_pending);
+    assert_eq!(pending.generation, first.generation);
+    assert_eq!(names(&state, &project, &edited).unwrap(), ["Class"]);
+    let mut moved = DocumentSymbols::clone(&model(&before));
+    moved.follow(store.changes_since(id, before.revision).unwrap(), &edited);
+    let answer = DocumentSymbols::from_symbols(&edited, moved.symbols().to_vec()).unwrap();
+    state
+        .accept(
+            &second,
+            &edited,
+            HashSet::new(),
+            Ok(response(None, Arc::new(answer))),
+        )
+        .unwrap();
+    let refreshed = state.palette(Some(&project), Some(&edited));
+    assert!(!refreshed.is_pending);
+    assert_eq!(refreshed.generation, second.generation);
+    assert!(
+        state
+            .position(&project, &edited, first.generation, 0)
+            .is_none()
+    );
+
+    insert(&mut store, id, 0, "x");
+    state.follow(&store);
+    let failed = store.documents().snapshot(id).unwrap();
+    assert!(
+        state
+            .observe(&project, failed.clone(), HashSet::new(), now)
+            .is_none()
+    );
+    let third = state
+        .observe(
+            &project,
+            failed.clone(),
+            HashSet::new(),
+            now + REFRESH_DEBOUNCE,
+        )
+        .unwrap();
+    assert!(
+        state
+            .accept(
+                &third,
+                &failed,
+                HashSet::new(),
+                Err(Failure::MalformedRequest)
+            )
+            .is_err()
+    );
+    assert_eq!(names(&state, &project, &failed), None);
+}
+
+#[test]
+fn 내장_심볼도_새_결과가_올_때까지_편집만큼_옮겨_보이고_언어가_바뀌면_비운다() {
+    let (mut store, id, project) = fixture_with(false);
+    let before = store.documents().snapshot(id).unwrap();
+    let mut state = State::default();
+    state.install_builtin(&before, model(&before)).unwrap();
+    let generation = state.palette(Some(&project), Some(&before)).generation;
+    insert(&mut store, id, 0, "\n");
+    state.follow(&store);
+    let edited = store.documents().snapshot(id).unwrap();
+    assert_eq!(names(&state, &project, &edited).unwrap(), ["Class"]);
+    let position = state.position(&project, &edited, generation, 0).unwrap();
+    assert_eq!((position.line, position.column), (3.0, 5.0));
+    assert!(state.palette(Some(&project), Some(&edited)).is_pending);
+    assert!(state.builtin_model(&edited).is_none());
+    let mut other = edited.clone();
+    other.metadata.language_id = "css".into();
+    assert_eq!(names(&state, &project, &other), None);
 }

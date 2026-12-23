@@ -38,9 +38,16 @@ pub enum Motion {
     Right,
     WordLeft,
     WordRight,
-    Vertical { lines: isize, tab_size: u32 },
+    Vertical {
+        lines: isize,
+        tab_size: u32,
+    },
     LineStart,
     LineEnd,
+    /// The first column of the document line, past any indentation and soft wraps.
+    DocumentLineStart,
+    /// The end of the document line, whichever wrapped row the caret is in.
+    DocumentLineEnd,
     DocumentStart,
     DocumentEnd,
 }
@@ -117,10 +124,38 @@ pub(crate) enum Mark {
     Anchored { offset: usize, line_start: usize },
 }
 
+/// Which side of a line break the caret ends up on.
+#[derive(Clone, Copy)]
+pub(crate) enum LineBreakCaret {
+    After,
+    Before,
+}
+
+impl LineBreakCaret {
+    pub(crate) fn mark(self, edit: usize, bytes: usize) -> Mark {
+        match self {
+            Self::After => Mark::BeforeEditEnd { edit, bytes },
+            Self::Before => Mark::InEdit { edit, bytes: 0 },
+        }
+    }
+
+    pub(crate) fn step(self) -> Step {
+        match self {
+            Self::After => Step {
+                operation: EditOperation::TypingOther,
+                stop_before: true,
+                stop_after: false,
+            },
+            Self::Before => SEPARATE_STEP,
+        }
+    }
+}
+
 pub(crate) struct Plan {
     edits: Vec<Edit>,
     pub(crate) marks: Vec<(Mark, Mark)>,
     primary: usize,
+    indented: Vec<usize>,
 }
 
 impl Plan {
@@ -144,7 +179,17 @@ impl Plan {
                 })
                 .collect(),
             primary: selection.primary,
+            indented: Vec::new(),
         }
+    }
+
+    /// Notes that the editor chose the whitespace `edit` inserts.
+    pub(crate) fn mark_indentation(&mut self, edit: usize) {
+        self.indented.push(self.edits[edit].bytes.start);
+    }
+
+    pub(crate) fn indented(&self) -> Vec<usize> {
+        self.indented.clone()
     }
 
     pub(crate) fn edit(&mut self, bytes: Range<usize>, text: String) -> Option<usize> {
@@ -170,6 +215,13 @@ impl Plan {
 
     pub(crate) fn replace(&mut self, index: usize, bytes: Range<usize>, text: String) {
         if let Some(edit) = self.edit(bytes, text) {
+            self.marks[index] = (Mark::AfterEdit(edit), Mark::AfterEdit(edit));
+        }
+    }
+
+    fn indent(&mut self, index: usize, bytes: Range<usize>, text: String) {
+        if let Some(edit) = self.edit(bytes, text) {
+            self.mark_indentation(edit);
             self.marks[index] = (Mark::AfterEdit(edit), Mark::AfterEdit(edit));
         }
     }
@@ -856,6 +908,16 @@ pub(crate) fn apply_step(
     transaction: Option<Transaction>,
     step: Step,
 ) -> Result<bool, EditorError> {
+    apply_indenting_step(store, view, transaction, step, &[])
+}
+
+pub(crate) fn apply_indenting_step(
+    store: &mut EditorStore,
+    view: ViewId,
+    transaction: Option<Transaction>,
+    step: Step,
+    indented: &[usize],
+) -> Result<bool, EditorError> {
     let (current, document) = view_document(store, view)?;
     let continued = current
         .edit_run
@@ -871,12 +933,13 @@ pub(crate) fn apply_step(
         store.break_undo_group(document.id)?;
     }
     let revision = match transaction {
-        Some(transaction) => store.apply(
+        Some(transaction) => store.apply_indenting(
             document.id,
             Transaction {
                 group,
                 ..transaction
             },
+            indented,
         )?,
         None => document.revision,
     };
@@ -1086,6 +1149,14 @@ fn move_selection_across(
                 Motion::WordRight => (word_right_target(&document, head), false),
                 Motion::LineStart => (row_start_target(&document, display, head, head_row), false),
                 Motion::LineEnd => row_end_target(&document, display, head, head_row),
+                Motion::DocumentLineStart => {
+                    let line = document.rope.byte_to_line(head);
+                    (document.rope.line_to_byte(line), false)
+                }
+                Motion::DocumentLineEnd => {
+                    let line = document.rope.byte_to_line(head);
+                    (line_content_range(&document, line).end, false)
+                }
                 Motion::DocumentStart => (0, false),
                 Motion::DocumentEnd => (document.rope.len_bytes(), false),
                 Motion::Vertical { lines, tab_size } => {
@@ -1469,6 +1540,25 @@ pub fn insert_line_break(
     view: ViewId,
     indent: IndentOptions,
 ) -> Result<bool, EditorError> {
+    break_lines(store, view, indent, LineBreakCaret::After)
+}
+
+/// Breaks the line at every caret and leaves the caret before the break
+/// (monaco `lineBreakInsert`).
+pub fn split_line(
+    store: &mut EditorStore,
+    view: ViewId,
+    indent: IndentOptions,
+) -> Result<bool, EditorError> {
+    break_lines(store, view, indent, LineBreakCaret::Before)
+}
+
+fn break_lines(
+    store: &mut EditorStore,
+    view: ViewId,
+    indent: IndentOptions,
+    caret: LineBreakCaret,
+) -> Result<bool, EditorError> {
     let (current, document) = view_document(store, view)?;
     let indent = normalization_options(document.model_indentation(indent));
     let line_break = document.metadata.line_ending.as_str();
@@ -1479,23 +1569,16 @@ pub fn insert_line_break(
         let leading = leading_whitespace(&content.text);
         let kept = &leading[..leading.len().min(range.start - content.start)];
         let columns = visible_column(kept, tab_width(indent));
-        plan.replace(
-            index,
-            range,
-            format!("{line_break}{}", indentation(columns, indent)),
-        );
+        let text = format!("{line_break}{}", indentation(columns, indent));
+        if let Some(edit) = plan.edit(range, text) {
+            plan.mark_indentation(edit);
+            let mark = caret.mark(edit, 0);
+            plan.marks[index] = (mark, mark);
+        }
     }
+    let indented = plan.indented();
     let transaction = plan.transaction(&document, view);
-    apply_step(
-        store,
-        view,
-        transaction,
-        Step {
-            operation: EditOperation::TypingOther,
-            stop_before: true,
-            stop_after: false,
-        },
-    )
+    apply_indenting_step(store, view, transaction, caret.step(), &indented)
 }
 
 pub(crate) fn shift_lines(
@@ -1645,25 +1728,27 @@ pub fn tab_with_language(
         if range.is_empty() {
             let unit = indentation(options.indent_size as usize, normalization_options(options));
             if content.text.chars().all(char::is_whitespace) && !content.text.starts_with(&unit) {
-                plan.replace(index, content.start..line_end, unit);
+                plan.indent(index, content.start..line_end, unit);
                 continue;
             }
         }
         let covers_line = range.start == content.start && range.end == line_end;
-        if range.is_empty() || (range.end <= line_end && !covers_line) {
-            plan.replace(
-                index,
-                range,
-                jump_to_next_indent(&content.text[..column], options),
-            );
+        let next_indent = jump_to_next_indent(&content.text[..column], options);
+        if range.is_empty() {
+            plan.indent(index, range, next_indent);
+            continue;
+        }
+        if range.end <= line_end && !covers_line {
+            plan.replace(index, range, next_indent);
             continue;
         }
         shift_language_lines(
             &mut plan, &document, index, selection, indent, false, language,
         );
     }
+    let indented = plan.indented();
     let transaction = plan.transaction(&document, view);
-    apply_step(store, view, transaction, SEPARATE_STEP)
+    apply_indenting_step(store, view, transaction, SEPARATE_STEP, &indented)
 }
 
 fn shift_selected_lines(

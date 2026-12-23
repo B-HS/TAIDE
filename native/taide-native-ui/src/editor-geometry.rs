@@ -466,8 +466,7 @@ impl RowLayout<'_> {
             }
             let byte = composed.replace.start - segment.bytes.start;
             if let Some(chars) = text.composed_chars(byte) {
-                let end = galley.pos_from_cursor(CCursor::new(chars.end)).left();
-                injection_carets.push((byte, end));
+                injection_carets.push((byte, text.leading_edge(&galley, chars.end)));
             }
         }
         injection_carets.sort_by_key(|(byte, _)| *byte);
@@ -478,7 +477,7 @@ impl RowLayout<'_> {
                     segment.bytes.start + text.model_bytes[char_index] as usize,
                     color,
                     crate::editor_color_decorators::swatch_box(
-                        galley.pos_from_cursor(CCursor::new(char_index)).left(),
+                        text.leading_edge(&galley, char_index),
                         galley.rect.center().y,
                         self.appearance.font.size,
                     ),
@@ -539,8 +538,8 @@ impl Row {
                 end += 1;
             }
             let origin = self.text_origin();
-            let left = origin.x + self.galley.pos_from_cursor(CCursor::new(first)).left();
-            let right = origin.x + self.galley.pos_from_cursor(CCursor::new(end)).left();
+            let left = origin.x + self.text.leading_edge(&self.galley, first);
+            let right = origin.x + self.text.leading_edge(&self.galley, end);
             result.push((
                 index,
                 Rect::from_min_max(

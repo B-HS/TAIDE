@@ -4,6 +4,8 @@ use std::sync::Arc;
 pub use lsp_types::SymbolKind;
 use lsp_types::{DocumentSymbolResponse, SymbolTag, Uri};
 
+use crate::change_journal::ChangesSince;
+use crate::decoration::moved_marker;
 use crate::document::{DocumentId, DocumentKey, DocumentSnapshot, EditorError};
 use crate::lsp::{byte_to_position, range_to_bytes};
 use crate::sticky_model::{StickyModel, StickyScope};
@@ -54,6 +56,7 @@ pub struct DocumentSymbols {
     document: DocumentId,
     key: DocumentKey,
     revision: u64,
+    located_revision: u64,
     language: String,
     symbols: Vec<Symbol>,
     sticky: Option<Arc<StickyModel>>,
@@ -177,6 +180,7 @@ impl DocumentSymbols {
             document: document.id,
             key: document.key.clone(),
             revision: document.revision,
+            located_revision: document.revision,
             language: document.metadata.language_id.clone(),
             symbols,
             sticky,
@@ -184,10 +188,59 @@ impl DocumentSymbols {
     }
 
     pub fn describes(&self, document: &DocumentSnapshot) -> bool {
+        self.belongs_to(document) && self.revision == document.revision
+    }
+
+    /// Whether this is an answer about `document`, possibly before its latest edits.
+    pub fn belongs_to(&self, document: &DocumentSnapshot) -> bool {
         self.document == document.id
             && self.key == document.key
-            && self.revision == document.revision
             && self.language == document.metadata.language_id
+    }
+
+    pub fn document(&self) -> DocumentId {
+        self.document
+    }
+
+    /// The revision the symbols' bytes belong to: the answer's, or the last one they followed to.
+    pub fn located_revision(&self) -> u64 {
+        self.located_revision
+    }
+
+    /// Whether the symbols' bytes are places in `document`, answered or followed there.
+    pub fn locates(&self, document: &DocumentSnapshot) -> bool {
+        self.belongs_to(document) && self.located_revision == document.revision
+    }
+
+    /// Moves the symbols with the edits made since [`Self::located_revision`], so that they stay
+    /// usable in `document` until the next answer arrives. Text typed at an edge of a symbol stays
+    /// outside of it. The sticky model does not follow.
+    pub fn follow(&mut self, changes: ChangesSince<'_>, document: &DocumentSnapshot) {
+        let ChangesSince::Tracked(changes) = changes else {
+            return;
+        };
+        let mut is_text_replaced = false;
+        for change in changes {
+            for span in change.spans.iter().rev() {
+                is_text_replaced |= span.start_byte < span.old_end_byte.min(span.new_end_byte);
+                for symbol in &mut self.symbols {
+                    for range in [&mut symbol.bytes, &mut symbol.selection] {
+                        range.start = moved_marker(range.start, false, span);
+                        range.end = moved_marker(range.end, true, span).max(range.start);
+                    }
+                }
+            }
+            self.located_revision = change.revision_after;
+        }
+        for symbol in &mut self.symbols {
+            if is_text_replaced {
+                for range in [&mut symbol.bytes, &mut symbol.selection] {
+                    *range = character_start(document, range.start)
+                        ..character_start(document, range.end);
+                }
+            }
+            symbol.bytes.end = symbol.bytes.end.max(symbol.selection.end);
+        }
     }
 
     pub fn symbols(&self) -> &[Symbol] {
@@ -197,6 +250,11 @@ impl DocumentSymbols {
     pub fn sticky_model(&self) -> Option<&Arc<StickyModel>> {
         self.sticky.as_ref()
     }
+}
+
+fn character_start(document: &DocumentSnapshot, byte: usize) -> usize {
+    let byte = byte.min(document.rope.len_bytes());
+    document.rope.char_to_byte(document.rope.byte_to_char(byte))
 }
 
 fn normalize_kind(kind: SymbolKind) -> SymbolKind {

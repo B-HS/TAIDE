@@ -1,4 +1,3 @@
-use egui::text::CCursor;
 use egui::{
     Align2, Area, Color32, Context, CornerRadius, FontId, Frame, Id, Order, Pos2, Rect, Sense,
     Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
@@ -156,11 +155,11 @@ fn injected_rect(geometry: &EditorGeometry, byte: usize, extends: bool) -> Optio
     let first = injected.next()?;
     let last = injected.next_back().unwrap_or(first);
     let origin = row.text_origin();
-    let left = origin.x + row.galley.pos_from_cursor(CCursor::new(first)).left();
+    let left = origin.x + text.leading_edge(&row.galley, first);
     let right = if extends {
         geometry.content_rect.right()
     } else {
-        origin.x + row.galley.pos_from_cursor(CCursor::new(last + 1)).left()
+        origin.x + text.leading_edge(&row.galley, last + 1)
     };
     Some(Rect::from_min_max(
         pos2(left, row.origin.y),

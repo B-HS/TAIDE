@@ -4,7 +4,7 @@ use std::ops::Range;
 use taide_native_editor::decoration::{
     Decoration, DecorationKind, DecorationLayer, InlineStyle, Stickiness,
 };
-use taide_native_editor::document::{DocumentId, DocumentSnapshot, Edit, EditorError};
+use taide_native_editor::document::{DocumentId, DocumentSnapshot, Edit, EditorError, UndoGroup};
 use taide_native_editor::editing::normalize_line_breaks;
 use taide_native_editor::find::{
     FIND_MATCH_LIMIT, FIND_SEARCH_TIMEOUT, FindMatch, FindOptions, FindPatternCompiler,
@@ -14,7 +14,7 @@ use taide_native_editor::find_replacement::{
     ReplacePattern, apply_replacement_edits, replacement_edits_with,
 };
 use taide_native_editor::language_configuration::LanguageRules;
-use taide_native_editor::store::EditorStore;
+use taide_native_editor::store::{EditorStore, Transaction};
 use taide_native_editor::view::{Selection, SelectionSet, ViewId};
 
 use crate::editor_find_widget::FindAppearance;
@@ -357,8 +357,11 @@ impl EditorFind {
                     self.replace_visible = false;
                 }
                 let selection = current.selection.selections[current.selection.primary];
+                let is_one_line_selected = selection.anchor != selection.head
+                    && document.rope.byte_to_line(selection.anchor)
+                        == document.rope.byte_to_line(selection.head);
                 if (command != FindCommand::OpenReplace
-                    || selection.anchor != selection.head && !self.input_focused)
+                    || is_one_line_selected && !self.input_focused)
                     && (command != FindCommand::OpenWithArgs || self.search.is_empty())
                 {
                     self.seed(
@@ -371,7 +374,7 @@ impl EditorFind {
                 if command != FindCommand::OpenWithSelection {
                     self.focus = Some(
                         if command == FindCommand::OpenReplace
-                            && (self.input_focused || selection.anchor != selection.head)
+                            && (self.input_focused || is_one_line_selected)
                         {
                             FindFocus::Replace
                         } else {
@@ -634,15 +637,20 @@ impl EditorFind {
             .build(&found.captures, self.preserve_case);
         let text = normalize_line_breaks(&replacement, document.metadata.line_ending.as_str());
         let end = found.range.start + text.len();
-        apply_replacement_edits(
-            store,
-            view,
-            document.revision,
-            vec![Edit {
+        let mut transaction = Transaction {
+            revision: document.revision,
+            edits: vec![Edit {
                 bytes: found.range.clone(),
                 text,
             }],
-        )?;
+            group: UndoGroup(document.revision),
+            origin: Some(view),
+            selection_after: None,
+        };
+        let end = store
+            .trim_auto_whitespace(document.id, &mut transaction)?
+            .shifted(end);
+        apply_replacement_edits(store, view, document.revision, transaction.edits)?;
         select_match(store, view, end..end)?;
         self.refresh(store, view, compiler)?;
         self.navigate(store, view, true, found.range.start != found.range.end)?;

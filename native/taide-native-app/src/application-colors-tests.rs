@@ -285,6 +285,36 @@ fn 실제_app_css_색_앞에_견본을_그리고_견본_클릭_선택기의_표�
 }
 
 #[test]
+fn 실제_app_색을_바꾸며_위쪽의_자동_들여쓰기를_비워도_다음_표현은_같은_색을_바꾼다() {
+    const ABOVE: &str = "a {\n    top: 0;";
+    const BELOW: &str = "\n    color: #ff0000;\n}\n";
+    const INDENT: taide_native_editor::indent::IndentOptions =
+        taide_native_editor::indent::IndentOptions {
+            tab_size: 4,
+            insert_spaces: true,
+        };
+    let mut fixture = fixture_with_language(&format!("{ABOVE}{BELOW}"), "css");
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &fixture.tab);
+    let document = application.store.views().get(view).unwrap().document;
+    place_cursor(application, view, ABOVE.len());
+    taide_native_editor::editing::insert_line_break(&mut application.store, view, INDENT).unwrap();
+    assert_eq!(text(application, document), format!("{ABOVE}\n    {BELOW}"));
+    let color = text(application, document).find('#').unwrap();
+    place_cursor(application, view, color);
+    let picker = open_from_swatch(application, &context, view);
+    for expected in ["hsl(0, 100%, 50%)", "hwb(0 0% 0%)"] {
+        click(application, &context, picker.min + PICKED_POINT);
+        assert_eq!(
+            text(application, document),
+            format!("{ABOVE}\n{}", BELOW.replace("#ff0000", expected))
+        );
+    }
+}
+
+#[test]
 fn 실제_app_선택기의_채도상자_끌기는_놓을_때_한번_편집하고_원래색_클릭은_원래색으로_되돌린다() {
     let mut fixture = fixture_with_language(CSS, "css");
     let context = fixture.context.clone();
