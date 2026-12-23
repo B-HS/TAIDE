@@ -688,7 +688,7 @@ impl NativeApplication {
     pub(in crate::application) fn is_web_view_unobstructed(&self, context: &egui::Context) -> bool {
         !self.commands_state.keybindings.is_open()
             && !self.commands_state.palette.is_open()
-            && self.editor_state.pending_tab_close.is_none()
+            && !self.is_close_question_open()
             && self.explorer_search_state.pending_entry_delete.is_none()
             && !egui::Popup::is_any_open(context)
             && !egui::DragAndDrop::has_any_payload(context)
@@ -902,9 +902,6 @@ impl AppSurfaces<'_> {
         kind: crate::open_with::PreviewKind,
         intents: &mut Vec<ShellIntent>,
     ) {
-        if self.target == Some(pane) {
-            *self.focused = None;
-        }
         let max_side = ui.input(|input| input.max_texture_side);
         let rect = ui.available_rect_before_wrap();
         let image = (kind == PreviewKind::Image && self.previews.error(path).is_none())

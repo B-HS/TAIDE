@@ -319,6 +319,9 @@ impl NativeApplication {
             }
             self.commands_state.keybindings.dismiss(context);
             self.editor_state.pending_tab_close = None;
+            if self.is_close_question_open() {
+                self.editor_state.exit_request = None;
+            }
             if let Some(project) = self
                 .explorer_search_state
                 .pending_entry_delete
@@ -446,7 +449,7 @@ impl NativeApplication {
     ) {
         let keybindings_enabled = is_enabled
             && !self.shell_state.system_usage.detail_open
-            && self.editor_state.pending_tab_close.is_none()
+            && !self.is_close_question_open()
             && self.explorer_search_state.pending_entry_delete.is_none()
             && !self.explorer_search_state.deleting_entry
             && self.editor_state.saving_untitled.is_none()

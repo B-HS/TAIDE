@@ -82,7 +82,7 @@ pub async fn save_copy(
             taide_runtime::file_actions::save_file_within_open_projects(
                 state,
                 &canonical,
-                &snapshot.rope().to_string(),
+                &snapshot.file_text(),
             )?;
             let overlays = taide_plugin::service::language_overlays(
                 &taide_plugin::service::ensure_loaded(&services.plugin, &state.paths.plugins_dir()),

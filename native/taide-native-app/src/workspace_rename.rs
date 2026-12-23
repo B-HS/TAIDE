@@ -277,7 +277,7 @@ pub async fn apply(
                         || source.is_some_and(|source| source.snapshot.dirty)
                     {
                         source
-                            .map(|source| source.snapshot.rope.to_string())
+                            .map(|source| source.snapshot.file_text())
                             .or_else(|| cached.map(|mirror| mirror.content.clone()))
                     } else {
                         None

@@ -195,7 +195,7 @@ fn step_until(
     }
 }
 
-fn session(
+pub(super) fn session(
     application: &NativeApplication,
     project: &ProjectId,
     tab: &TabId,
@@ -214,7 +214,7 @@ fn session(
         })
 }
 
-fn screen_text(session: &crate::terminal_host::Session) -> String {
+pub(super) fn screen_text(session: &crate::terminal_host::Session) -> String {
     session
         .snapshot(|snapshot| {
             snapshot

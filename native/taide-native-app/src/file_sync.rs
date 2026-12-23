@@ -142,7 +142,7 @@ pub async fn save_snapshot(
             taide_runtime::file_actions::save_file_within_open_projects(
                 state,
                 &canonical,
-                &snapshot.rope().to_string(),
+                &snapshot.file_text(),
             )?;
             if let Some(epoch) = epoch {
                 epoch.invalidate();

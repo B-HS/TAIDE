@@ -295,6 +295,50 @@ fn 실제_host_닫기는_pinned_dirty와_공유_mirror를_보호하고_폐기나
 }
 
 #[test]
+fn bom이_없는_초안을_저장해도_디스크에_있던_bom을_맨_앞에_남긴다() {
+    let fixture = Fixture::new();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let tasks = TaskSupervisor::new(runtime.handle().clone());
+    let services = services(fixture.state.clone(), tasks.clone(), Arc::new(Sink));
+    std::fs::write(&fixture.path, "\u{feff}disk").unwrap();
+    runtime.block_on(async {
+        layout_actions::layout_open_tab(
+            services.events.as_ref(),
+            &fixture.state,
+            fixture.id.clone(),
+            TabKind::File {
+                path: fixture.path.clone(),
+            },
+            "main.rs".into(),
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+        let tab = find(&fixture.state, &fixture.id, &fixture.path);
+        file_actions::file_mirror_dirty(
+            &fixture.state,
+            &tasks,
+            fixture.id.clone(),
+            fixture.path.clone(),
+            "draft".into(),
+        )
+        .await
+        .unwrap();
+        taide_native_app::tabs::save_mirrored(&services, tab.id)
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&fixture.path).unwrap(),
+            "\u{feff}draft"
+        );
+    });
+}
+
+#[test]
 fn 저장_실패는_mirror와_탭을_남기고_modal_escape는_cancel이다() {
     let fixture = Fixture::new();
     let runtime = tokio::runtime::Builder::new_multi_thread()

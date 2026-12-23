@@ -711,11 +711,11 @@ impl AppSurfaces<'_> {
         session_id: &str,
         intents: &mut Vec<ShellIntent>,
     ) {
-        let request_focus = self.target == Some(pane)
-            && self
-                .focused
-                .as_ref()
-                .is_none_or(|(old_pane, old_tab)| old_pane != pane || old_tab != &tab.id);
+        let request_focus =
+            !self
+                .terminal_views
+                .is_ended(self.terminals.hub(), &tab.id, session_id)
+                && self.takes_keyboard(ui, pane, &tab.id);
         let mut stage = self.area_stage();
         let keymap_actions = &mut *self.keymap_actions;
         let has_focused_shell = self.target.is_some();

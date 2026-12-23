@@ -11,9 +11,9 @@ use crate::change_journal::{ChangeJournal, ChangesSince};
 use crate::display_map::DisplayMap;
 use crate::document::{
     DiskChoice, DiskSnapshot, DocumentId, DocumentKey, DocumentMetadata, DocumentSnapshot, Edit,
-    EditorError, UndoGroup, apply_edits, byte_to_char,
+    EditorError, UndoGroup, apply_edits, byte_to_char, editable_text, file_text,
 };
-use crate::folding::tracked_folds;
+use crate::folding::{kept_folds, tracked_folds};
 use crate::indent::{IndentConfiguration, IndentOptions};
 use crate::view::{
     Composition, EditRun, GoalColumns, ScrollPosition, ScrollRestore, SelectionSet, ViewId,
@@ -42,6 +42,7 @@ pub struct SaveSnapshot {
     key: DocumentKey,
     revision: u64,
     rope: Rope,
+    has_byte_order_mark: bool,
 }
 
 impl SaveSnapshot {
@@ -56,6 +57,10 @@ impl SaveSnapshot {
     }
     pub fn rope(&self) -> &Rope {
         &self.rope
+    }
+    /// What the save writes: the text after the byte order mark its file starts with.
+    pub fn file_text(&self) -> String {
+        file_text(&self.rope, self.has_byte_order_mark)
     }
 }
 
@@ -237,16 +242,30 @@ impl ViewStore {
     pub fn find(&self, key: &ViewKey) -> Option<ViewId> {
         self.by_key.get(key).copied()
     }
+    pub fn iter(&self) -> impl Iterator<Item = &ViewState> {
+        self.views.values()
+    }
     pub fn for_document(&self, document: DocumentId) -> impl Iterator<Item = &ViewState> {
-        self.views
-            .values()
-            .filter(move |view| view.document == document)
+        self.iter().filter(move |view| view.document == document)
     }
     pub fn len(&self) -> usize {
         self.views.len()
     }
     pub fn is_empty(&self) -> bool {
         self.views.is_empty()
+    }
+
+    fn keep_positions(&mut self, document: DocumentId, before: &Rope, after: &Rope) {
+        for view in self
+            .views
+            .values_mut()
+            .filter(|view| view.document == document)
+        {
+            view.selection = view.selection.kept_positions(before, after);
+            view.composition = None;
+            view.folds = kept_folds(before, after, &view.folds);
+            view.manual_folds = kept_folds(before, after, &view.manual_folds);
+        }
     }
 }
 
@@ -574,18 +593,9 @@ impl EditorStore {
             .revision
             .checked_add(1)
             .ok_or(EditorError::RevisionOverflow)?;
-        let rope = Rope::from_str(draft);
-        for view in self
-            .views
-            .views
-            .values_mut()
-            .filter(|view| view.document == document)
-        {
-            view.selection = view.selection.clamped(&rope);
-            view.composition = None;
-            view.folds.clear();
-            view.manual_folds.clear();
-        }
+        let before = owner.rope.clone();
+        let rope = Rope::from_str(editable_text(draft));
+        self.views.keep_positions(document, &before, &rope);
         let owner = self
             .documents
             .documents
@@ -619,7 +629,7 @@ impl EditorStore {
                 .documents
                 .get_mut(&document)
                 .ok_or(EditorError::NotFound)?;
-            owner.rope = Rope::from_str(draft);
+            owner.rope = Rope::from_str(editable_text(draft));
             owner.requires_save = true;
         }
         Ok(document)
@@ -639,6 +649,7 @@ impl EditorStore {
             editor_config: EditorConfigOptions::default(),
             disk_modified_ms: None,
             line_ending: crate::document::LineEnding::Lf,
+            has_byte_order_mark: false,
         };
         self.admit(DocumentKey::Untitled(tab), content, metadata)
     }
@@ -662,6 +673,7 @@ impl EditorStore {
                 editor_config: EditorConfigOptions::default(),
                 disk_modified_ms: None,
                 line_ending: crate::document::LineEnding::from_content(content),
+                has_byte_order_mark: false,
             },
         )
     }
@@ -740,6 +752,7 @@ impl EditorStore {
                 editor_config: EditorConfigOptions::default(),
                 disk_modified_ms: None,
                 line_ending: crate::document::LineEnding::from_content(content),
+                has_byte_order_mark: false,
             },
         )
     }
@@ -782,7 +795,7 @@ impl EditorStore {
             return Err(EditorError::Capacity);
         }
         let is_unchanged = owner.rope == snapshot.rope;
-        let canonical = Rope::from_str(canonical_content);
+        let canonical = Rope::from_str(editable_text(canonical_content));
         let replace = is_unchanged && owner.rope != canonical;
         let revision = if replace {
             owner
@@ -793,17 +806,8 @@ impl EditorStore {
             owner.revision
         };
         if replace {
-            for view in self
-                .views
-                .views
-                .values_mut()
-                .filter(|view| view.document == snapshot.document)
-            {
-                view.selection = view.selection.clamped(&canonical);
-                view.composition = None;
-                view.folds.clear();
-                view.manual_folds.clear();
-            }
+            self.views
+                .keep_positions(snapshot.document, &snapshot.rope, &canonical);
         }
         let owner = self
             .documents
@@ -846,7 +850,7 @@ impl EditorStore {
                 .documents
                 .get_mut(&document)
                 .ok_or(EditorError::NotFound)?;
-            owner.rope = Rope::from_str(draft);
+            owner.rope = Rope::from_str(editable_text(draft));
             owner.requires_save = true;
         }
         Ok(document)
@@ -880,7 +884,7 @@ impl EditorStore {
         if snapshot.revision < source.saved_revision || snapshot.revision > source.revision {
             return Err(EditorError::StaleSave);
         }
-        if !snapshot.rope.chars().eq(file.content.chars()) {
+        if snapshot.file_text() != file.content {
             return Err(EditorError::StaleSave);
         }
         if file.tier == FileSizeTier::Refused {
@@ -1054,18 +1058,9 @@ impl EditorStore {
             .checked_add(1)
             .ok_or(EditorError::RevisionOverflow)?;
         let metadata = DocumentMetadata::from_opened(&file);
-        let rope = Rope::from_str(&file.content);
-        for view in self
-            .views
-            .views
-            .values_mut()
-            .filter(|view| view.document == document)
-        {
-            view.selection = view.selection.clamped(&rope);
-            view.composition = None;
-            view.folds.clear();
-            view.manual_folds.clear();
-        }
+        let before = owner.rope.clone();
+        let rope = Rope::from_str(editable_text(&file.content));
+        self.views.keep_positions(document, &before, &rope);
         let owner = self
             .documents
             .documents
@@ -1122,7 +1117,7 @@ impl EditorStore {
             return Err(EditorError::Capacity);
         }
         if !owner.snapshot().dirty {
-            if owner.rope.chars().eq(file.content.chars()) {
+            if owner.rope.chars().eq(editable_text(&file.content).chars()) {
                 let owner = self
                     .documents
                     .documents
@@ -1141,7 +1136,7 @@ impl EditorStore {
             return Ok(false);
         }
         let disk = DiskSnapshot {
-            rope: Rope::from_str(&file.content),
+            rope: Rope::from_str(editable_text(&file.content)),
             metadata: DocumentMetadata::from_opened(&file),
         };
         let owner = self
@@ -1182,6 +1177,7 @@ impl EditorStore {
             return Err(EditorError::Capacity);
         }
         let dirty = owner.snapshot().dirty;
+        let before = owner.rope.clone();
         let revision = match choice {
             DiskChoice::ViewDisk => owner
                 .revision
@@ -1190,21 +1186,11 @@ impl EditorStore {
             DiskChoice::KeepMine => owner.revision,
         };
         let disk = DiskSnapshot {
-            rope: Rope::from_str(&file.content),
+            rope: Rope::from_str(editable_text(&file.content)),
             metadata: DocumentMetadata::from_opened(&file),
         };
         if choice == DiskChoice::ViewDisk {
-            for view in self
-                .views
-                .views
-                .values_mut()
-                .filter(|view| view.document == document)
-            {
-                view.selection = view.selection.clamped(&disk.rope);
-                view.composition = None;
-                view.folds.clear();
-                view.manual_folds.clear();
-            }
+            self.views.keep_positions(document, &before, &disk.rope);
         }
         let owner = self
             .documents
@@ -1254,7 +1240,12 @@ impl EditorStore {
             .checked_add(1)
             .ok_or(EditorError::RevisionOverflow)?;
         let id = DocumentId(next_id);
-        let rope = Rope::from_str(content);
+        let rope = Rope::from_str(match &key {
+            DocumentKey::Virtual(_) => content,
+            DocumentKey::File(_) | DocumentKey::AppFile(_) | DocumentKey::Untitled(_) => {
+                editable_text(content)
+            }
+        });
         let baseline = match &key {
             DocumentKey::File(_) | DocumentKey::AppFile(_) | DocumentKey::Virtual(_) => {
                 rope.clone()
@@ -1942,6 +1933,7 @@ impl EditorStore {
             key: owner.key.clone(),
             revision: owner.revision,
             rope: owner.rope.clone(),
+            has_byte_order_mark: owner.metadata.has_byte_order_mark,
         })
     }
 

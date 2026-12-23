@@ -6,7 +6,7 @@ use taide_lsp::native::Failure;
 use taide_lsp::native::protocol::lsp_types;
 use taide_model::error::{AppError, AppErrorKind, AppResult};
 use taide_model::ids::ProjectId;
-use taide_native_editor::document::{DocumentKey, DocumentSnapshot, EditorError};
+use taide_native_editor::document::{DocumentId, DocumentKey, DocumentSnapshot, EditorError};
 use taide_native_editor::lsp::{LspRange, apply_text_edits, byte_to_position};
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::ViewId;
@@ -82,6 +82,7 @@ fn apply_documents(
     store: &mut EditorStore,
     request: &Request,
     groups: Vec<(DocumentSnapshot, Vec<lsp_types::TextEdit>)>,
+    edited: &mut Vec<(DocumentId, Option<ViewId>)>,
 ) -> Result<(), EditorError> {
     let groups = groups
         .into_iter()
@@ -98,7 +99,9 @@ fn apply_documents(
     }
     for (snapshot, edits) in groups {
         let view = (snapshot.id == request.snapshot.id).then_some(request.source);
-        apply_text_edits(store, &snapshot, view, edits)?;
+        if apply_text_edits(store, &snapshot, view, edits)? {
+            edited.push((snapshot.id, view));
+        }
     }
     Ok(())
 }
@@ -118,6 +121,7 @@ pub(crate) struct Controller {
     applying: Option<Applying>,
     builtin: Option<Request>,
     computing: Option<Computing>,
+    edited: Vec<(DocumentId, Option<ViewId>)>,
     error: Option<AppError>,
 }
 
@@ -129,6 +133,12 @@ impl Controller {
     pub(crate) fn is_computing_builtin(&self) -> bool {
         self.builtin.is_some() || self.computing.is_some()
     }
+    /// The documents the built-in renames changed since the last call, each with the view that
+    /// asked for the rename.
+    pub(crate) fn take_edited(&mut self) -> Vec<(DocumentId, Option<ViewId>)> {
+        std::mem::take(&mut self.edited)
+    }
+
     pub(crate) fn clear(&mut self) {
         self.state.clear();
         self.pending = None;
@@ -315,11 +325,17 @@ impl Controller {
                 let applied = builtin_edits(&request, name).and_then(|edits| {
                     apply_text_edits(store, &request.snapshot, Some(request.source), edits)
                 });
-                if let Err(error) = applied {
-                    self.error = Some(operation_error(
-                        &request.stage,
-                        format!("native rename: {error:?}"),
-                    ));
+                match applied {
+                    Ok(true) => self
+                        .edited
+                        .push((request.snapshot.id, Some(request.source))),
+                    Ok(false) => {}
+                    Err(error) => {
+                        self.error = Some(operation_error(
+                            &request.stage,
+                            format!("native rename: {error:?}"),
+                        ));
+                    }
                 }
             }
         }
@@ -344,7 +360,9 @@ impl Controller {
         let request = computing.request;
         if request.describes(store) {
             let applied = outcome.and_then(|outcome| match outcome {
-                Outcome::Edits(groups) => apply_documents(store, &request, groups),
+                Outcome::Edits(groups) => {
+                    apply_documents(store, &request, groups, &mut self.edited)
+                }
                 Outcome::Rejected(reason) => {
                     log::info!("native rename rejected: {reason}");
                     Ok(())

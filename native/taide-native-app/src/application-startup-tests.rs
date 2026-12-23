@@ -3892,6 +3892,13 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         application.draft_project(peek_document),
         Some(project.clone())
     );
+    assert!(
+        application.drafts().iter().any(|draft| {
+            draft.project == project
+                && matches!(&draft.target, DraftTarget::File(path) if path == &peek_path)
+        }),
+        "closing the app keeps what was typed into a peek"
+    );
     assert_eq!(
         application
             .store

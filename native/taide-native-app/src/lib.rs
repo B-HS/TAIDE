@@ -329,6 +329,8 @@ mod system_usage;
 #[path = "system-usage-view.rs"]
 mod system_usage_view;
 mod tab_close_batch;
+#[path = "tab-focus.rs"]
+mod tab_focus;
 pub mod tabs;
 pub mod terminal_dispatch;
 pub mod terminal_environment;

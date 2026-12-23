@@ -705,7 +705,6 @@ fn 실제_app_rail_메뉴는_슬롯열기_그룹제거_표시초기화_표시dia
     assert!(
         application
             .drafts()
-            .unwrap()
             .iter()
             .all(|draft| draft.project != beta)
     );

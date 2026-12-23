@@ -59,11 +59,11 @@ async fn 위치_캡처_오류가_있어도_미저장_본문을_mirror에_보존�
         None,
         None,
         None,
-        Ok(vec![Draft {
+        vec![Draft {
             project: project.clone(),
             target: DraftTarget::Untitled(tab.clone()),
             content: DRAFT_CONTENT.into(),
-        }]),
+        }],
         Err(AppError::InvalidArgument(VIEW_STATE_FAILURE.into())),
     )
     .await;
@@ -123,10 +123,7 @@ async fn 닫힌_프로젝트의_draft는_건너뛰고_열린_프로젝트의_dra
         None,
         None,
         None,
-        Ok(vec![
-            draft(&closed, TabId::new()),
-            draft(&project, tab.clone()),
-        ]),
+        vec![draft(&closed, TabId::new()), draft(&project, tab.clone())],
         Ok(Arc::from(Vec::new())),
     )
     .await;
@@ -214,13 +211,13 @@ async fn 실제_app_exit는_서버_세션_pending_lockfile과_감독_소유권�
                     None,
                     None,
                     None,
-                    Err(AppError::InvalidArgument("synthetic draft failure".into())),
-                    Ok(Arc::from([])),
+                    Vec::new(),
+                    Err(AppError::InvalidArgument("synthetic capture failure".into())),
                 )
                 .await;
                 assert!(matches!(
                     finish_direct_exit(services, result).await,
-                    Err(AppError::InvalidArgument(message)) if message == "synthetic draft failure"
+                    Err(AppError::InvalidArgument(message)) if message == "synthetic capture failure"
                 ));
             } else {
                 let result = shutdown(
@@ -228,7 +225,7 @@ async fn 실제_app_exit는_서버_세션_pending_lockfile과_감독_소유권�
                     None,
                     None,
                     None,
-                    Ok(Vec::new()),
+                    Vec::new(),
                     Ok(Arc::from([])),
                 )
                 .await;

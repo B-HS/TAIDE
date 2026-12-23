@@ -2511,6 +2511,9 @@ impl AppSurfaces<'_> {
         view: ViewId,
         snapshot: &taide_native_editor::document::DocumentSnapshot,
     ) -> AppResult<BreadcrumbsPaint> {
+        let TabKind::File { path } = &tab.kind else {
+            return Ok(BreadcrumbsPaint::default());
+        };
         let owner = self
             .layouts
             .iter()
@@ -2522,19 +2525,16 @@ impl AppSurfaces<'_> {
         let project =
             owner.and_then(|owner| self.projects.iter().find(|project| &project.id == owner));
         let symbols = self.editor_symbols.palette(owner, Some(snapshot));
-        let source = match (&tab.kind, project) {
-            (TabKind::File { path }, Some(project)) => Some(crate::breadcrumbs::Source {
-                project: project.id.clone(),
-                pane: pane.clone(),
-                tab: tab.id.clone(),
-                path: path.clone(),
-                document: snapshot.id,
-                revision: snapshot.revision,
-                language: snapshot.metadata.language_id.clone(),
-                generation: symbols.generation,
-            }),
-            _ => None,
-        };
+        let source = project.map(|project| crate::breadcrumbs::Source {
+            project: project.id.clone(),
+            pane: pane.clone(),
+            tab: tab.id.clone(),
+            path: path.clone(),
+            document: snapshot.id,
+            revision: snapshot.revision,
+            language: snapshot.metadata.language_id.clone(),
+            generation: symbols.generation,
+        });
         let caret = self
             .store
             .views()
@@ -2563,12 +2563,10 @@ impl AppSurfaces<'_> {
             self.navigation_appearance,
             self.navigation_icons,
         )?;
+        let mut responses = output.segments.iter().chain(&output.entries);
         Ok(BreadcrumbsPaint {
-            is_focused: output
-                .segments
-                .iter()
-                .chain(&output.entries)
-                .any(|response| response.has_focus()),
+            is_focused: responses.clone().any(egui::Response::has_focus),
+            gained_focus: responses.any(egui::Response::gained_focus),
             actions: output.actions,
         })
     }
@@ -2584,9 +2582,9 @@ impl AppSurfaces<'_> {
     ) {
         if painted.is_focused {
             *self.focused = Some((pane.clone(), tab.id.clone()));
-            if Some(pane) != self.target {
-                intents.push(ShellIntent::Mutate(ShellMutation::FocusPane(pane.clone())));
-            }
+        }
+        if painted.gained_focus && Some(pane) != self.target {
+            intents.push(ShellIntent::Mutate(ShellMutation::FocusPane(pane.clone())));
         }
         for action in painted.actions {
             match action {
@@ -2630,7 +2628,9 @@ impl AppSurfaces<'_> {
 }
 
 /// What a breadcrumb bar's paint leaves for its host to apply.
+#[derive(Default)]
 pub(crate) struct BreadcrumbsPaint {
     is_focused: bool,
+    gained_focus: bool,
     actions: Vec<crate::breadcrumbs::Action>,
 }

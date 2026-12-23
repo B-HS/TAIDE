@@ -127,7 +127,7 @@ fn 원본_표면이_없는_native_실패는_같은_문구를_한_번만_기록�
 }
 
 #[test]
-fn 실제_app_종료_주체가_결과없이_멈추면_상태줄과_toast없이_기록하고_종료를_다시_받는다() {
+fn 실제_app_종료_주체가_결과없이_멈추면_기록하고_오류를_알린_뒤_종료를_다시_받는다() {
     let (mut fixture, context) = launched("failure-log-exit");
     let application = fixture.application.as_mut().unwrap();
     step(application, &context, Vec::new());
@@ -144,7 +144,7 @@ fn 실제_app_종료_주체가_결과없이_멈추면_상태줄과_toast없이_�
             .logged
             .contains("native exit owner stopped before completion")
     );
-    assert_eq!(application.toasts.inspection().len(), toasts);
+    assert_eq!(application.toasts.inspection().len(), toasts + 1);
 }
 
 #[test]

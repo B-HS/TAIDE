@@ -1066,6 +1066,18 @@ fn replace(application: &mut NativeApplication, view: ViewId, replacement: &str)
         .unwrap();
 }
 
+fn is_unsaved_tab(application: &NativeApplication, tab: &TabId) -> bool {
+    application
+        .services
+        .state
+        .layouts
+        .read()
+        .values()
+        .flat_map(taide_layout::service::all_roots)
+        .flat_map(crate::tabs::tabs_in)
+        .any(|open| &open.id == tab && open.dirty)
+}
+
 fn rename_with_f2(
     application: &mut NativeApplication,
     context: &egui::Context,
@@ -1382,6 +1394,14 @@ fn 실제_app_ts_f2_rename은_열린_ts_문서를_함께_바꾸고_lib_이름은
     );
     assert_eq!(text(application, untitled), RENAMED_UNTITLED);
     assert_eq!(text(application, file), RENAMED_FILE);
+    wait(
+        application,
+        &context,
+        "every renamed tab is unsaved",
+        |application| {
+            is_unsaved_tab(application, &untitled_tab) && is_unsaved_tab(application, &tab)
+        },
+    );
     assert!(
         application.failure_log.logged.is_empty(),
         "{:?}",
@@ -1407,6 +1427,91 @@ fn 실제_app_ts_f2_rename은_열린_ts_문서를_함께_바꾸고_lib_이름은
         application.failure_log.logged.is_empty(),
         "{:?}",
         application.failure_log.logged
+    );
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn 실제_app은_다른_편집기의_peek가_보여_주는_파일의_탭도_오류_없이_닫고_문서를_놓는다() {
+    use taide_native_editor::symbol_locations::{Command, Kind, Mode};
+    let _turn = exclusive_engine_test();
+    let mut fixture = fixture_with_language_and_setup(RENAME_FILE, "ts", isolate);
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let tab = fixture.tab.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let file = application.files[&path].id;
+    let pane = application.controller.snapshot().layouts[&fixture.project]
+        .focused_pane
+        .clone();
+    let (untitled_tab, _, view) = crate::application::json_tests::new_untitled(
+        application,
+        &context,
+        &fixture.project,
+        &pane,
+        RENAME_UNTITLED,
+        "typescript",
+    );
+    wait(
+        application,
+        &context,
+        "both typescript documents in the service",
+        |application| {
+            serves(application, &snapshot(application, view))
+                && has_builtin_symbols(application, file)
+        },
+    );
+    place_cursor(application, view, RENAME_UNTITLED.find("add").unwrap() + 1);
+    focus(application, &context, view);
+    application.editor_state.document_edits.push((
+        untitled_tab,
+        DocumentEdit::Location(Command::Request {
+            kind: Kind::Definition,
+            mode: Mode::Peek,
+        }),
+    ));
+    wait(
+        application,
+        &context,
+        "peek shows the other file",
+        |application| {
+            application
+                .editor_state
+                .editor_locations
+                .preview_views()
+                .iter()
+                .any(|preview| {
+                    application
+                        .store
+                        .views()
+                        .get(*preview)
+                        .is_some_and(|preview| preview.document == file)
+                })
+        },
+    );
+
+    application.request_tab_close(tab);
+    wait(
+        application,
+        &context,
+        "peeked file tab closed",
+        |application| application.editor_state.pending_tab_close.is_none(),
+    );
+
+    assert!(!application.files.contains_key(&path));
+    assert!(application.store.documents().snapshot(file).is_err());
+    assert!(
+        application.failure_log.logged.is_empty(),
+        "{:?}",
+        application.failure_log.logged
+    );
+    assert!(
+        application
+            .toasts
+            .inspection()
+            .iter()
+            .all(|toast| toast.kind != taide_native_ui::toast::Kind::Error)
     );
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);
@@ -1474,6 +1579,12 @@ fn 실제_app_ts_빠른수정은_syntax_marker의_수정을_적용하고_inlay_h
         &context,
         "typescript quick fix applied",
         |application| text(application, document) == QUICK_FIXED,
+    );
+    wait(
+        application,
+        &context,
+        "the fixed tab is unsaved",
+        |application| is_unsaved_tab(application, &fixture.tab),
     );
     assert!(
         application.failure_log.logged.is_empty(),

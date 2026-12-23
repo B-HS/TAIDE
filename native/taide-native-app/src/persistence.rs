@@ -192,6 +192,17 @@ impl Persistence {
         Some(entry.epoch.clone())
     }
 
+    pub fn is_saving(&self, document: DocumentId) -> bool {
+        self.entries
+            .get(&document)
+            .is_some_and(|entry| entry.saving)
+    }
+
+    /// Whether any document's save has started and not been answered yet.
+    pub fn has_saving(&self) -> bool {
+        self.entries.values().any(|entry| entry.saving)
+    }
+
     pub fn submission_failed(&mut self, document: DocumentId) {
         if let Some(entry) = self.entries.get_mut(&document) {
             entry.saving = false;
@@ -277,12 +288,12 @@ pub async fn write_mirror(services: &Arc<AppServices>, job: MirrorJob) -> AppRes
                 let exists = tabs.into_iter().any(|tab| matches!(&tab.kind, TabKind::File { path: display } if root_guard::ensure_within_root(&root, Path::new(display)).is_ok_and(|canonical| canonical == *path)));
                 if !exists { return Ok(false); }
                 taide_file::service::mirror_dirty(&services.state.paths, &job.project, path,
-                    path.to_str().ok_or_else(|| AppError::InvalidArgument("native mirror path is not UTF-8".into()))?, &job.snapshot.rope.to_string())?;
+                    path.to_str().ok_or_else(|| AppError::InvalidArgument("native mirror path is not UTF-8".into()))?, &job.snapshot.file_text())?;
             }
             DocumentKey::Untitled(tab_id) => {
                 root_guard::ensure_safe_component(tab_id.as_str())?;
                 if !tabs.into_iter().any(|tab| &tab.id == tab_id && matches!(tab.kind, TabKind::Untitled { .. })) { return Ok(false); }
-                taide_file::service::mirror_untitled(&services.state.paths, &job.project, tab_id, &job.snapshot.rope.to_string())?;
+                taide_file::service::mirror_untitled(&services.state.paths, &job.project, tab_id, &job.snapshot.file_text())?;
             }
             DocumentKey::AppFile(_) => {
                 return Err(AppError::Forbidden("native app files cannot be mirrored".into()));

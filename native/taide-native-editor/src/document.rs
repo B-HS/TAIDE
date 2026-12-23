@@ -94,6 +94,27 @@ impl LineEnding {
     }
 }
 
+const BYTE_ORDER_MARK: char = '\u{feff}';
+
+/// The text an editor shows for a file's content: a leading byte order mark is not part of it.
+pub fn editable_text(content: &str) -> &str {
+    content.strip_prefix(BYTE_ORDER_MARK).unwrap_or(content)
+}
+
+/// The content `disk`'s file gets for a draft of it. A draft may come without the byte order mark
+/// the file starts with.
+pub fn draft_file_text(disk: &str, draft: &str) -> String {
+    file_text(&Rope::from_str(draft), disk.starts_with(BYTE_ORDER_MARK))
+}
+
+/// The content a file gets for a document's text, after the byte order mark the file starts with.
+pub(crate) fn file_text(text: &Rope, has_byte_order_mark: bool) -> String {
+    if has_byte_order_mark && text.get_char(0) != Some(BYTE_ORDER_MARK) {
+        return format!("{BYTE_ORDER_MARK}{text}");
+    }
+    text.to_string()
+}
+
 #[derive(Debug, Clone)]
 pub struct DocumentMetadata {
     pub language_id: String,
@@ -103,6 +124,7 @@ pub struct DocumentMetadata {
     pub editor_config: EditorConfigOptions,
     pub disk_modified_ms: Option<f64>,
     pub line_ending: LineEnding,
+    pub has_byte_order_mark: bool,
 }
 
 impl DocumentMetadata {
@@ -117,6 +139,7 @@ impl DocumentMetadata {
             editor_config: file.editor_config,
             disk_modified_ms: Some(file.modified_ms),
             line_ending: LineEnding::from_content(&file.content),
+            has_byte_order_mark: file.content.starts_with(BYTE_ORDER_MARK),
         }
     }
 }
@@ -131,6 +154,13 @@ pub struct DocumentSnapshot {
     pub indent_options: Option<crate::indent::IndentOptions>,
     pub indent_size: Option<u32>,
     pub dirty: bool,
+}
+
+impl DocumentSnapshot {
+    /// What saving this document writes, and what its draft keeps.
+    pub fn file_text(&self) -> String {
+        file_text(&self.rope, self.metadata.has_byte_order_mark)
+    }
 }
 
 #[derive(Clone)]

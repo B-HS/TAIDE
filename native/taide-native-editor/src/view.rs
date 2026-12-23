@@ -6,6 +6,7 @@ use taide_model::ids::{PaneId, TabId};
 
 use crate::display_map::DisplayMap;
 use crate::document::{DocumentId, Edit, EditorError, UndoGroup, byte_to_char};
+use crate::editing::rope_line_content_range;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ViewId(pub(crate) u64);
@@ -137,6 +138,36 @@ impl SelectionSet {
                 })
                 .collect(),
         }
+    }
+
+    /// The same lines and UTF-16 columns in `after`, like a view state restored over a replaced
+    /// text: a line past the end goes to the end, a column past its line to the line's end.
+    pub(crate) fn kept_positions(&self, before: &Rope, after: &Rope) -> Self {
+        let kept = |offset: usize| {
+            let line = before.byte_to_line(offset);
+            let content = rope_line_content_range(before, line);
+            let column = before
+                .byte_slice(content.start..offset.min(content.end))
+                .len_utf16_cu();
+            let target = rope_line_content_range(after, line);
+            if line >= after.len_lines() {
+                return target.end;
+            }
+            let text = after.byte_slice(target.clone());
+            target.start + text.char_to_byte(text.utf16_cu_to_char(column.min(text.len_utf16_cu())))
+        };
+        Self {
+            primary: self.primary,
+            selections: self
+                .selections
+                .iter()
+                .map(|selection| Selection {
+                    anchor: kept(selection.anchor),
+                    head: kept(selection.head),
+                })
+                .collect(),
+        }
+        .normalized()
     }
 
     pub(crate) fn mapped_full_replace(&self, before: &Rope, after: &Rope) -> Self {

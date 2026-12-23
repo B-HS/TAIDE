@@ -198,7 +198,7 @@ pub async fn prepare_save(
         let title = canonical.file_name().and_then(|name| name.to_str()).ok_or_else(|| AppError::InvalidArgument("native untitled destination has no file name".into()))?.to_owned();
         let file_tab = taide_layout::service::convert_untitled_to_file(layout, &tab, path, title)?;
         let mirror = mirror(&services, &project, &tab)?;
-        taide_infra::persist::write_atomic_preserving_mode(&canonical, snapshot.rope().to_string().as_bytes())?;
+        taide_infra::persist::write_atomic_preserving_mode(&canonical, snapshot.file_text().as_bytes())?;
         state.self_writes.mark(&canonical);
         let overlays = taide_plugin::service::language_overlays(&taide_plugin::service::ensure_loaded(&services.plugin, &state.paths.plugins_dir()));
         let opened = taide_file::service::open_file(&canonical, &overlays, state.settings.read().editor_config_enabled)?;

@@ -259,6 +259,22 @@ fn 실제_app_css_색_앞에_견본을_그리고_견본_클릭_선택기의_표�
         );
         assert_eq!(label(application, view), expected);
     }
+    frame_until(
+        application,
+        &context,
+        "색을 바꾼 탭의 저장 안 됨",
+        |application, _| {
+            application
+                .services
+                .state
+                .layouts
+                .read()
+                .values()
+                .flat_map(taide_layout::service::all_roots)
+                .flat_map(crate::tabs::tabs_in)
+                .any(|tab| tab.id == fixture.tab && tab.dirty)
+        },
+    );
     assert!(application.store.undo(document).unwrap());
     assert_eq!(
         text(application, document),

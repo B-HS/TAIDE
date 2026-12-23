@@ -489,7 +489,11 @@ fn 캡처_scroll은_기준_위치_유무에_따라_monaco가_읽는_scroll_키�
         Some(ScrollAnchor {
             revision,
             scroll,
-            byte: EMOJI_START,
+            position: ModelPosition::from_byte(
+                &store.documents().snapshot(document).unwrap(),
+                EMOJI_START,
+            )
+            .unwrap(),
             delta_top: PREVIOUS_Y,
         }),
     ] {

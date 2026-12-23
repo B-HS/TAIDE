@@ -8,7 +8,7 @@ use taide_lsp::native::protocol::lsp_types;
 use taide_model::error::{AppError, AppErrorKind, AppResult};
 use taide_model::ids::ProjectId;
 use taide_native_editor::diagnostics::Marker;
-use taide_native_editor::document::EditorError;
+use taide_native_editor::document::{DocumentId, EditorError};
 use taide_native_editor::lsp::apply_text_edits;
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::ViewId;
@@ -234,6 +234,7 @@ pub(crate) struct Controller {
     resolving: Option<Resolving>,
     applying: Option<Applying>,
     builtin: Option<Chosen>,
+    edited: Option<(DocumentId, ViewId)>,
     error: Option<AppError>,
     observed: Option<Observed>,
     scheduled: Option<(Request, Instant)>,
@@ -242,6 +243,11 @@ pub(crate) struct Controller {
 }
 
 impl Controller {
+    /// The document a built-in action changed since the last call, with the view that asked for it.
+    pub(crate) fn take_edited(&mut self) -> Option<(DocumentId, ViewId)> {
+        self.edited.take()
+    }
+
     pub(crate) fn clear(&mut self) {
         self.state.clear();
         self.pending = None;
@@ -679,9 +685,12 @@ impl Controller {
             .flatten()
             .cloned()
             .collect();
-        if let Err(error) = apply_text_edits(store, &request.snapshot, Some(request.source), edits)
-        {
-            self.error = Some(operation_error(format!("native code action: {error:?}")));
+        match apply_text_edits(store, &request.snapshot, Some(request.source), edits) {
+            Ok(true) => self.edited = Some((request.snapshot.id, request.source)),
+            Ok(false) => {}
+            Err(error) => {
+                self.error = Some(operation_error(format!("native code action: {error:?}")));
+            }
         }
         self.state.finish(request);
     }

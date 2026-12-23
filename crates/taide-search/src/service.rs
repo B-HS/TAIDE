@@ -17,6 +17,7 @@ const BINARY_SNIFF_BYTES: usize = 8_000;
 const PREVIEW_TRUNCATE_THRESHOLD_BYTES: usize = 200;
 const PREVIEW_CONTEXT_BYTES: usize = 60;
 const PREVIEW_ELLIPSIS: &str = "…";
+const BYTE_ORDER_MARK: char = '\u{feff}';
 
 /// How many lines one file's scan advances between two reads of the cancellation flag. A single
 /// 40MB minified bundle is one `search_file` call with millions of lines, and before this the
@@ -361,7 +362,7 @@ fn search_file(path: &Path, query: &SearchQuery, mode: &MatchMode<'_>, remaining
     };
 
     let text = String::from_utf8_lossy(&bytes);
-    let lines: Vec<&str> = text.lines().collect();
+    let lines: Vec<&str> = text.strip_prefix(BYTE_ORDER_MARK).unwrap_or(&text).lines().collect();
     let context = query.context_lines as usize;
     let mut collected: Vec<SearchLineMatch> = Vec::new();
 
@@ -702,10 +703,12 @@ fn replace_in_file(path: &Path, mode: &MatchMode<'_>, replacement: &str) -> Repl
         return ReplaceOutcome::Skipped(ReplaceSkipReason::NotUtf8);
     };
 
+    let body = text.strip_prefix(BYTE_ORDER_MARK).unwrap_or(text);
     let mut output = String::with_capacity(text.len());
+    output.push_str(&text[..text.len() - body.len()]);
     let mut file_matches = 0u32;
 
-    for chunk in text.split_inclusive('\n') {
+    for chunk in body.split_inclusive('\n') {
         let line = strip_line_terminator(chunk);
         let line_matches = matches_for_line(line, mode);
 
@@ -1331,6 +1334,28 @@ mod tests {
         assert_eq!(result.changed_files, 1);
         assert_eq!(result.replaced_matches, 2);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "found one\nfound two\n");
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn bom이_있는_파일의_첫_줄은_bom을_뺀_열로_찾고_바꿔도_bom이_맨_앞에_남는다() {
+        let root = replace_temp_root("byte-order-mark");
+        let file = root.join("a.txt");
+        std::fs::write(&file, "\u{feff}needle one\nneedle two\n").unwrap();
+        let mut anchored = query("^needle");
+        anchored.regex = true;
+
+        let (_, results) = collect_search(&root, &anchored, &AtomicBool::new(false));
+        assert_eq!(
+            results.iter().map(|(_, found)| (found.line, found.column)).collect::<Vec<_>>(),
+            [(1, 1), (2, 1)]
+        );
+        assert_eq!(results[0].1.preview, "needle one");
+
+        let result = replace(&root, &anchored, "found", None).unwrap();
+        assert_eq!(result.replaced_matches, 2);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "\u{feff}found one\nfound two\n");
 
         std::fs::remove_dir_all(&root).ok();
     }
