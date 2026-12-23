@@ -122,3 +122,19 @@
 - 원인(점검자): native/vendor/egui-input/src/input_state/mod.rs 113-114 의 기본값 max_click_dist 6.0, max_click_duration 0.8 을 앱이 바꾸지 않습니다(native/taide-native-app/src/application.rs 255 는 zoom_with_keyboard 만 바꿈). 1523-1537 의 판정에 따라 0.8초 넘게 눌러도 눌림이 아닙니다. 시간 쪽은 코드로만 확인했습니다. clicked() 를 쓰는 다른 단추와 목록도 같은 기본값을 쓰지만 눌러 보지는 않았습니다.
 - 고치는 방법(점검자 제안): 끌기가 없는 행은 같은 행에서 누르고 놓았는지로 판정합니다. 전역 값을 키우면 끌기 시작과 두 번 누르기 판정이 함께 바뀌므로 먼저 확인이 필요합니다.
 - 재현 확인자의 근거: 재현했습니다(scenarios/verify-x3.json, verify-x3c.json). docs 행은 약 3pt 이동에서 펼쳐지고, 가로 약 9pt 와 세로 8pt(같은 행)에서는 여닫히지 않았습니다. app.log 는 3pt 에서 열리고, 가로 약 10pt 와 세로 8pt 에서는 열리지 않았습니다(verify-x3c-file-10pt.png). 행은 explorer.rs 1534 의 Sense::click 뿐이라 끌기 동작이 없고, max_click_dist 6.0 과 max_click_duration 0.8 은 앱이 바꾸지 않습니다. 원본 file-tree-row.tsx 는 draggable 없는 div 의 onClick 입니다. 누르는 시간 0.8초 쪽은 코드로만 확인했습니다. 2차 lane finding 에는 없습니다.
+
+## 메인이 더한 항목
+
+앞 lane 들이 "다른 묶음"으로 넘긴 것입니다. 위 항목과 같은 방법으로 고치고 idStatus 에 적습니다.
+
+### m38-scroll-fade. 스크롤되는 목록의 위아래(좌우) 끝에서 글자가 흐려짐
+
+- 어디서 나왔나: `docs/quality-assurance/2026-12-23-native-lane-fix-desktop-28-settings.md` 8절. egui 의 기본 `spacing.scroll.fade` 가 스크롤 영역의 끝을 배경색으로 덮습니다. 원본에는 없습니다. `fix-desktop-28` 은 설정 화면과 세 편집기에서만 `scroll.fade.strength = 0.0` 으로 껐습니다.
+- 할 일: 앱의 공용 style 을 정하는 한 자리에서 끄고, 화면마다 따로 끈 줄은 지웁니다. 원본이 끝을 흐리게 하는 자리(CSS mask 나 gradient)가 있는지 old-taide 에서 rg 로 찾아, 있으면 그 자리는 원본대로 둡니다. 편집기 본문의 스크롤 그림자는 Monaco 의 것이라 그대로 둡니다.
+- 확인: 탐색기, 검색 결과, Git 목록, 명령 팔레트, 메뉴의 스크롤 중간 상태를 드라이버로 찍습니다.
+
+### m38-terminal-ime-rect. 터미널에서 한자·일본어 후보 창이 커서가 아니라 터미널 전체를 기준으로 뜸
+
+- 어디서 나왔나: `docs/quality-assurance/2026-12-23-native-lane-fix-desktop-32-body.md`(편집기의 같은 결함을 고친 기록). `native/taide-native-app/src/terminal_surface.rs` 의 `IMEOutput` 이 `rect` 에 터미널 전체 상자를 넣습니다. 편집기는 `rect` 와 `cursor_rect` 에 모두 캐럿 상자를 넣어 고쳤습니다.
+- 할 일: 터미널도 커서 칸(조합 중이면 조합 글자의 끝)을 넣습니다. 이 파일은 `fix-desktop-34` 도 고치므로 이 자리만 고칩니다.
+- 확인: 출력된 `IMEOutput` 의 두 상자를 단언하는 검사. 실제 입력기 확인은 사용자 실기로 적습니다.
