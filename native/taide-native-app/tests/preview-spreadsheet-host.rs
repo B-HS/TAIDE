@@ -239,7 +239,7 @@ fn csv_host의_내용판별과_공유_열폭_수명_accesskit_tab_table을_검�
     let root = fixture.0.join("root");
     std::fs::create_dir_all(&root).unwrap();
     let path = root.join("synthetic.csv").to_str().unwrap().to_owned();
-    std::fs::write(&path, b"PKlabel,TRUE\n0xFF,\"<tag>\"\n").unwrap();
+    std::fs::write(&path, "PKlabel,TRUE\n0xFF,\"<tag>\"\n이름,서울\n").unwrap();
     let state = AppState::new(AppPaths::new(fixture.0.join("data")));
     let project = ProjectId::new();
     state.projects.write().insert(
@@ -278,6 +278,7 @@ fn csv_host의_내용판별과_공유_열폭_수명_accesskit_tab_table을_검�
             [
                 vec![Cell::Text("PKlabel".into()), Cell::Boolean(true)],
                 vec![Cell::Number(255.0), Cell::Text("<tag>".into())],
+                vec![Cell::Text("이름".into()), Cell::Text("서울".into())],
             ]
         );
         let reserved = cache.retained_bytes();
@@ -340,7 +341,7 @@ fn csv_host의_내용판별과_공유_열폭_수명_accesskit_tab_table을_검�
             nodes
                 .iter()
                 .any(|(_, node)| node.role() == egui::accesskit::Role::Table
-                    && node.row_count() == Some(2)
+                    && node.row_count() == Some(3)
                     && node.column_count() == Some(2))
         );
         assert_eq!(
@@ -348,7 +349,7 @@ fn csv_host의_내용판별과_공유_열폭_수명_accesskit_tab_table을_검�
                 .iter()
                 .filter(|(_, node)| node.role() == egui::accesskit::Role::Cell)
                 .count(),
-            4
+            6
         );
         output.textures_delta.clear();
         assert_eq!(cache.retained_bytes(), reserved);

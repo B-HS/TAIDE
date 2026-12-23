@@ -731,3 +731,57 @@ fn details는_첫_summary와_나머지_본문과_open_속성을_블록으로_보
         Block::Details { summary, body, open: false } if summary.is_empty() && body.len() == 1
     ));
 }
+
+#[test]
+fn html_align은_제목_문단_div_center에서만_대소문자_없이_읽고_최상위_블록_수와_앵커_자리를_바꾸지_않는다()
+ {
+    use taide_native_editor::documentation::Alignment;
+    let source = "<h1 align='center'>a</h1>\n\n<p align='RIGHT'>b</p>\n\n<div align='middle' id='box'><h2 id='inner'>c</h2><p align='left'>d</p>text</div>\n\n<center>e</center>\n\n<p align='justify'>f</p>\n\n<p align='top'>g</p>\n\n<section align='center'><p>h</p></section>\n\n<blockquote align='right'><p>i</p></blockquote>\n";
+    let (document, anchors) = parse_with_anchors(source, None).unwrap();
+    assert_eq!(anchors.find("box"), Some(2));
+    assert_eq!(anchors.find("inner"), Some(2));
+    let name = |block: &Block| match block {
+        Block::Heading { .. } => "heading",
+        Block::Paragraph(_) => "paragraph",
+        Block::Inline(_) => "inline",
+        Block::Quote(_) => "quote",
+        _ => "other",
+    };
+    let shape = document
+        .blocks
+        .iter()
+        .map(|block| match block {
+            Block::Aligned { alignment, blocks } => {
+                assert_eq!(blocks.len(), 1);
+                match &blocks[0] {
+                    Block::Aligned {
+                        alignment: own,
+                        blocks,
+                    } => (Some(*alignment), Some(*own), name(&blocks[0])),
+                    block => (Some(*alignment), None, name(block)),
+                }
+            }
+            block => (None, None, name(block)),
+        })
+        .collect::<Vec<_>>();
+    let (left, center, right) = (
+        Some(Alignment::Left),
+        Some(Alignment::Center),
+        Some(Alignment::Right),
+    );
+    assert_eq!(
+        shape,
+        [
+            (center, None, "heading"),
+            (right, None, "paragraph"),
+            (center, None, "heading"),
+            (center, left, "paragraph"),
+            (center, None, "inline"),
+            (center, None, "inline"),
+            (left, None, "paragraph"),
+            (None, None, "paragraph"),
+            (None, None, "paragraph"),
+            (None, None, "quote"),
+        ]
+    );
+}

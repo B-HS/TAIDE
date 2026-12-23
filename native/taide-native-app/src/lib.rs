@@ -223,6 +223,8 @@ pub mod open_with;
 mod peek_models;
 pub(crate) mod perf_latency;
 pub mod persistence;
+#[path = "pointer-settings.rs"]
+mod pointer_settings;
 pub mod presentation;
 #[path = "presentation-refresh.rs"]
 pub mod presentation_refresh;

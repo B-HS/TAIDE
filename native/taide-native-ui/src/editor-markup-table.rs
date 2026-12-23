@@ -127,7 +127,9 @@ fn block_image_metrics(
             | Block::Heading {
                 contents: values, ..
             } => inline_image_metrics(values, provider, sizes),
-            Block::Quote(values) => block_image_metrics(values, provider, sizes),
+            Block::Quote(values) | Block::Aligned { blocks: values, .. } => {
+                block_image_metrics(values, provider, sizes)
+            }
             Block::Details { summary, body, .. } => {
                 inline_image_metrics(summary, provider, sizes);
                 block_image_metrics(body, provider, sizes)
@@ -163,6 +165,14 @@ fn block_image_metrics(
     }
 }
 
+pub(super) fn align_offset(align: egui::Align, room: f32) -> f32 {
+    match align {
+        egui::Align::Min => 0.0,
+        egui::Align::Center => room * CENTER_FRACTION,
+        egui::Align::Max => room,
+    }
+}
+
 struct Cell<'a> {
     id: Id,
     rect: Rect,
@@ -195,11 +205,8 @@ fn contents(
     } else {
         (preferred - HORIZONTAL_MARGIN).min(available).max(0.0)
     };
-    let offset = match alignment {
-        Alignment::Center => (available - width) * CENTER_FRACTION,
-        Alignment::Right => available - width,
-        _ => 0.0,
-    };
+    let align = super::text_align(alignment, ui.layout().horizontal_align());
+    let offset = align_offset(align, available - width);
     let mut builder = egui::UiBuilder::new().id(id).max_rect(Rect::from_min_size(
         rect.min + egui::vec2(offset, 0.0),
         egui::vec2(
@@ -208,11 +215,6 @@ fn contents(
         ),
     ));
     if blocks.is_some() {
-        let align = match alignment {
-            Alignment::Center => egui::Align::Center,
-            Alignment::Right => egui::Align::Max,
-            _ => egui::Align::Min,
-        };
         builder = builder.layout(egui::Layout::top_down(align));
     }
     if measured {
@@ -461,6 +463,9 @@ pub(super) fn show(
         geometry
     });
     let width = geometry.width;
+    let room = (ui.available_width() - width).max(0.0);
+    let origin = origin + egui::vec2(align_offset(ui.layout().horizontal_align(), room), 0.0);
+    let bounds_min = origin;
     if !layout.caption.is_empty() || layout.caption_blocks.is_some() {
         contents(
             ui,
@@ -562,8 +567,5 @@ pub(super) fn show(
     let border = if rows.is_empty() { 0.0 } else { CELL_BORDER };
     let height =
         geometry.caption_height + geometry.rows.last().copied().unwrap_or_default() + border;
-    ui.advance_cursor_after_rect(Rect::from_min_size(
-        ui.cursor().min,
-        egui::vec2(width, height),
-    ));
+    ui.advance_cursor_after_rect(Rect::from_min_size(bounds_min, egui::vec2(width, height)));
 }

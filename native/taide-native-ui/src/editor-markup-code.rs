@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 
 use egui::{Color32, CornerRadius, Galley, Pos2, Rect, RichText, Shape, Ui};
@@ -58,16 +59,17 @@ pub(super) fn wrapped_job(ui: &Ui, text: &RichText) -> egui::text::LayoutJob {
     job
 }
 
-/// The font content area (ascent to descent, not the line height) of every row, like the area
-/// an inline CSS background covers; soft-wrapped rows drop their trailing spaces.
-pub(super) fn rows(origin: Pos2, galley: &Galley) -> Vec<Rect> {
+/// The font content area (ascent to descent, not the line height) of `characters` in every row,
+/// like the area an inline CSS background covers; soft-wrapped rows drop their trailing spaces.
+pub(super) fn rows(origin: Pos2, galley: &Galley, characters: Range<usize>) -> Vec<Rect> {
     let last = galley.rows.len().saturating_sub(1);
+    let mut character = 0;
     galley
         .rows
         .iter()
         .enumerate()
         .filter_map(|(index, row)| {
-            let end = if index == last {
+            let visible = if index == last {
                 row.glyphs.len()
             } else {
                 row.glyphs
@@ -75,7 +77,10 @@ pub(super) fn rows(origin: Pos2, galley: &Galley) -> Vec<Rect> {
                     .rposition(|glyph| !glyph.chr.is_whitespace())
                     .map_or(0, |end| end + 1)
             };
-            row.glyphs[..end]
+            let start = characters.start.saturating_sub(character).min(visible);
+            let end = characters.end.saturating_sub(character).min(visible);
+            character += row.glyphs.len() + usize::from(row.ends_with_newline);
+            row.glyphs[start..end]
                 .iter()
                 .map(|glyph| {
                     Rect::from_min_size(
@@ -103,6 +108,47 @@ fn lines(pieces: Vec<Rect>) -> Vec<Rect> {
         }
     }
     lines
+}
+
+pub(super) fn frame(fragments: &mut [Rect], background: Color32) -> Shape {
+    let last = fragments.len().saturating_sub(1);
+    if let Some(first) = fragments.first_mut() {
+        first.min.x -= f32::from(INLINE_CODE_PADDING.left);
+    }
+    if let Some(end) = fragments.last_mut() {
+        end.max.x += f32::from(INLINE_CODE_PADDING.right);
+    }
+    let mut shapes = fragments
+        .iter()
+        .enumerate()
+        .map(|(index, fragment)| {
+            let start = if index == 0 { CORNER_RADIUS } else { 0 };
+            let end = if index == last { CORNER_RADIUS } else { 0 };
+            Shape::rect_filled(
+                Rect::from_min_max(
+                    egui::pos2(
+                        fragment.left(),
+                        fragment.top() - f32::from(INLINE_CODE_PADDING.top),
+                    ),
+                    egui::pos2(
+                        fragment.right(),
+                        fragment.bottom() + f32::from(INLINE_CODE_PADDING.bottom),
+                    ),
+                ),
+                CornerRadius {
+                    nw: start,
+                    sw: start,
+                    ne: end,
+                    se: end,
+                },
+                background,
+            )
+        })
+        .collect::<Vec<_>>();
+    if shapes.len() == 1 {
+        return shapes.remove(0);
+    }
+    Shape::Vec(shapes)
 }
 
 /// Shows the spans of one `<code>` element (and the elements nested in it) in the surrounding
@@ -148,45 +194,7 @@ pub(super) fn show(
     }
     ui.add_space(f32::from(INLINE_CODE_PADDING.right));
     let mut fragments = lines(pieces);
-    let last = fragments.len().saturating_sub(1);
-    if let Some(first) = fragments.first_mut() {
-        first.min.x -= f32::from(INLINE_CODE_PADDING.left);
-    }
-    if let Some(end) = fragments.last_mut() {
-        end.max.x += f32::from(INLINE_CODE_PADDING.right);
-    }
-    let mut shapes = fragments
-        .iter()
-        .enumerate()
-        .map(|(index, fragment)| {
-            let start = if index == 0 { CORNER_RADIUS } else { 0 };
-            let end = if index == last { CORNER_RADIUS } else { 0 };
-            Shape::rect_filled(
-                Rect::from_min_max(
-                    egui::pos2(
-                        fragment.left(),
-                        fragment.top() - f32::from(INLINE_CODE_PADDING.top),
-                    ),
-                    egui::pos2(
-                        fragment.right(),
-                        fragment.bottom() + f32::from(INLINE_CODE_PADDING.bottom),
-                    ),
-                ),
-                CornerRadius {
-                    nw: start,
-                    sw: start,
-                    ne: end,
-                    se: end,
-                },
-                background,
-            )
-        })
-        .collect::<Vec<_>>();
-    let shape = if shapes.len() == 1 {
-        shapes.remove(0)
-    } else {
-        Shape::Vec(shapes)
-    };
+    let shape = frame(&mut fragments, background);
     ui.painter().set(slot, shape);
     fragments
 }

@@ -19,7 +19,10 @@ pub(crate) const CJK_FONT_FALLBACKS: [(&str, &str); 3] = [
 const CJK_LANGUAGES: [&str; 4] = ["ja", "ko", "zh-Hans", "zh-Hant"];
 const SHARED_FONT_BYTES: usize = 384 * 1024 * 1024;
 #[cfg(target_os = "macos")]
-const CJK_SAMPLES: [char; 5] = ['あ', '検', '한', '简', '這'];
+const CJK_SAMPLES: [char; 5] = ['あ', '検', HANGUL_SAMPLE, '简', '這'];
+const HANGUL_SAMPLE: char = '한';
+const KANJI_SAMPLES: [char; 3] = ['検', '简', '這'];
+const LINE_GAP_FIELDS: [([u8; 4], usize); 2] = [(*b"hhea", 8), (*b"OS/2", 72)];
 #[cfg(target_os = "macos")]
 const CASCADE_FONT_SIZE: f64 = 12.0;
 
@@ -347,6 +350,43 @@ pub(crate) fn share_file(key: FileKey, bytes: Vec<u8>) -> Cow<'static, [u8]> {
     let bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
     files.push(SharedFile { key, bytes });
     Cow::Borrowed(bytes)
+}
+
+/// Zeroes the line gap of each Japanese or Chinese face in the bytes read from a font file. epaint
+/// counts the gap in a font's height and centers a fallback glyph on that height, so a large gap
+/// (half an em in Hiragino Sans) lifts Japanese off the baseline of the text beside it. CSS leaves
+/// the gap out when it centers a font in its `line-height`, and so does the cell height xterm
+/// measures. Faces with Hangul keep theirs, so Korean text stays where it is.
+pub(crate) fn drop_kanji_line_gaps(font: &mut [u8]) {
+    use skrifa::MetadataProvider;
+    let Ok(file) = skrifa::raw::FileRef::new(font) else {
+        return;
+    };
+    let gaps = file
+        .fonts()
+        .flatten()
+        .filter(|face| {
+            let characters = face.charmap();
+            characters.map(HANGUL_SAMPLE).is_none()
+                && KANJI_SAMPLES
+                    .into_iter()
+                    .any(|sample| characters.map(sample).is_some())
+        })
+        .flat_map(|face| {
+            let tables = face.table_directory().table_records();
+            LINE_GAP_FIELDS.into_iter().filter_map(move |(tag, field)| {
+                let table = tables
+                    .iter()
+                    .find(|table| table.tag().to_be_bytes() == tag)?;
+                Some(usize::try_from(table.offset()).ok()? + field)
+            })
+        })
+        .collect::<Vec<_>>();
+    for gap in gaps {
+        if let Some(bytes) = font.get_mut(gap..gap + size_of::<i16>()) {
+            bytes.fill(0);
+        }
+    }
 }
 
 pub(crate) type Budget<'a> = (&'a mut usize, &'a mut Ledger);

@@ -80,6 +80,12 @@ pub enum Block {
         body: Vec<Block>,
         open: bool,
     },
+    /// The blocks of an element with an HTML `align` attribute or of a `<center>`. Everything in
+    /// `blocks` inherits `alignment` until a nested `Aligned` sets its own.
+    Aligned {
+        alignment: Alignment,
+        blocks: Vec<Block>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

@@ -577,3 +577,34 @@ async fn 셸이_붙기_전의_터미널은_원본처럼_터미널_배경색으�
     }));
     fixture.finish().await;
 }
+
+#[test]
+fn 다른_칸을_누른_직후의_두_번_누르기는_브라우저처럼_새로_세어_단어를_고르고_간격을_넘긴_누름도_새로_센다()
+ {
+    const DELAY: f64 = 0.5;
+    const HERE: egui::Pos2 = pos2(200.0, 100.0);
+    const ELSEWHERE: egui::Pos2 = pos2(20.0, 20.0);
+    let options = egui::InputOptions {
+        max_double_click_delay: DELAY,
+        ..Default::default()
+    };
+    let counts = |presses: &[(f64, egui::Pos2)]| {
+        let mut clicks = Clicks::default();
+        presses
+            .iter()
+            .map(|(time, position)| {
+                let count = clicks.press(*time, *position, options);
+                clicks.completed(*time, *position);
+                count
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        counts(&[(1.0, ELSEWHERE), (1.2, HERE), (1.35, HERE), (1.5, HERE)]),
+        [1, 1, DOUBLE_CLICK_COUNT, TRIPLE_CLICK_COUNT]
+    );
+    assert_eq!(
+        counts(&[(1.0, HERE), (1.4, HERE), (1.98, HERE)]),
+        [1, DOUBLE_CLICK_COUNT, 1]
+    );
+}

@@ -3781,3 +3781,432 @@ fn 미리보기_코드_블록이_가로로_넘치면_원본_pre_p_3_overflow_x_a
         "the bar leaves in the frame the code fits again"
     );
 }
+
+#[test]
+fn 정렬된_요소_안의_제목_문단_인용_목록_표는_상속한_쪽에_놓이고_안쪽_정렬이_이기며_세로_자리는_그대로다()
+ {
+    use taide_native_editor::documentation::{Alignment, ListItem, TableCell, TableLayout};
+
+    const TOLERANCE: f32 = 1.0;
+    const LIST_INDENT: f32 = 20.0;
+    const QUOTE_INDENT: f32 = 14.0;
+    let item = |value: &str| ListItem {
+        checked: None,
+        ordinal: None,
+        marker_style: None,
+        blocks: vec![Block::Inline(text(value))],
+    };
+    let cell = |column: usize| TableCell {
+        column,
+        column_span: 1,
+        row_span: 1,
+        alignment: Alignment::Default,
+        blocks: None,
+        header: false,
+    };
+    let contents = || {
+        vec![
+            Block::Heading {
+                level: 2,
+                contents: text("aligned heading"),
+            },
+            Block::Paragraph(text("aligned paragraph")),
+            Block::Quote(vec![Block::Paragraph(text("aligned quote"))]),
+            Block::List {
+                start: None,
+                items: vec![item("aligned item")],
+                style: Default::default(),
+            },
+            Block::Table {
+                columns: vec![Alignment::Default],
+                header: Vec::new(),
+                rows: vec![
+                    vec![text("wide enough cell content")],
+                    vec![text("short cell")],
+                ],
+                layout: Some(TableLayout {
+                    caption: Vec::new(),
+                    caption_blocks: None,
+                    cells: vec![vec![cell(0)], vec![cell(0)]],
+                    column_count: 1,
+                    row_count: 2,
+                }),
+            },
+            Block::Aligned {
+                alignment: Alignment::Left,
+                blocks: vec![Block::Paragraph(text("own alignment"))],
+            },
+        ]
+    };
+    let paint = |blocks: Vec<Block>| {
+        let document = RichDocument { blocks };
+        let context = Context::default();
+        let mut output = context.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+                ..Default::default()
+            },
+            |ui| show_preview(ui, &document, &appearance(), colors(), &mut Preview),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let ink = |output: &egui::FullOutput, label: &str| {
+        output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => Some(
+                    text.galley
+                        .rows
+                        .iter()
+                        .fold(Rect::NOTHING, |rect, row| rect.union(row.rect()))
+                        .translate(text.pos.to_vec2()),
+                ),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{label} is not painted"))
+    };
+    let labels = [
+        ("aligned heading", 0.0),
+        ("aligned paragraph", 0.0),
+        ("aligned quote", QUOTE_INDENT),
+        ("aligned item", LIST_INDENT),
+        ("wide enough cell content", 0.0),
+    ];
+    let plain = paint(contents());
+    let bar = |output: &egui::FullOutput| {
+        output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect) if rect.rect.width() == QUOTE_BORDER_WIDTH => {
+                    Some(rect.rect)
+                }
+                _ => None,
+            })
+            .expect("the quote bar")
+    };
+    for alignment in [Alignment::Center, Alignment::Right, Alignment::Left] {
+        let output = paint(
+            contents()
+                .into_iter()
+                .map(|block| Block::Aligned {
+                    alignment,
+                    blocks: vec![block],
+                })
+                .collect(),
+        );
+        for (label, indent) in labels {
+            let (rect, original) = (ink(&output, label), ink(&plain, label));
+            assert!(
+                (rect.top() - original.top()).abs() <= TOLERANCE,
+                "{alignment:?} {label} moved down from {original:?} to {rect:?}"
+            );
+            let is_table = label == "wide enough cell content";
+            let inset = if is_table { original.left() } else { 0.0 };
+            let (actual, wanted) = match alignment {
+                Alignment::Center => (rect.center().x, (indent + SCREEN.x) / 2.0),
+                Alignment::Right => (rect.right(), SCREEN.x - inset),
+                Alignment::Left | Alignment::Default => (rect.left(), original.left()),
+            };
+            assert!(
+                (actual - wanted).abs() <= TOLERANCE,
+                "{alignment:?} {label}: {actual} instead of {wanted}"
+            );
+        }
+        let (wide, short) = (
+            ink(&output, "wide enough cell content"),
+            ink(&output, "short cell"),
+        );
+        let (actual, wanted) = match alignment {
+            Alignment::Center => (short.center().x, wide.center().x),
+            Alignment::Right => (short.right(), wide.right()),
+            Alignment::Left | Alignment::Default => (short.left(), wide.left()),
+        };
+        assert!(
+            (actual - wanted).abs() <= TOLERANCE,
+            "{alignment:?}: {short:?}"
+        );
+        assert_eq!(ink(&output, "own alignment"), ink(&plain, "own alignment"));
+        assert_eq!(bar(&output), bar(&plain));
+    }
+}
+
+fn code_line_ink(output: &egui::FullOutput, code: &str) -> Vec<Rect> {
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == code => Some(
+                shape
+                    .galley
+                    .rows
+                    .iter()
+                    .map(|row| {
+                        row.glyphs
+                            .iter()
+                            .filter(|glyph| !glyph.chr.is_whitespace())
+                            .fold(Rect::NOTHING, |ink, glyph| ink.union(glyph.logical_rect()))
+                            .translate(shape.pos.to_vec2() + row.pos.to_vec2())
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn 정렬된_요소_안의_코드_블록은_넘치는_줄을_첫_글자부터_보여_끝까지_스크롤하고_들어가는_줄만_정렬한다()
+ {
+    use taide_native_editor::documentation::Alignment;
+
+    const TOLERANCE: f32 = 1.0;
+    const INDENT: &str = "        ";
+    const LONG_REPEAT: usize = 20;
+    const WHEEL: f32 = 100_000.0;
+    const SCROLL_FRAMES: usize = 60;
+    let long = "long_code_".repeat(LONG_REPEAT);
+    let overflowing = format!("{long}\nshort");
+    let fitting = format!("fitting line\n{INDENT}inner");
+    let document = |alignment: Alignment, code: &str| RichDocument {
+        blocks: vec![Block::Aligned {
+            alignment,
+            blocks: code_document(code).blocks,
+        }],
+    };
+    let mut found = Vec::new();
+    for alignment in [Alignment::Left, Alignment::Center, Alignment::Right] {
+        let mut check = |label: &str, actual: f32, wanted: f32| {
+            if (actual - wanted).abs() > TOLERANCE {
+                found.push(format!(
+                    "{alignment:?} {label}: {actual} instead of {wanted}"
+                ));
+            }
+        };
+        let context = Context::default();
+        let output = paint_code(&context, &document(alignment, &overflowing), Vec::new());
+        let [pre] = filled(&output, colors().code_background)[..] else {
+            panic!("one code background");
+        };
+        let inner = pre.x_range().shrink(ORIGINAL_PRE_PADDING);
+        let place = |ink: Rect| match alignment {
+            Alignment::Center => (ink.center().x, inner.center()),
+            Alignment::Right => (ink.right(), inner.max),
+            Alignment::Left | Alignment::Default => (ink.left(), inner.min),
+        };
+        let [first, short] = code_line_ink(&output, &overflowing)[..] else {
+            panic!("two code lines");
+        };
+        check("first glyph of the long line", first.left(), inner.min);
+        let (actual, wanted) = place(short);
+        check("short line below the long one", actual, wanted);
+
+        paint_code(
+            &context,
+            &document(alignment, &overflowing),
+            vec![
+                egui::Event::PointerMoved(pre.center()),
+                egui::Event::MouseWheel {
+                    phase: egui::TouchPhase::Move,
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(-WHEEL, 0.0),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        for _ in 0..SCROLL_FRAMES {
+            paint_code(&context, &document(alignment, &overflowing), Vec::new());
+        }
+        let output = paint_code(&context, &document(alignment, &overflowing), Vec::new());
+        check(
+            "last glyph of the scrolled long line",
+            code_line_ink(&output, &overflowing)
+                .first()
+                .map_or(f32::INFINITY, Rect::right),
+            inner.max,
+        );
+
+        let output = paint_code(
+            &Context::default(),
+            &document(alignment, &fitting),
+            Vec::new(),
+        );
+        let [first, indented] = code_line_ink(&output, &fitting)[..] else {
+            panic!("two code lines");
+        };
+        let (actual, wanted) = place(first);
+        check("fitting line", actual, wanted);
+        let plain = paint_code(&Context::default(), &code_document(&fitting), Vec::new());
+        let indent = code_line_ink(&plain, &fitting)[1].left() - inner.min;
+        let (actual, wanted) = place(Rect::from_min_max(
+            egui::pos2(indented.left() - indent, indented.top()),
+            indented.max,
+        ));
+        check("indented line", actual, wanted);
+        let [pre] = filled(&output, colors().code_background)[..] else {
+            panic!("one code background");
+        };
+        check(
+            "height without a scrollbar",
+            pre.height(),
+            2.0 * (ORIGINAL_PRE_PADDING + ORIGINAL_CODE_LINE_HEIGHT),
+        );
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn 정렬된_문단은_인라인_코드가_있어도_줄마다_정렬하고_코드_배경이_글자를_따라간다() {
+    use taide_native_editor::documentation::Alignment;
+
+    const TOLERANCE: f32 = 1.0;
+    const CODE_SIDE_PADDING: f32 = 4.0;
+    let plain = |value: &str| {
+        Inline::Text(Span {
+            text: value.into(),
+            ..Default::default()
+        })
+    };
+    let code = |element: usize, value: &str| {
+        Inline::Text(Span {
+            text: value.into(),
+            style: taide_native_editor::documentation::Style {
+                code: true,
+                ..Default::default()
+            },
+            code_element: Some(element),
+            ..Default::default()
+        })
+    };
+    let wrapping = vec![
+        plain("Install the command line tool first, then run "),
+        code(0, "taide open"),
+        plain(" in the project folder to look at every changed file and leave it with "),
+        code(1, "taide close --all"),
+    ];
+    let broken = vec![
+        code(0, "bun install"),
+        Inline::Break,
+        plain("or "),
+        code(1, "pnpm add --global taide"),
+        Inline::Break,
+        plain("both work"),
+    ];
+    let lines = |contents: &[Inline], alignment: Alignment| {
+        let output = paint_code(
+            &Context::default(),
+            &RichDocument {
+                blocks: vec![Block::Aligned {
+                    alignment,
+                    blocks: vec![Block::Paragraph(contents.to_vec())],
+                }],
+            },
+            Vec::new(),
+        );
+        let glyphs = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(shape) => Some(shape),
+                _ => None,
+            })
+            .flat_map(|shape| {
+                shape.galley.rows.iter().flat_map(|row| {
+                    row.glyphs
+                        .iter()
+                        .filter(|glyph| !glyph.chr.is_whitespace())
+                        .map(|glyph| {
+                            glyph
+                                .logical_rect()
+                                .translate(shape.pos.to_vec2() + row.pos.to_vec2())
+                        })
+                })
+            })
+            .collect::<Vec<_>>();
+        let mut frames = Vec::new();
+        let mut pending = output
+            .shapes
+            .iter()
+            .map(|clipped| &clipped.shape)
+            .collect::<Vec<_>>();
+        while let Some(shape) = pending.pop() {
+            match shape {
+                egui::Shape::Vec(shapes) => pending.extend(shapes),
+                egui::Shape::Rect(rect) if rect.fill == colors().code_background => {
+                    frames.push(rect.rect)
+                }
+                _ => {}
+            }
+        }
+        let mut lines: Vec<Rect> = Vec::new();
+        for rect in glyphs.iter().chain(&frames) {
+            match lines
+                .iter_mut()
+                .find(|line| line.y_range().contains(rect.center().y))
+            {
+                Some(line) => *line = line.union(*rect),
+                None => lines.push(*rect),
+            }
+        }
+        (lines, frames)
+    };
+    let mut found = Vec::new();
+    for (name, contents, code_lengths) in [
+        (
+            "wrapping",
+            &wrapping,
+            vec!["taide open", "taide close --all"],
+        ),
+        (
+            "broken",
+            &broken,
+            vec!["bun install", "pnpm add --global taide"],
+        ),
+    ] {
+        let (original, original_frames) = lines(contents, Alignment::Left);
+        assert!(original.len() > 1, "{name} takes several lines");
+        assert_eq!(original_frames.len(), code_lengths.len(), "{name}");
+        for alignment in [Alignment::Center, Alignment::Right] {
+            let (actual, frames) = lines(contents, alignment);
+            if actual.len() != original.len() {
+                found.push(format!(
+                    "{alignment:?} {name}: {} lines instead of {}",
+                    actual.len(),
+                    original.len()
+                ));
+            }
+            for line in &actual {
+                let (position, wanted) = if alignment == Alignment::Center {
+                    (line.center().x, SCREEN.x / 2.0)
+                } else {
+                    (line.right(), SCREEN.x)
+                };
+                if (position - wanted).abs() > TOLERANCE {
+                    found.push(format!(
+                        "{alignment:?} {name} {line:?}: {position} instead of {wanted}"
+                    ));
+                }
+            }
+            let mut widths = frames.iter().map(|frame| frame.width()).collect::<Vec<_>>();
+            let mut wanted = original_frames
+                .iter()
+                .map(|frame| frame.width())
+                .collect::<Vec<_>>();
+            widths.sort_by(f32::total_cmp);
+            wanted.sort_by(f32::total_cmp);
+            if widths.len() != wanted.len()
+                || widths
+                    .iter()
+                    .zip(&wanted)
+                    .any(|(actual, wanted)| (actual - wanted).abs() > CODE_SIDE_PADDING / 2.0)
+            {
+                found.push(format!(
+                    "{alignment:?} {name}: {widths:?} instead of {wanted:?}"
+                ));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}

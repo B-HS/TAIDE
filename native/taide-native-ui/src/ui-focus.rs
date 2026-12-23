@@ -86,6 +86,37 @@ pub fn update(context: &Context) {
     });
 }
 
+#[derive(Clone, Copy)]
+struct Restored {
+    id: Id,
+    pass: u64,
+}
+
+fn restored_id(context: &Context) -> Id {
+    Id::new(("ui-focus-restored", context.viewport_id()))
+}
+
+/// Gives focus back to the control that held it before a menu, dialog or palette took it. The user
+/// did not move to that control, so unlike focus moved with Tab this does not open its tooltip.
+pub fn restore(context: &Context, id: Id) {
+    let restored = Restored {
+        id,
+        pass: context.cumulative_pass_nr(),
+    };
+    let key = restored_id(context);
+    context.data_mut(|data| data.insert_temp(key, restored));
+    context.memory_mut(|memory| memory.request_focus(id));
+}
+
+/// Whether the focus `id` gained in this pass or the last one came from [`restore`].
+pub(crate) fn is_restored(context: &Context, id: Id) -> bool {
+    let key = restored_id(context);
+    let pass = context.cumulative_pass_nr();
+    context
+        .data(|data| data.get_temp::<Restored>(key))
+        .is_some_and(|restored| restored.id == id && restored.pass.saturating_add(1) >= pass)
+}
+
 struct Observer;
 
 impl egui::plugin::Plugin for Observer {

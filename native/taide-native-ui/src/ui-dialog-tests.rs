@@ -1083,3 +1083,91 @@ fn 동작_줄이기에서_대화상자는_전환_없이_바로_나타나고_사�
             .is_none()
     );
 }
+
+const ROW_SCREEN: [f32; 2] = [1400.0, 900.0];
+const CROWDED_SCREEN: [f32; 2] = [800.0, 700.0];
+const FIVE_BUTTONS: [(&str, Variant); 4] = [
+    ("Compare Changes", Variant::Outline),
+    ("Accept Both Changes", Variant::Outline),
+    ("Accept Incoming Change", Variant::Outline),
+    ("Accept Current Change", Variant::Default),
+];
+
+fn five_button_alert(screen: [f32; 2]) -> (Scene, Rect, Vec<Rect>) {
+    let mut scene = Scene::new(screen);
+    let tokens = scene.tokens();
+    let alert = Alert {
+        title: TITLE,
+        description: DESCRIPTION,
+        cancel: CANCEL,
+        actions: &FIVE_BUTTONS,
+        size: Size::Default,
+    };
+    let mut shown = None;
+    for _ in 0..SETTLE_FRAMES {
+        scene.time += FRAME_SECONDS;
+        let mut output = scene.context.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen.into())),
+                time: Some(scene.time),
+                focused: true,
+                ..Default::default()
+            },
+            |ui| {
+                let id = Id::new("synthetic-five-buttons");
+                shown = Some(alert_retained(ui.ctx(), id, &alert, &tokens, true));
+            },
+        );
+        output.textures_delta.clear();
+    }
+    let shown = shown.unwrap();
+    let buttons = std::iter::once(&shown.cancel)
+        .chain(&shown.actions)
+        .map(|button| button.rect)
+        .collect();
+    (scene, shown.frame, buttons)
+}
+
+fn assert_centered(frame: Rect, screen: [f32; 2]) {
+    let center = Pos2::new(screen[0], screen[1]) / SIDES;
+    assert!(
+        (frame.width() - DEFAULT_WIDTH).abs() < TOLERANCE
+            && (frame.center() - center).length() <= 1.0,
+        "{frame:?} in {screen:?}"
+    );
+}
+
+#[test]
+fn 단추_줄이_상자보다_넓은_알림은_원본_flex_row_nowrap처럼_안쪽_왼쪽부터_놓아_오른쪽으로_넘기고_상자는_창_가운데에_둔다()
+ {
+    let (_, frame, buttons) = five_button_alert(ROW_SCREEN);
+    assert_centered(frame, ROW_SCREEN);
+    let inset = f32::from(PADDING) + BORDER_WIDTH;
+    assert!(
+        (buttons[0].left() - frame.left() - inset).abs() < TOLERANCE,
+        "{frame:?} {buttons:?}"
+    );
+    for pair in buttons.windows(2) {
+        assert!((pair[1].left() - pair[0].right() - FOOTER_GAP).abs() < TOLERANCE);
+        assert!((pair[1].center().y - pair[0].center().y).abs() < TOLERANCE);
+    }
+    let last = buttons.last().unwrap();
+    assert!(
+        last.right() > frame.right() && last.right() < ROW_SCREEN[0],
+        "{last:?}"
+    );
+    assert!((frame.bottom() - last.bottom() - inset).abs() < TOLERANCE);
+}
+
+#[test]
+fn 단추_줄이_창_밖으로_나가는_알림은_좁은_창의_flex_col_reverse로_쌓아_모든_단추를_창_안에_둔다() {
+    let (_, frame, buttons) = five_button_alert(CROWDED_SCREEN);
+    assert_centered(frame, CROWDED_SCREEN);
+    let inner = frame.shrink(f32::from(PADDING));
+    for button in &buttons {
+        assert!(inner.contains_rect(*button), "{button:?} in {inner:?}");
+    }
+    for pair in buttons.windows(2) {
+        assert!((pair[0].top() - pair[1].bottom() - FOOTER_GAP).abs() < TOLERANCE);
+    }
+}

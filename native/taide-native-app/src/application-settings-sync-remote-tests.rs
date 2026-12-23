@@ -19,6 +19,7 @@ const GIST: &str = "fixture-gist";
 const PAT: &str = "ghp_fixture";
 const FONT: u32 = 19;
 const PULLED_FONT: u32 = 21;
+const DIALOG_SETTLE_FRAMES: usize = 20;
 
 fn payload(font: u32) -> String {
     serde_json::json!({
@@ -293,6 +294,59 @@ fn 실제_sync_충돌은_로컬_유지로_한번_업로드하고_원격_당김�
     let successes_now = successes(scene.application());
     assert_eq!(count_of(&successes_now, &uploaded), 1);
     assert_eq!(count_of(&successes_now, &downloaded), 1);
+}
+
+const LANGUAGES: [&str; 3] = ["en", "ja", "ko"];
+
+#[test]
+fn 실제_sync_충돌_알림은_세_언어에서_두_단추의_글을_줄임표_없이_단추_안에_다_보인다() {
+    for language in LANGUAGES {
+        let keychain = Arc::new(Keychain::default());
+        keychain.values.lock().unwrap().insert("github", PAT.into());
+        let gist = Arc::new(FakeGist::new(NEW, FONT));
+        let mut scene = sync_scene(&keychain, &gist, |state| {
+            let mut settings = state.settings.write();
+            settings.language = language.into();
+            settings.sync_gist_id = Some(GIST.into());
+            settings.sync_last_synced_at = Some(OLD.into());
+        });
+        let badge = scene.text("settings.syncRemoteNewerBadge");
+        let download = scene.text("settings.syncDownloadNow");
+        let title = scene.text("settings.syncConflictTitle");
+        let labels = [
+            "settings.syncConflictKeepLocal",
+            "settings.syncConflictPullRemote",
+        ]
+        .map(|key| scene.text(key));
+        scene.until("remote newer", |_, output| {
+            !texts_of(output, &badge).is_empty()
+        });
+        click_label(&mut scene, &download);
+        scene.until("conflict", |_, output| !texts_of(output, &title).is_empty());
+        for _ in 0..DIALOG_SETTLE_FRAMES {
+            scene.step(Vec::new());
+            crate::idle_step::idle(scene.context());
+        }
+        let output = scene.step(Vec::new());
+        for label in &labels {
+            let button = *nodes(&output, label)
+                .first()
+                .unwrap_or_else(|| panic!("{language} {label}"));
+            let is_whole = output.shapes.iter().any(|clipped| {
+                matches!(&clipped.shape, egui::Shape::Text(text)
+                    if text.galley.text() == label
+                        && !text.galley.elided
+                        && button.contains_rect(text.galley.rect.translate(text.pos.to_vec2())))
+            });
+            assert!(is_whole, "{language}: {label:?} is cut in {button:?}");
+        }
+        click_label(&mut scene, &labels[0]);
+        let uploaded = scene.text("settings.syncUploadSuccess");
+        scene.until("kept local", |application, output| {
+            successes(application).contains(&uploaded) && texts_of(output, &title).is_empty()
+        });
+        assert_eq!(gist.uploads.load(Ordering::SeqCst), 1, "{language}");
+    }
 }
 
 const REMOTE_HOST: &str = "tunnel.example.com";

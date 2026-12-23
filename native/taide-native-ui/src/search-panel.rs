@@ -283,6 +283,7 @@ pub struct Panel {
     generation: u64,
     status: Status,
     is_live_run: bool,
+    is_new_run: bool,
     results: Accumulator,
     total: u32,
     flush_deadline: Option<f64>,
@@ -343,6 +344,7 @@ impl Panel {
             generation: 0,
             status: Status::Idle,
             is_live_run: false,
+            is_new_run: false,
             results: Accumulator::default(),
             total: 0,
             flush_deadline: None,
@@ -485,6 +487,7 @@ impl Panel {
         self.total = 0;
         self.status = Status::Running;
         self.is_live_run = is_live;
+        self.is_new_run = true;
         self.flush_deadline = None;
         self.collapsed.clear();
         self.ran_query = Some(query.clone());
@@ -1352,6 +1355,7 @@ impl Panel {
                         groups: self.results.groups(),
                         collapsed: &self.collapsed,
                         excluded: self.replace_open.then_some(&self.excluded),
+                        is_new_run: std::mem::take(&mut self.is_new_run),
                     },
                     inputs.appearance,
                     locale,

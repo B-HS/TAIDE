@@ -387,8 +387,12 @@ fn xs_button(
     enabled: bool,
     appearance: &super::Appearance,
 ) -> egui::Response {
-    let spec = ui_button::Spec::new(label, variant.button(), ui_button::Size::Xs).enabled(enabled);
+    let spec = rows::fitted(ui, xs_spec(label, variant, enabled));
     ui_button::show(ui, spec, &appearance.tokens)
+}
+
+fn xs_spec(label: &str, variant: Variant, enabled: bool) -> Spec<'_> {
+    Spec::new(label, variant.button(), ui_button::Size::Xs).enabled(enabled)
 }
 
 struct HeaderStatus<'a> {
@@ -396,6 +400,7 @@ struct HeaderStatus<'a> {
     name: &'a str,
     badge: Option<String>,
     status: &'a str,
+    action: Option<Spec<'a>>,
 }
 
 fn header(
@@ -406,58 +411,102 @@ fn header(
         name,
         badge,
         status,
+        action,
     }: HeaderStatus<'_>,
-    height: f32,
     appearance: &super::Appearance,
-    trailing: impl FnOnce(&mut Ui),
-) {
+) -> Option<egui::Response> {
     let tone = if is_ok {
         appearance.sections.agent_running
     } else {
         appearance.sections.badge
     };
-    ui.allocate_ui_with_layout(
-        egui::vec2(ui.available_width(), height),
-        egui::Layout::right_to_left(Align::Center),
-        |ui| {
-            ui.spacing_mut().item_spacing.x = HEADER_GAP;
-            trailing(ui);
-            ui.add(line_text::Label::new(xs_text(status, tone)).extend());
-            ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                if let Some(image) = icons.image(
-                    if is_ok {
-                        Icon::CircleCheck
-                    } else {
-                        Icon::CircleX
-                    },
-                    tone,
-                ) {
-                    ui.add(image);
-                }
-                let family = crate::font_families::medium(ui);
-                let name = xs_text(name, appearance.foreground).family(family);
-                ui.add(truncated_line(name));
+    let height = if action.is_some() {
+        XS_BUTTON_HEIGHT
+    } else {
+        LINE_HEIGHT
+    };
+    let title = |ui: &mut Ui| {
+        let icon = if is_ok {
+            Icon::CircleCheck
+        } else {
+            Icon::CircleX
+        };
+        if let Some(image) = icons.image(icon, tone) {
+            ui.add(image);
+        }
+        let family = crate::font_families::medium(ui);
+        let name = xs_text(name, appearance.foreground).family(family);
+        ui.add(truncated_line(name));
+    };
+    let show_action = |ui: &mut Ui, action: Option<Spec<'_>>| {
+        action.map(|action| {
+            let action = rows::fitted(ui, action);
+            ui_button::show(ui, action, &appearance.tokens)
+        })
+    };
+    let fixed = [
+        Some(Icon::CircleCheck.size()),
+        badge.as_deref().map(|badge| badge_size(ui, badge).x),
+        Some(rows::text_width(ui, status)),
+        action.as_ref().map(|action| action.natural_width(ui)),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|width| width + HEADER_GAP)
+    .sum::<f32>();
+    let row = egui::vec2(ui.available_width(), height);
+    if !rows::has_name_room(ui, name, fixed) {
+        let line = egui::vec2(row.x, LINE_HEIGHT);
+        let layout = egui::Layout::left_to_right(Align::Center);
+        ui.allocate_ui_with_layout(line, layout, title);
+        return indented(ui, |ui| {
+            rows::wrapped(ui, HEADER_GAP, height, |ui| {
                 if let Some(badge) = badge {
                     experimental_badge(ui, badge, appearance.sections.warning);
                 }
-            });
-        },
-    );
+                ui.add(rows::unbroken(ui, xs_text(status, tone)));
+                show_action(ui, action)
+            })
+        });
+    }
+    let layout = egui::Layout::right_to_left(Align::Center);
+    ui.allocate_ui_with_layout(row, layout, |ui| {
+        ui.spacing_mut().item_spacing.x = HEADER_GAP;
+        let response = show_action(ui, action);
+        ui.add(line_text::Label::new(xs_text(status, tone)).extend());
+        ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+            title(ui);
+            if let Some(badge) = badge {
+                experimental_badge(ui, badge, appearance.sections.warning);
+            }
+        });
+        response
+    })
+    .inner
 }
 
-fn experimental_badge(ui: &mut Ui, label: String, color: Color32) {
+const BADGE_INSET: egui::Vec2 = egui::vec2(BADGE_PADDING_X + BORDER_WIDTH, BORDER_WIDTH);
+
+fn badge_galley(ui: &Ui, label: &str, color: Color32) -> Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::simple_singleline(
-        label,
+        label.to_owned(),
         FontId::proportional(BADGE_TEXT_SIZE),
         color,
     );
     for section in &mut job.sections {
         section.format.line_height = Some(BADGE_LINE_HEIGHT);
     }
-    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    let inset = egui::vec2(BADGE_PADDING_X + BORDER_WIDTH, BORDER_WIDTH);
-    let size = egui::vec2(galley.size().x, BADGE_LINE_HEIGHT) + inset / HALF;
-    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+fn badge_size(ui: &Ui, label: &str) -> egui::Vec2 {
+    let text = badge_galley(ui, label, Color32::PLACEHOLDER).size().x;
+    egui::vec2(text, BADGE_LINE_HEIGHT) + BADGE_INSET / HALF
+}
+
+fn experimental_badge(ui: &mut Ui, label: String, color: Color32) {
+    let galley = badge_galley(ui, &label, color);
+    let (rect, response) = ui.allocate_exact_size(badge_size(ui, &label), Sense::hover());
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), galley.text())
     });
@@ -467,7 +516,7 @@ fn experimental_badge(ui: &mut Ui, label: String, color: Color32) {
         Stroke::new(BORDER_WIDTH, color.gamma_multiply(BADGE_BORDER_OPACITY)),
         egui::StrokeKind::Inside,
     );
-    line_text::paint(ui.painter(), rect.min + inset, galley, color);
+    line_text::paint(ui.painter(), rect.min + BADGE_INSET, galley, color);
 }
 
 fn traced(output: &mut Output, _field: &'static str, response: egui::Response) -> egui::Response {
@@ -609,66 +658,32 @@ fn cli_row(
                 ("settings.cliStatusInstalled", appearance.muted)
             }
         });
-    let text_height = if detail.is_some() {
-        LINE_HEIGHT * 2.0 + HINT_GAP
-    } else {
-        LINE_HEIGHT
-    };
-    let height = text_height.max(XS_BUTTON_HEIGHT);
     let installed = status.as_ref().is_some_and(|status| status.installed);
     let dangling = status.as_ref().is_some_and(|status| status.dangling);
-    ui.allocate_ui_with_layout(
-        egui::vec2(ui.available_width(), height),
-        egui::Layout::right_to_left(Align::Center),
-        |ui| {
-            ui.spacing_mut().item_spacing.x = INLINE_GAP;
-            if installed {
-                let uninstall = traced(
-                    output,
-                    "settings.cliUninstallButton",
-                    xs_button(
-                        ui,
-                        &message(locale, "settings.cliUninstallButton", &[]),
-                        Variant::Outline,
-                        !data.is_busy(Busy::CliUninstall),
-                        appearance,
-                    ),
-                );
-                if uninstall.clicked() {
-                    data.act(Action::CliUninstall);
-                }
-            }
-            if !installed || dangling {
-                let install = traced(
-                    output,
-                    "settings.cliInstallButton",
-                    xs_button(
-                        ui,
-                        &message(locale, "settings.cliInstallButton", &[]),
-                        Variant::Outline,
-                        !data.is_busy(Busy::CliInstall),
-                        appearance,
-                    ),
-                );
-                if install.clicked() {
-                    data.act(Action::CliInstall);
-                }
-            }
-            ui.spacing_mut().item_spacing.x = CONTROL_GAP;
-            ui.with_layout(egui::Layout::top_down(Align::Min), |ui| {
-                ui.spacing_mut().item_spacing.y = HINT_GAP;
-                ui.add_space((height - text_height) * HALF);
-                small(
-                    ui,
-                    message(locale, "keymap.category.shellCommand", &[]),
-                    appearance.foreground,
-                );
-                if let Some((key, color)) = detail {
-                    small(ui, message(locale, key, &[]), color);
-                }
-            });
-        },
-    );
+    let install = message(locale, "settings.cliInstallButton", &[]);
+    let uninstall = message(locale, "settings.cliUninstallButton", &[]);
+    let mut buttons = Vec::new();
+    let mut actions = Vec::new();
+    if !installed || dangling {
+        let is_enabled = !data.is_busy(Busy::CliInstall);
+        buttons.push(xs_spec(&install, Variant::Outline, is_enabled));
+        actions.push(("settings.cliInstallButton", Action::CliInstall));
+    }
+    if installed {
+        let is_enabled = !data.is_busy(Busy::CliUninstall);
+        buttons.push(xs_spec(&uninstall, Variant::Outline, is_enabled));
+        actions.push(("settings.cliUninstallButton", Action::CliUninstall));
+    }
+    let name = message(locale, "keymap.category.shellCommand", &[]);
+    let lines = std::iter::once((name, appearance.foreground))
+        .chain(detail.map(|(key, color)| (message(locale, key, &[]), color)))
+        .collect::<Vec<_>>();
+    let responses = rows::text_and_buttons(ui, &lines, HINT_GAP, (buttons, INLINE_GAP), appearance);
+    for (response, (field, action)) in responses.into_iter().zip(actions) {
+        if traced(output, field, response).clicked() {
+            data.act(action);
+        }
+    }
 }
 
 fn hooks_list(
@@ -750,73 +765,88 @@ fn hook_project_row(
         .inner_margin(egui::Margin::symmetric(ROW_PADDING_X, HOOK_ROW_PADDING_Y))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.allocate_ui_with_layout(
-                egui::vec2(ui.available_width(), XS_BUTTON_HEIGHT),
-                egui::Layout::right_to_left(Align::Center),
-                |ui| {
-                    ui.spacing_mut().item_spacing.x = HEADER_GAP;
-                    let installed = match data.hooks_status(target) {
-                        Status::Pending => None,
-                        Status::Ready(status) => Some(status.installed),
-                        Status::Failed(_) => Some(false),
-                    };
-                    match installed {
-                        None => {
-                            small(
-                                ui,
-                                message(locale, "settings.loading", &[]),
-                                appearance.muted,
-                            );
-                        }
-                        Some(true) => {
-                            let uninstall = traced(
-                                output,
-                                "agent.hooksUninstall",
-                                xs_button(
-                                    ui,
-                                    &message(locale, "agent.hooksUninstall", &[]),
-                                    Variant::Outline,
-                                    !data.is_changing_hooks(target, HookChange::Uninstall),
-                                    appearance,
-                                ),
-                            );
-                            small(
-                                ui,
-                                message(locale, "agent.hooksInstalled", &[]),
-                                appearance.sections.agent_running,
-                            );
-                            if uninstall.clicked() {
-                                data.change_hooks(target.clone(), HookChange::Uninstall);
-                            }
-                        }
-                        Some(false) => {
-                            let install = traced(
-                                output,
-                                "agent.hooksInstall",
-                                xs_button(
-                                    ui,
-                                    &message(locale, "agent.hooksInstall", &[]),
-                                    Variant::Outline,
-                                    !data.is_changing_hooks(target, HookChange::Install),
-                                    appearance,
-                                ),
-                            );
-                            if install.clicked() && state.hooks_consent.is_none() {
-                                state.hooks_consent = Some((
-                                    target.project.clone(),
-                                    dialogs::Focus::open(install.id),
-                                ));
-                            }
-                        }
-                    }
-                    ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                        ui.add(truncated_line(xs_text(
-                            &project.name,
-                            appearance.foreground,
-                        )));
-                    });
-                },
-            );
+            let installed = match data.hooks_status(target) {
+                Status::Pending => None,
+                Status::Ready(status) => Some(status.installed),
+                Status::Failed(_) => Some(false),
+            };
+            let (status, action) = match installed {
+                None => (Some(("settings.loading", appearance.muted)), None),
+                Some(true) => (
+                    Some(("agent.hooksInstalled", appearance.sections.agent_running)),
+                    Some(("agent.hooksUninstall", HookChange::Uninstall)),
+                ),
+                Some(false) => (None, Some(("agent.hooksInstall", HookChange::Install))),
+            };
+            let status = status.map(|(key, color)| (message(locale, key, &[]), color));
+            let label = action.map(|(key, _)| message(locale, key, &[]));
+            let button = action.zip(label.as_deref()).map(|((_, change), label)| {
+                let is_enabled = !data.is_changing_hooks(target, change);
+                xs_spec(label, Variant::Outline, is_enabled)
+            });
+            let fixed = [
+                status.as_ref().map(|(text, _)| rows::text_width(ui, text)),
+                button.as_ref().map(|button| button.natural_width(ui)),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|width| width + HEADER_GAP)
+            .sum::<f32>();
+            let show_status = |ui: &mut Ui| {
+                if let Some((text, color)) = status {
+                    small(ui, text, color);
+                }
+            };
+            let show_button = |ui: &mut Ui| {
+                button.map(|button| {
+                    let button = rows::fitted(ui, button);
+                    ui_button::show(ui, button, &appearance.tokens)
+                })
+            };
+            let show_name = |ui: &mut Ui| {
+                let layout = egui::Layout::left_to_right(Align::Center);
+                ui.with_layout(layout, |ui| {
+                    ui.add(truncated_line(xs_text(
+                        &project.name,
+                        appearance.foreground,
+                    )));
+                });
+            };
+            let response = if rows::has_name_room(ui, &project.name, fixed) {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), XS_BUTTON_HEIGHT),
+                    egui::Layout::right_to_left(Align::Center),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = HEADER_GAP;
+                        let response = show_button(ui);
+                        show_status(ui);
+                        show_name(ui);
+                        response
+                    },
+                )
+                .inner
+            } else {
+                ui.spacing_mut().item_spacing.y = HINT_GAP;
+                let line = egui::vec2(ui.available_width(), LINE_HEIGHT);
+                let layout = egui::Layout::left_to_right(Align::Center);
+                ui.allocate_ui_with_layout(line, layout, show_name);
+                rows::wrapped(ui, HEADER_GAP, XS_BUTTON_HEIGHT, |ui| {
+                    show_status(ui);
+                    show_button(ui)
+                })
+            };
+            let Some(((field, change), response)) = action.zip(response) else {
+                return;
+            };
+            if !traced(output, field, response.clone()).clicked() {
+                return;
+            }
+            if change == HookChange::Uninstall {
+                data.change_hooks(target.clone(), change);
+            } else if state.hooks_consent.is_none() {
+                state.hooks_consent =
+                    Some((target.project.clone(), dialogs::Focus::open(response.id)));
+            }
         });
 }
 
@@ -894,8 +924,7 @@ pub(super) fn notifications(
     icons: &Icons,
     output: &mut Output,
 ) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = PLUGIN_INLINE_GAP;
+    rows::wrapped(ui, PLUGIN_INLINE_GAP, XS_BUTTON_HEIGHT, |ui| {
         let open = traced(
             output,
             "settings.notificationsOpenSystemSettings",
@@ -956,8 +985,7 @@ pub(super) fn performance(
     appearance: &super::Appearance,
     output: &mut Output,
 ) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = PLUGIN_INLINE_GAP;
+    rows::wrapped(ui, PLUGIN_INLINE_GAP, XS_BUTTON_HEIGHT, |ui| {
         let read = traced(
             output,
             "settings.performanceRead",
@@ -1146,7 +1174,7 @@ fn lsp_row(
     row_frame(appearance).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         ui.spacing_mut().item_spacing = egui::vec2(HEADER_GAP, LSP_ROW_GAP);
-        header(
+        let response = header(
             ui,
             icons,
             HeaderStatus {
@@ -1156,27 +1184,20 @@ fn lsp_row(
                     .contains(&server.id.as_str())
                     .then(|| message(locale, "settings.lspExperimental", &[])),
                 status: &status,
-            },
-            if action.is_some() {
-                XS_BUTTON_HEIGHT
-            } else {
-                LINE_HEIGHT
+                action: action
+                    .as_ref()
+                    .map(|(label, variant, enabled, _)| xs_spec(label, *variant, *enabled)),
             },
             appearance,
-            |ui| {
-                if let Some((label, variant, enabled, _field)) = action {
-                    let response = xs_button(ui, &label, variant, enabled, appearance);
-                    #[cfg(any(test, feature = "inspection"))]
-                    output.traces.push(Trace::capture(_field, &response));
-                    if response.clicked() {
-                        actions.push(match variant {
-                            Variant::Ghost => Action::LspCancel(server.id.clone()),
-                            Variant::Outline => Action::LspInstall(server.id.clone()),
-                        });
-                    }
-                }
-            },
         );
+        if let Some(((_, variant, _, field), response)) = action.zip(response)
+            && traced(output, field, response).clicked()
+        {
+            actions.push(match variant {
+                Variant::Ghost => Action::LspCancel(server.id.clone()),
+                Variant::Outline => Action::LspInstall(server.id.clone()),
+            });
+        }
         if let Some(path) = server
             .resolved_path
             .as_deref()
@@ -1275,9 +1296,7 @@ fn progress_line(
         .filter(|_| progress.phase == LspInstallPhase::Downloading);
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(INLINE_GAP, PROGRESS_GAP);
-        let row = egui::vec2(ui.available_width(), LINE_HEIGHT);
-        let layout = egui::Layout::left_to_right(Align::Center);
-        ui.allocate_ui_with_layout(row, layout, |ui| {
+        rows::wrapped(ui, INLINE_GAP, LINE_HEIGHT, |ui| {
             let (spinner, _) =
                 ui.allocate_exact_size(egui::Vec2::splat(Icon::Loader.size()), Sense::hover());
             let turn = ui.input(|input| input.time).rem_euclid(SPIN_SECONDS) / SPIN_SECONDS;
@@ -1303,7 +1322,7 @@ fn progress_line(
                 );
                 let received =
                     xs_text(received, appearance.muted).family(egui::FontFamily::Monospace);
-                ui.add(line_text::Label::new(received));
+                ui.add(rows::unbroken(ui, received));
             }
         });
         if let Some(total) = total {
@@ -1399,10 +1418,9 @@ pub(super) fn ai(
                                 },
                                 &[],
                             ),
+                            action: None,
                         },
-                        LINE_HEIGHT,
                         appearance,
-                        |_| {},
                     );
                     if let Some(warning) = warning {
                         indented(ui, |ui| {
@@ -1611,8 +1629,12 @@ pub(super) fn ai(
             ui.set_min_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = LIST_GAP;
             for (id, label) in PROMPTS {
+                let name = message(locale, label, &[]);
+                let width = ui.available_width();
+                let room = (width - CONTROL_GAP - ACTION_ICON_SIZE).max(0.0);
+                let height = small_height(ui, &name, appearance.foreground, room);
                 ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), LINE_HEIGHT),
+                    egui::vec2(width, height),
                     egui::Layout::right_to_left(Align::Center),
                     |ui| {
                         let edit = tooltip_icon_button(
@@ -1629,7 +1651,7 @@ pub(super) fn ai(
                                 Some((AppFileTarget::Prompt { id }, message(locale, label, &[])));
                         }
                         ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                            small(ui, message(locale, label, &[]), appearance.foreground);
+                            small(ui, name, appearance.foreground);
                         });
                     },
                 );
@@ -1696,9 +1718,8 @@ fn xs_icon_button(
     let image = icons
         .image(icon, appearance.foreground)
         .map(|image| image.rotate(rotation, egui::Vec2::splat(ROTATION_ORIGIN)));
-    let spec = ui_button::Spec::new(label, variant.button(), ui_button::Size::Xs)
-        .icon(image, Some(ACTION_ICON_SIZE))
-        .enabled(enabled);
+    let spec = xs_spec(label, variant, enabled).icon(image, Some(ACTION_ICON_SIZE));
+    let spec = rows::fitted(ui, spec);
     ui_button::show(ui, spec, &appearance.tokens)
 }
 
@@ -1949,6 +1970,32 @@ fn plugin_list(
                 row_frame(appearance).show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     ui.spacing_mut().item_spacing = egui::vec2(PLUGIN_INLINE_GAP, PLUGIN_ROW_GAP);
+                    let (status, status_color) = if plugin.enabled {
+                        ("settings.pluginEnabled", appearance.sections.agent_running)
+                    } else {
+                        ("settings.pluginDisabled", appearance.muted)
+                    };
+                    let shown = |ui: &Ui, text: RichText, wrap, width| {
+                        egui::WidgetText::from(text).into_galley(
+                            ui,
+                            Some(wrap),
+                            width,
+                            egui::TextStyle::Body,
+                        )
+                    };
+                    let details = [
+                        xs_text(&plugin.manifest.version, appearance.muted)
+                            .family(egui::FontFamily::Monospace),
+                        xs_text(message(locale, status, &[]), status_color),
+                    ]
+                    .map(|text| shown(ui, text, egui::TextWrapMode::Extend, f32::INFINITY));
+                    let details_width = details
+                        .iter()
+                        .map(|detail| detail.size().x + PLUGIN_INLINE_GAP)
+                        .sum::<f32>();
+                    let trash_width = ACTION_ICON_SIZE + PLUGIN_INLINE_GAP;
+                    let is_beside =
+                        rows::has_name_room(ui, &plugin.manifest.name, details_width + trash_width);
                     ui.allocate_ui_with_layout(
                         egui::vec2(ui.available_width(), LINE_HEIGHT),
                         egui::Layout::right_to_left(Align::Center),
@@ -1970,42 +2017,14 @@ fn plugin_list(
                                 ));
                             }
                             ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                                let (status, status_color) = if plugin.enabled {
-                                    ("settings.pluginEnabled", appearance.sections.agent_running)
-                                } else {
-                                    ("settings.pluginDisabled", appearance.muted)
-                                };
-                                let shown = |ui: &Ui, text: RichText, wrap, width| {
-                                    egui::WidgetText::from(text).into_galley(
-                                        ui,
-                                        Some(wrap),
-                                        width,
-                                        egui::TextStyle::Body,
-                                    )
-                                };
-                                let [version, status] = [
-                                    xs_text(&plugin.manifest.version, appearance.muted)
-                                        .family(egui::FontFamily::Monospace),
-                                    xs_text(message(locale, status, &[]), status_color),
-                                ]
-                                .map(|text| {
-                                    shown(ui, text, egui::TextWrapMode::Extend, f32::INFINITY)
-                                });
                                 let name = xs_text(&plugin.manifest.name, appearance.foreground)
                                     .family(crate::font_families::medium(ui));
-                                let name_width = [&version, &status]
-                                    .iter()
-                                    .fold(ui.available_width(), |width, beside| {
-                                        width - beside.size().x - PLUGIN_INLINE_GAP
-                                    });
-                                let name = shown(
-                                    ui,
-                                    name,
-                                    egui::TextWrapMode::Truncate,
-                                    name_width.max(0.0),
-                                );
+                                let beside = if is_beside { details_width } else { 0.0 };
+                                let name_width = (ui.available_width() - beside).max(0.0);
+                                let name =
+                                    shown(ui, name, egui::TextWrapMode::Truncate, name_width);
                                 let name_box = if name.elided {
-                                    name_width.max(0.0)
+                                    name_width
                                 } else {
                                     name.size().x
                                 };
@@ -2013,11 +2032,21 @@ fn plugin_list(
                                     ui.set_min_width(name_box);
                                     ui.add(line_text::Label::new(name));
                                 });
-                                ui.add(line_text::Label::new(version));
-                                ui.add(line_text::Label::new(status));
+                                if is_beside {
+                                    for detail in &details {
+                                        ui.add(line_text::Label::new(detail.clone()));
+                                    }
+                                }
                             });
                         },
                     );
+                    if !is_beside {
+                        rows::wrapped(ui, PLUGIN_INLINE_GAP, LINE_HEIGHT, |ui| {
+                            for detail in &details {
+                                ui.add(line_text::Label::new(detail.clone()));
+                            }
+                        });
+                    }
                     if let Some(code) = plugin.error {
                         small(
                             ui,
@@ -2402,60 +2431,50 @@ fn token_input(
     }: ViewContext<'_>,
 ) {
     let is_saving = data.is_saving_ai_token(provider);
-    ui.allocate_ui_with_layout(
-        egui::vec2(ui.available_width(), PANEL_INPUT_HEIGHT),
-        egui::Layout::right_to_left(Align::Center),
-        |ui| {
-            ui.spacing_mut().item_spacing.x = INLINE_GAP;
-            if has_clear {
-                let response = xs_button(
-                    ui,
-                    &message(locale, "settings.aiTokenClear", &[]),
-                    Variant::Ghost,
-                    true,
-                    appearance,
-                );
-                #[cfg(any(test, feature = "inspection"))]
-                _output
-                    .traces
-                    .push(Trace::capture("settings.aiTokenClear", &response));
-                if response.clicked() {
-                    data.act(Action::AiClearToken(provider));
-                }
-            }
-            let save = xs_button(
-                ui,
-                &message(locale, "settings.aiTokenSave", &[]),
-                Variant::Outline,
-                !trim_text(draft).is_empty() && !is_saving,
-                appearance,
-            );
-            #[cfg(any(test, feature = "inspection"))]
-            _output
-                .traces
-                .push(Trace::capture("settings.aiTokenSave", &save));
-            if save.clicked() {
-                let token = trim_text(draft).to_owned();
-                if !token.is_empty() {
-                    draft.clear();
-                    data.save_ai_token(provider, Secret::new(token));
-                }
-            }
-            let _input = password_input(ui, placeholder, draft, locale, appearance);
-            #[cfg(any(test, feature = "inspection"))]
-            _output.traces.push(Trace::capture(placeholder, &_input));
-        },
-    );
+    let save = message(locale, "settings.aiTokenSave", &[]);
+    let clear = message(locale, "settings.aiTokenClear", &[]);
+    let can_save = !trim_text(draft).is_empty() && !is_saving;
+    let buttons = std::iter::once(xs_spec(&save, Variant::Outline, can_save))
+        .chain(has_clear.then(|| xs_spec(&clear, Variant::Ghost, true)))
+        .collect();
+    let id = ui.make_persistent_id(placeholder);
+    let (_input, responses) =
+        rows::input_and_buttons(ui, (buttons, INLINE_GAP), appearance, |ui| {
+            password_input(ui, id, placeholder, draft, locale, appearance)
+        });
+    #[cfg(any(test, feature = "inspection"))]
+    {
+        for (field, response) in ["settings.aiTokenSave", "settings.aiTokenClear"]
+            .into_iter()
+            .zip(&responses)
+        {
+            _output.traces.push(Trace::capture(field, response));
+        }
+        _output.traces.push(Trace::capture(placeholder, &_input));
+    }
+    let is_clicked = |index: usize| {
+        responses
+            .get(index)
+            .is_some_and(|response| response.clicked())
+    };
+    if is_clicked(1) {
+        data.act(Action::AiClearToken(provider));
+    }
+    let token = trim_text(draft).to_owned();
+    if is_clicked(0) && !token.is_empty() {
+        draft.clear();
+        data.save_ai_token(provider, Secret::new(token));
+    }
 }
 
 fn password_input(
     ui: &mut Ui,
+    id: Id,
     placeholder: &'static str,
     draft: &mut String,
     locale: &ResolvedLocale,
     appearance: &super::Appearance,
 ) -> egui::Response {
-    let id = ui.make_persistent_id(placeholder);
     panel_input(
         ui,
         ui.available_width(),
@@ -2611,43 +2630,29 @@ fn sync_disconnected(
             .traces
             .push(Trace::capture("settings.syncTokenUrl", &_url));
     });
-    ui.allocate_ui_with_layout(
-        egui::vec2(ui.available_width(), PANEL_INPUT_HEIGHT),
-        egui::Layout::right_to_left(Align::Center),
-        |ui| {
-            ui.spacing_mut().item_spacing.x = INLINE_GAP;
-            let connect = xs_button(
-                ui,
-                &message(locale, "settings.syncConnect", &[]),
-                Variant::Outline,
-                !trim_text(&state.sync_token).is_empty() && !data.is_busy(Busy::SyncConnect),
-                appearance,
-            );
-            if connect.clicked() {
-                let token = trim_text(&state.sync_token).to_owned();
-                if !token.is_empty() {
-                    state.sync_token.clear();
-                    data.act(Action::SyncConnect(Secret::new(token)));
-                }
-            }
-            let _input = password_input(
-                ui,
-                "settings.syncTokenPlaceholder",
-                &mut state.sync_token,
-                locale,
-                appearance,
-            );
-            #[cfg(any(test, feature = "inspection"))]
-            {
-                _output
-                    .traces
-                    .push(Trace::capture("settings.syncConnect", &connect));
-                _output
-                    .traces
-                    .push(Trace::capture("settings.syncTokenPlaceholder", &_input));
-            }
-        },
-    );
+    let connect = message(locale, "settings.syncConnect", &[]);
+    let can_connect = !trim_text(&state.sync_token).is_empty() && !data.is_busy(Busy::SyncConnect);
+    let buttons = vec![xs_spec(&connect, Variant::Outline, can_connect)];
+    let placeholder = "settings.syncTokenPlaceholder";
+    let id = ui.make_persistent_id(placeholder);
+    let draft = &mut state.sync_token;
+    let (_input, responses) =
+        rows::input_and_buttons(ui, (buttons, INLINE_GAP), appearance, |ui| {
+            password_input(ui, id, placeholder, draft, locale, appearance)
+        });
+    let connect = &responses[0];
+    #[cfg(any(test, feature = "inspection"))]
+    {
+        _output
+            .traces
+            .push(Trace::capture("settings.syncConnect", connect));
+        _output.traces.push(Trace::capture(placeholder, &_input));
+    }
+    let token = trim_text(&state.sync_token).to_owned();
+    if connect.clicked() && !token.is_empty() {
+        state.sync_token.clear();
+        data.act(Action::SyncConnect(Secret::new(token)));
+    }
 }
 
 fn sync_connected(
@@ -2663,44 +2668,51 @@ fn sync_connected(
     }: ViewContext<'_>,
     icons: &Icons,
 ) {
-    ui.allocate_ui_with_layout(
-        egui::vec2(ui.available_width(), LINE_HEIGHT),
-        egui::Layout::right_to_left(Align::Center),
-        |ui| {
-            ui.spacing_mut().item_spacing.x = HEADER_GAP;
-            if status.remote_newer == Some(true) {
-                egui::Frame::NONE
-                    .fill(
-                        appearance
-                            .sections
-                            .warning
-                            .gamma_multiply(NEWER_BADGE_OPACITY),
-                    )
-                    .corner_radius(BADGE_RADIUS)
-                    .inner_margin(egui::Margin::symmetric(
-                        NEWER_BADGE_PADDING_X,
-                        NEWER_BADGE_PADDING_Y,
-                    ))
-                    .show(ui, |ui| {
-                        small(
-                            ui,
-                            message(locale, "settings.syncRemoteNewerBadge", &[]),
-                            appearance.sections.warning,
-                        );
-                    });
-            }
-            ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                status_icon(ui, icons, true, appearance.sections.agent_running);
-                let family = crate::font_families::medium(ui);
-                let title = xs_text(
-                    message(locale, "settings.syncSectionTitle", &[]),
-                    appearance.foreground,
-                )
-                .family(family);
-                ui.add(truncated_line(title));
+    let title = message(locale, "settings.syncSectionTitle", &[]);
+    let newer = (status.remote_newer == Some(true))
+        .then(|| message(locale, "settings.syncRemoteNewerBadge", &[]));
+    let badge_width = newer.as_deref().map_or(0.0, |newer| {
+        rows::text_width(ui, newer) + f32::from(NEWER_BADGE_PADDING_X) / HALF + HEADER_GAP
+    });
+    let is_beside = rows::has_name_room(ui, &title, badge_width + ACTION_ICON_SIZE + HEADER_GAP);
+    let show_title = |ui: &mut Ui| {
+        status_icon(ui, icons, true, appearance.sections.agent_running);
+        let family = crate::font_families::medium(ui);
+        let title = xs_text(&title, appearance.foreground).family(family);
+        ui.add(truncated_line(title));
+    };
+    let show_badge = |ui: &mut Ui| {
+        let Some(newer) = &newer else {
+            return;
+        };
+        egui::Frame::NONE
+            .fill(
+                appearance
+                    .sections
+                    .warning
+                    .gamma_multiply(NEWER_BADGE_OPACITY),
+            )
+            .corner_radius(BADGE_RADIUS)
+            .inner_margin(egui::Margin::symmetric(
+                NEWER_BADGE_PADDING_X,
+                NEWER_BADGE_PADDING_Y,
+            ))
+            .show(ui, |ui| {
+                small(ui, newer, appearance.sections.warning);
             });
-        },
-    );
+    };
+    let line = egui::vec2(ui.available_width(), LINE_HEIGHT);
+    let layout = egui::Layout::right_to_left(Align::Center);
+    ui.allocate_ui_with_layout(line, layout, |ui| {
+        ui.spacing_mut().item_spacing.x = HEADER_GAP;
+        if is_beside {
+            show_badge(ui);
+        }
+        ui.with_layout(egui::Layout::left_to_right(Align::Center), show_title);
+    });
+    if !is_beside {
+        indented(ui, show_badge);
+    }
     let gist = settings
         .sync_gist_id
         .clone()
@@ -2728,66 +2740,82 @@ fn sync_connected(
             message(locale, "settings.syncSecretGistWarning", &[]),
             appearance.sections.warning,
         );
-        ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), XS_BUTTON_HEIGHT),
-            egui::Layout::left_to_right(Align::Center),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = INLINE_GAP;
-                let upload = xs_button(
+        let labels = [
+            "settings.syncUploadNow",
+            "settings.syncDownloadNow",
+            "settings.syncDisconnect",
+        ]
+        .map(|key| message(locale, key, &[]));
+        let icon = icons.image(Icon::CircleX, appearance.foreground);
+        let specs = [
+            xs_spec(&labels[0], Variant::Outline, true),
+            xs_spec(&labels[1], Variant::Outline, true),
+            xs_spec(&labels[2], Variant::Ghost, true).icon(icon, Some(ACTION_ICON_SIZE)),
+        ];
+        let is_one_line = rows::buttons_width(ui, &specs, INLINE_GAP) <= ui.available_width();
+        let line = egui::vec2(ui.available_width(), XS_BUTTON_HEIGHT);
+        let layout = egui::Layout::left_to_right(Align::Center).with_main_wrap(!is_one_line);
+        ui.allocate_ui_with_layout(line, layout, |ui| {
+            ui.spacing_mut().item_spacing = egui::Vec2::splat(INLINE_GAP);
+            let is_free = |busy| !data.is_busy(busy);
+            let upload = xs_button(
+                ui,
+                &labels[0],
+                Variant::Outline,
+                is_free(Busy::SyncUpload),
+                appearance,
+            );
+            let download = xs_button(
+                ui,
+                &labels[1],
+                Variant::Outline,
+                is_free(Busy::SyncDownload),
+                appearance,
+            );
+            let show_disconnect = |ui: &mut Ui| {
+                xs_icon_button(
                     ui,
-                    &message(locale, "settings.syncUploadNow", &[]),
-                    Variant::Outline,
-                    !data.is_busy(Busy::SyncUpload),
+                    IconButton {
+                        icon: Icon::CircleX,
+                        label: &labels[2],
+                        enabled: is_free(Busy::SyncDisconnect),
+                        rotation: 0.0,
+                        variant: Variant::Ghost,
+                    },
                     appearance,
-                );
-                let download = xs_button(
-                    ui,
-                    &message(locale, "settings.syncDownloadNow", &[]),
-                    Variant::Outline,
-                    !data.is_busy(Busy::SyncDownload),
-                    appearance,
-                );
-                let disconnect = ui
-                    .with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                        xs_icon_button(
-                            ui,
-                            IconButton {
-                                icon: Icon::CircleX,
-                                label: &message(locale, "settings.syncDisconnect", &[]),
-                                enabled: !data.is_busy(Busy::SyncDisconnect),
-                                rotation: 0.0,
-                                variant: Variant::Ghost,
-                            },
-                            appearance,
-                            icons,
-                        )
-                    })
-                    .inner;
-                #[cfg(any(test, feature = "inspection"))]
-                for (field, response) in [
-                    ("settings.syncUploadNow", &upload),
-                    ("settings.syncDownloadNow", &download),
-                    ("settings.syncDisconnect", &disconnect),
-                ] {
-                    _output.traces.push(Trace::capture(field, response));
-                }
-                state.sync_download = Some(download.id);
-                if upload.clicked() {
-                    data.act(Action::SyncUpload);
-                }
-                if download.clicked()
-                    && let Some(owner) = state.container.owner
-                {
-                    data.act(Action::SyncDownload {
-                        force: false,
-                        owner,
-                    });
-                }
-                if disconnect.clicked() {
-                    data.act(Action::SyncDisconnect);
-                }
-            },
-        );
+                    icons,
+                )
+            };
+            let disconnect = if is_one_line {
+                let layout = egui::Layout::right_to_left(Align::Center);
+                ui.with_layout(layout, show_disconnect).inner
+            } else {
+                show_disconnect(ui)
+            };
+            #[cfg(any(test, feature = "inspection"))]
+            for (field, response) in [
+                ("settings.syncUploadNow", &upload),
+                ("settings.syncDownloadNow", &download),
+                ("settings.syncDisconnect", &disconnect),
+            ] {
+                _output.traces.push(Trace::capture(field, response));
+            }
+            state.sync_download = Some(download.id);
+            if upload.clicked() {
+                data.act(Action::SyncUpload);
+            }
+            if download.clicked()
+                && let Some(owner) = state.container.owner
+            {
+                data.act(Action::SyncDownload {
+                    force: false,
+                    owner,
+                });
+            }
+            if disconnect.clicked() {
+                data.act(Action::SyncDisconnect);
+            }
+        });
     });
 }
 

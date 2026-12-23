@@ -975,6 +975,7 @@ fn 언어_목록의_화살표는_원본_command처럼_처음과_끝에서_멈춘
 #[test]
 fn 설정_화면과_고르기_목록의_위아래_끝은_원본처럼_흐려지지_않는다() {
     let mut scene = unconfigured_scene();
+    crate::presentation::disable_scroll_fade(&scene.context);
     scene.screen.y = TOC_SCREEN_HEIGHT;
     let screen = Rect::from_min_size(egui::Pos2::ZERO, scene.screen);
     settle(&mut scene);
@@ -992,6 +993,7 @@ fn 설정_화면과_고르기_목록의_위아래_끝은_원본처럼_흐려지�
     assert!(offset.y > 0.0, "{offset:?}");
     assert!(!paint_probe::has_edge_fade(&drawing, screen));
     let mut scene = unconfigured_scene();
+    crate::presentation::disable_scroll_fade(&scene.context);
     let (output, _) = scene.frame(Vec::new());
     let trigger = traces(&output, "settings.editorFontFamily")[0].rect;
     scene.frame(click(trigger.center()));
@@ -1148,3 +1150,6 @@ fn 줄어든_이름에_포인터를_올려도_원본처럼_도움말이_뜨지_�
     }
     assert!(shown.is_empty(), "{shown:?}");
 }
+
+#[path = "settings-narrow-tests.rs"]
+mod narrow;

@@ -109,7 +109,7 @@ impl Autolinks {
                 | Block::Heading {
                     contents: inlines, ..
                 } => self.inlines(inlines),
-                Block::Quote(blocks) => self.blocks(blocks),
+                Block::Quote(blocks) | Block::Aligned { blocks, .. } => self.blocks(blocks),
                 Block::Details { summary, body, .. } => {
                     self.inlines(summary);
                     self.blocks(body);

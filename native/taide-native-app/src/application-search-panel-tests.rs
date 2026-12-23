@@ -1588,3 +1588,104 @@ fn 실제_app_입력_검색은_설정을_끄면_디바운스가_지나도_돌지
         texts(output).contains(&summary)
     });
 }
+
+#[test]
+fn 실제_app은_아래로_옮긴_결과에서_검색어를_바꾸거나_enter로_다시_실행하면_첫_결과부터_보인다() {
+    const LINES: usize = 300;
+    const OTHER: &str = "other";
+    const WHEEL: f32 = -3000.0;
+    const SCROLL_FRAMES: usize = 40;
+    let first = format!("{NEEDLE}\n").repeat(LINES);
+    let second = format!("{OTHER}\n").repeat(LINES);
+    let Launched {
+        mut fixture,
+        context,
+        slot,
+        root,
+        ..
+    } = launch_project(
+        "search-panel-scroll",
+        &[("first.txt", &first), ("second.txt", &second)],
+        false,
+    );
+    let application = fixture.application.as_mut().unwrap();
+    step_until(application, &context, "tree", |_, output| {
+        node_rect(output, "first.txt", egui::Rect::EVERYTHING).is_some()
+    });
+    application.services.state.settings.write().search_on_type = false;
+    open_search_view(application, &context);
+    let header = |name: &str| {
+        let path = root.join(name);
+        format!("{name} {} {LINES}", path.to_str().unwrap())
+    };
+    let is_shown = |output: &egui::FullOutput, name: &str| {
+        node_rect(output, &header(name), egui::Rect::EVERYTHING).is_some()
+    };
+    let scroll_away = |application: &mut NativeApplication, name: &str| {
+        let output = step(application, &context, Vec::new());
+        let position = node_rect(&output, &header(name), egui::Rect::EVERYTHING)
+            .expect("the result header")
+            .center_bottom()
+            + egui::vec2(0.0, 1.0);
+        step(
+            application,
+            &context,
+            vec![egui::Event::PointerMoved(position)],
+        );
+        step(
+            application,
+            &context,
+            vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, WHEEL),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        for _ in 0..SCROLL_FRAMES {
+            step(application, &context, Vec::new());
+        }
+        let output = step(application, &context, Vec::new());
+        assert!(!is_shown(&output, name), "{name} never scrolled away");
+    };
+    let settled = |application: &mut NativeApplication| {
+        for _ in 0..SCROLL_FRAMES {
+            step(application, &context, Vec::new());
+        }
+        step(application, &context, Vec::new())
+    };
+    search(application, &context, NEEDLE);
+    step_until(application, &context, "first results", |_, output| {
+        is_shown(output, "first.txt")
+    });
+    scroll_away(application, "first.txt");
+
+    step(application, &context, key(egui::Key::A, COMMAND));
+    search(application, &context, OTHER);
+    let is_finished = |application: &NativeApplication, previous: Option<u64>| {
+        panel_generation(application, &slot) != previous
+            && application
+                .explorer_search_state
+                .symbol_sidebars
+                .search(&slot)
+                .is_some_and(|panel| panel.running_session().is_none())
+    };
+    step_until(application, &context, "second run", |application, _| {
+        is_finished(application, None)
+    });
+    let output = settled(application);
+    assert!(is_shown(&output, "second.txt"), "{:?}", texts(&output));
+
+    scroll_away(application, "second.txt");
+    let previous = panel_generation(application, &slot);
+    step(
+        application,
+        &context,
+        key(egui::Key::Enter, egui::Modifiers::NONE),
+    );
+    step_until(application, &context, "third run", |application, _| {
+        is_finished(application, previous)
+    });
+    let output = settled(application);
+    assert!(is_shown(&output, "second.txt"), "{:?}", texts(&output));
+}

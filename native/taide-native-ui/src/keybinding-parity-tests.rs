@@ -533,6 +533,7 @@ fn 줄어든_명령_이름에_포인터를_올려도_원본처럼_도움말이_�
 #[test]
 fn 편집기의_줄_높이가_있는_글은_모두_줄_상자_가운데이고_목록의_끝은_흐려지지_않는다() {
     let mut scene = Scene::new("");
+    crate::presentation::disable_scroll_fade(&scene.context);
     scene.pixels_per_point = RETINA;
     let drawing = scene.settle();
     let findings = line_box_findings(&drawing, screen(SCREEN));

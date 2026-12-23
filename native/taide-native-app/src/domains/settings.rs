@@ -1865,6 +1865,10 @@ mod settings_sync_remote_tests;
 mod settings_interface_tests;
 
 #[cfg(test)]
+#[path = "../application-settings-narrow-tests.rs"]
+mod settings_narrow_tests;
+
+#[cfg(test)]
 #[path = "../application-settings-consumers-tests.rs"]
 mod settings_consumers_tests;
 

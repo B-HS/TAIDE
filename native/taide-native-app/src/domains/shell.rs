@@ -1844,6 +1844,9 @@ impl NativeApplication {
 #[path = "../application-data-path-tests.rs"]
 mod data_path_tests;
 #[cfg(all(test, unix))]
+#[path = "../application-dialog-footer-tests.rs"]
+mod dialog_footer_tests;
+#[cfg(all(test, unix))]
 #[path = "../application-external-open-tests.rs"]
 mod external_open_tests;
 #[cfg(all(test, unix))]
@@ -1864,6 +1867,9 @@ mod modal_backdrop_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-notifications-tests.rs"]
 pub(in crate::application) mod notifications_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-pointer-focus-tests.rs"]
+mod pointer_focus_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-shell-dividers-release-tests.rs"]
 pub(in crate::application) mod shell_dividers_release_tests;

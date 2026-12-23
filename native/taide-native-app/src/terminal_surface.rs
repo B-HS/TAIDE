@@ -1041,31 +1041,22 @@ impl Seed {
 
 #[derive(Default)]
 struct Clicks {
-    last: Option<(f64, egui::Pos2)>,
-    prior: Option<f64>,
+    last: Option<(f64, egui::Pos2, u8)>,
+    pressed: u8,
 }
 
 impl Clicks {
-    fn count(&self, now: f64, position: egui::Pos2, options: egui::InputOptions) -> u8 {
-        let Some((last, point)) = self.last else {
-            return 1;
-        };
-        let elapsed = now - last;
-        let close = position.distance_sq(point) < options.max_click_dist * options.max_click_dist;
-        if !now.is_finite() || !close || elapsed < 0.0 {
-            return 1;
-        }
-        if self.prior.is_some_and(|prior| {
-            let elapsed = now - prior;
-            elapsed >= 0.0
-                && elapsed < options.max_double_click_delay * f64::from(DOUBLE_CLICK_COUNT)
-        }) {
-            return TRIPLE_CLICK_COUNT;
-        }
-        if elapsed < options.max_double_click_delay {
-            return DOUBLE_CLICK_COUNT;
-        }
-        1
+    fn press(&mut self, now: f64, position: egui::Pos2, options: egui::InputOptions) -> u8 {
+        self.pressed = self
+            .last
+            .filter(|(last, point, _)| {
+                now.is_finite()
+                    && (0.0..options.max_double_click_delay).contains(&(now - last))
+                    && position.distance_sq(*point)
+                        < options.max_click_dist * options.max_click_dist
+            })
+            .map_or(1, |(_, _, count)| (count + 1).min(TRIPLE_CLICK_COUNT));
+        self.pressed
     }
 
     fn completed(&mut self, now: f64, position: egui::Pos2) {
@@ -1073,8 +1064,7 @@ impl Clicks {
             *self = Self::default();
             return;
         }
-        self.prior = self.last.map(|(time, _)| time);
-        self.last = Some((now, position));
+        self.last = Some((now, position, self.pressed));
     }
 }
 
@@ -4563,7 +4553,7 @@ fn select_pointer(
                 extend_selection(core, rect, cell, view, position, true)?;
             } else {
                 let options = ui.ctx().options(|options| options.input_options);
-                let count = view.clicks.count(now, position, options);
+                let count = view.clicks.press(now, position, options);
                 let granularity = match count {
                     DOUBLE_CLICK_COUNT => Some(SelectionGranularity::Word),
                     TRIPLE_CLICK_COUNT => Some(SelectionGranularity::Line),
@@ -5287,6 +5277,7 @@ fn paint(
             }
         }
         if focused {
+            let mut caret = cursor_rect;
             if !view.preedit.is_empty() {
                 let mut composition = egui::text::LayoutJob::simple_singleline(
                     view.preedit.clone(),
@@ -5297,6 +5288,7 @@ fn paint(
                     section.format.line_height = Some(cell_size.y);
                 }
                 let composition = painter.layout_job(composition);
+                caret = caret.translate(vec2(composition.size().x, 0.0));
                 painter.rect_filled(
                     Rect::from_min_size(origin, vec2(composition.size().x, cell_size.y)),
                     0.0,
@@ -5311,8 +5303,8 @@ fn paint(
             ui.output_mut(|output| {
                 output.ime = Some(egui::output::IMEOutput {
                     purpose: egui::IMEPurpose::Normal,
-                    rect: transform * rect,
-                    cursor_rect: transform * cursor_rect,
+                    rect: transform * caret,
+                    cursor_rect: transform * caret,
                     should_interrupt_composition: false,
                 })
             });
@@ -10068,8 +10060,11 @@ mod tests {
                     && background.rect == Rect::from_min_size(cursor.min, vec2(width, CELL[1]))
         )));
         let ime = output.platform_output.ime.unwrap();
-        assert_eq!(ime.cursor_rect, cursor);
-        assert_eq!(ime.rect, rect);
+        let composed = cursor.translate(vec2(width, 0.0));
+        assert_eq!((ime.rect, ime.cursor_rect), (composed, composed));
+        let (output, _) = frame(&mut View::default(), true);
+        let ime = output.platform_output.ime.unwrap();
+        assert_eq!((ime.rect, ime.cursor_rect), (cursor, cursor));
         let (output, _) = frame(&mut view, false);
         assert!(!output.shapes.iter().any(|shape| matches!(
             &shape.shape,

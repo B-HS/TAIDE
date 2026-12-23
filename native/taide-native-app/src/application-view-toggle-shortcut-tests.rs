@@ -358,3 +358,66 @@ fn 실제_app은_재지정한_패널_토글_키로만_문제_패널을_여닫고
     assert!(scene.wait(|scene| scene.probe().problems != reset.problems));
     assert_ne!(rebound.problems, before.problems);
 }
+
+const USER_KEYS: &str = r#"[{"actionId":"view.welcome","key":"j","mods":["mod"]},{"actionId":"monaco.editor.action.deleteLines","key":"m","mods":["mod","shift"]}]"#;
+
+impl Scene {
+    fn welcome_tabs(&self) -> usize {
+        let application = self.fixture.application.as_ref().unwrap();
+        let layouts = application.services.state.layouts.read();
+        crate::tabs::tabs_in(&layouts[&self.project].root)
+            .into_iter()
+            .filter(|tab| tab.kind == TabKind::Welcome)
+            .count()
+    }
+}
+
+#[test]
+fn 실제_app은_저장된_사용자_단축키가_새_기본_키와_겹치면_사용자가_정한_줄_삭제와_welcome을_실행하고_문제_패널은_그대로_둔다()
+ {
+    const FIRST_LINE: &str = "kept";
+    let mut scene = launch_scene(Focus::Editor, Start::Left);
+    prepare(&mut scene, Focus::Editor, Start::Left, "").unwrap();
+    scene
+        .application()
+        .services
+        .state
+        .settings
+        .write()
+        .keymap_overrides = Some(USER_KEYS.into());
+    scene.step(vec![egui::Event::Text(format!("{FIRST_LINE}\nremoved "))]);
+    assert!(scene.wait(|scene| {
+        scene
+            .probe()
+            .document
+            .is_some_and(|document| document.contains("removed"))
+    }));
+    let before = scene.probe();
+    let welcome = scene.welcome_tabs();
+
+    scene.press(TOGGLE_PROBLEMS);
+    assert!(
+        scene.wait(|scene| {
+            scene.probe().document.is_some_and(|document| {
+                document.contains(FIRST_LINE) && !document.contains("removed")
+            })
+        }),
+        "the saved key never deleted the line: {:?}",
+        scene.probe().document
+    );
+    assert_eq!(scene.probe().problems, before.problems);
+
+    scene.press(TOGGLE_PANEL);
+    assert!(
+        scene.wait(|scene| scene.welcome_tabs() == welcome + 1),
+        "the saved key never opened Welcome"
+    );
+    scene.settle();
+    assert_eq!(scene.probe().problems, before.problems);
+
+    scene.press(TOGGLE_PROBLEMS);
+    assert!(
+        scene.wait(|scene| scene.probe().problems != before.problems),
+        "outside the editor the added default still toggles the panel"
+    );
+}

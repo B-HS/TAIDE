@@ -7,6 +7,7 @@ use taide_native_app::preview_spreadsheet_csv::{decode, decode_in_timezone};
 const JST_SECONDS: i32 = 9 * 60 * 60;
 const LARGE_COLUMN_COUNT: usize = 16_384;
 const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;
+const UNMARKED_UTF8: &str = "no-bom";
 
 fn normalized(cell: &Cell) -> Value {
     let kind = match cell {
@@ -40,12 +41,15 @@ fn csv는_원본_sheetjs_27입력의_타입_표시_인코딩_빈행과_날짜를
             let rows = sheet.rows.iter().map(|row| row.iter().map(normalized).collect::<Vec<_>>()).collect::<Vec<_>>();
             json!({"name":sheet.name, "totalRowCount":sheet.total_row_count, "truncated":sheet.truncated, "rows":rows})
         }).collect::<Vec<_>>();
-        assert_eq!(
-            json!(actual),
-            fixture["expected"],
-            "fixture: {}",
-            fixture["name"]
-        );
+        let expected = if fixture["name"] == UNMARKED_UTF8 {
+            &json!([{"name": "Sheet1", "totalRowCount": 1, "truncated": false, "rows": [[
+                {"kind": "text", "value": "한글"},
+                {"kind": "text", "value": "日本語"},
+            ]]}])
+        } else {
+            &fixture["expected"]
+        };
+        assert_eq!(json!(actual), *expected, "fixture: {}", fixture["name"]);
     }
     let parsed = decode(b"10/2/2026\n").unwrap();
     assert_eq!(parsed.sheets[0].rows[0][0], Cell::Number(46297.0));
@@ -113,4 +117,30 @@ fn csv는_허용된_열_수의_큰_grid도_할당_전에_거절한다() {
             .to_string()
             .contains("CSV dimensions exceed Excel bounds")
     );
+}
+
+#[test]
+fn bom이_없는_csv는_utf8로_올바르면_utf8로_읽고_아니면_원본처럼_바이트마다_한_글자로_읽는다() {
+    let row = |bytes: &[u8]| decode(bytes).unwrap().sheets[0].rows[0].clone();
+    let texts = |values: &[&str]| {
+        values
+            .iter()
+            .map(|value| Cell::Text((*value).into()))
+            .collect::<Vec<_>>()
+    };
+    let korean = "이름,\"서울, 도시\",café\n";
+    assert_eq!(
+        row(korean.as_bytes()),
+        texts(&["이름", "서울, 도시", "café"])
+    );
+    assert_eq!(
+        row("이름;도시;값\n".as_bytes()),
+        texts(&["이름", "도시", "값"])
+    );
+    assert_eq!(row(b"caf\xe9,na\xefve\n"), texts(&["café", "naïve"]));
+    assert_eq!(
+        row(&[korean.as_bytes(), b"caf\xe9\n"].concat())[2],
+        Cell::Text("cafÃ©".into())
+    );
+    assert_eq!(row(b"\xc7\xd1\xb1\xdb,1\n")[0], Cell::Text("ÇÑ±Û".into()));
 }

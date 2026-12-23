@@ -92,7 +92,6 @@ impl Appearance {
         ui.visuals_mut().widgets.hovered.weak_bg_fill = self.hover;
         ui.visuals_mut().widgets.active.bg_fill = self.active;
         ui.visuals_mut().widgets.active.weak_bg_fill = self.active;
-        ui.spacing_mut().scroll.fade.strength = 0.0;
     }
 
     fn input_colors(&self) -> input::Colors {

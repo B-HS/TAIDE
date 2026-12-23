@@ -124,7 +124,7 @@ pub fn settle(ui: &Ui, returning: &mut Option<Returning>) {
         return;
     }
     *returning = None;
-    ui.memory_mut(|memory| memory.request_focus(pending.origin));
+    crate::ui_focus::restore(ui.ctx(), pending.origin);
 }
 
 /// `data-size` of `AlertDialogContent`: `sm` is 320px wide with a two-column footer.
@@ -342,7 +342,7 @@ impl Record {
                 .is_some_and(|response| response.layer_id == self.layer)
         });
         if focused.is_none() || is_inside {
-            context.memory_mut(|memory| memory.request_focus(origin));
+            crate::ui_focus::restore(context, origin);
         }
     }
 
@@ -589,20 +589,6 @@ fn inner_width(width: f32) -> f32 {
     (width - f32::from(PADDING) * SIDES - BORDER_WIDTH * SIDES).max(0.0)
 }
 
-fn button(
-    ui: &mut Ui,
-    text: &str,
-    variant: ui_button::Variant,
-    width: Option<f32>,
-    tokens: &Tokens,
-) -> Response {
-    ui_button::show(
-        ui,
-        ui_button::Spec::new(text, variant, ui_button::Size::Default).width(width),
-        tokens,
-    )
-}
-
 fn header(
     ui: &mut Ui,
     (dialog, role): (Id, Role),
@@ -826,18 +812,14 @@ fn is_narrow(context: &egui::Context) -> bool {
 
 /// The `flex-col-reverse gap-2` footer below the `sm` breakpoint: full-width buttons stacked with
 /// the last one on top, answered in reading order.
-fn stacked<T>(
-    ui: &mut Ui,
-    buttons: Vec<T>,
-    mut show: impl FnMut(&mut Ui, T, f32) -> Response,
-) -> Vec<Response> {
+fn stacked(ui: &mut Ui, buttons: Vec<ui_button::Spec<'_>>, tokens: &Tokens) -> Vec<Response> {
     let width = ui.available_width();
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = FOOTER_GAP;
         let mut responses = buttons
             .into_iter()
             .rev()
-            .map(|button| show(ui, button, width))
+            .map(|spec| ui_button::show(ui, spec.width(Some(width)), tokens))
             .collect::<Vec<_>>();
         responses.reverse();
         responses
@@ -845,13 +827,39 @@ fn stacked<T>(
     .inner
 }
 
+fn row_width(ui: &Ui, buttons: &[ui_button::Spec<'_>]) -> f32 {
+    let gaps = buttons.len().saturating_sub(1) as f32 * FOOTER_GAP;
+    buttons
+        .iter()
+        .map(|spec| spec.natural_width(ui))
+        .sum::<f32>()
+        + gaps
+}
+
 /// Lays out a `DialogFooter`: the buttons in reading order, right-aligned and `gap-2` apart, or
-/// stacked full width with the last on top in a window narrower than the `sm` breakpoint.
+/// stacked full width with the last on top in a window narrower than the `sm` breakpoint. A row
+/// that does not wrap (`flex-row`) and is wider than the footer starts at its left and runs past its
+/// right without widening the centered dialog; one that would leave the window is stacked too.
 pub fn footer(ui: &mut Ui, buttons: Vec<ui_button::Spec<'_>>, tokens: &Tokens) -> Vec<Response> {
-    if is_narrow(ui.ctx()) {
-        return stacked(ui, buttons, |ui, spec, width| {
-            ui_button::show(ui, spec.width(Some(width)), tokens)
-        });
+    let width = row_width(ui, &buttons);
+    let available = ui.available_width();
+    let reaches_past_window = width > available.midpoint(ui.ctx().content_rect().width());
+    if is_narrow(ui.ctx()) || reaches_past_window {
+        return stacked(ui, buttons, tokens);
+    }
+    if width > available {
+        let (_, slot) = ui.allocate_space(egui::vec2(available, BUTTON_HEIGHT));
+        let row = Rect::from_min_size(slot.min, egui::vec2(width, BUTTON_HEIGHT));
+        let mut row = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(row)
+                .layout(egui::Layout::left_to_right(Align::Center)),
+        );
+        row.spacing_mut().item_spacing.x = FOOTER_GAP;
+        return buttons
+            .into_iter()
+            .map(|spec| ui_button::show(&mut row, spec, tokens))
+            .collect();
     }
     ui.allocate_ui_with_layout(
         egui::vec2(ui.available_width(), BUTTON_HEIGHT),
@@ -893,6 +901,29 @@ fn action_style(variant: Variant) -> ui_button::Variant {
     }
 }
 
+fn small_footer(ui: &mut Ui, buttons: Vec<ui_button::Spec<'_>>, tokens: &Tokens) -> Vec<Response> {
+    let columns = SMALL_FOOTER_COLUMNS as f32;
+    let column = ((ui.available_width() - FOOTER_GAP * (columns - 1.0)) / columns).max(0.0);
+    let paddings = buttons
+        .iter()
+        .map(|spec| spec.column_padding(ui, column))
+        .collect::<Option<Vec<_>>>();
+    let Some(paddings) = paddings else {
+        return stacked(ui, buttons, tokens);
+    };
+    let mut buttons = buttons.into_iter().zip(paddings).peekable();
+    let mut responses = Vec::new();
+    while buttons.peek().is_some() {
+        ui.horizontal(|ui| {
+            for (spec, padding) in buttons.by_ref().take(SMALL_FOOTER_COLUMNS) {
+                let spec = spec.padding(padding).width(Some(column));
+                responses.push(ui_button::show(ui, spec, tokens));
+            }
+        });
+    }
+    responses
+}
+
 fn alert_footer(ui: &mut Ui, alert: &Alert, tokens: &Tokens) -> (Response, Vec<Response>) {
     let buttons = std::iter::once((alert.cancel, ui_button::Variant::Outline))
         .chain(
@@ -901,47 +932,14 @@ fn alert_footer(ui: &mut Ui, alert: &Alert, tokens: &Tokens) -> (Response, Vec<R
                 .iter()
                 .map(|(text, variant)| (*text, action_style(*variant))),
         )
+        .map(|(text, style)| ui_button::Spec::new(text, style, ui_button::Size::Default))
         .collect::<Vec<_>>();
-    if alert.size == Size::Small {
-        let columns = SMALL_FOOTER_COLUMNS as f32;
-        let column = ((ui.available_width() - FOOTER_GAP * (columns - 1.0)) / columns).max(0.0);
-        let mut responses = buttons
-            .chunks(SMALL_FOOTER_COLUMNS)
-            .flat_map(|row| {
-                ui.horizontal(|ui| {
-                    row.iter()
-                        .map(|(text, style)| button(ui, text, *style, Some(column), tokens))
-                        .collect::<Vec<_>>()
-                })
-                .inner
-            })
-            .collect::<Vec<_>>();
-        let cancel = responses.remove(0);
-        return (cancel, responses);
-    }
-    if is_narrow(ui.ctx()) {
-        let mut responses = stacked(ui, buttons, |ui, (text, style), width| {
-            button(ui, text, style, Some(width), tokens)
-        });
-        let cancel = responses.remove(0);
-        return (cancel, responses);
-    }
-    ui.allocate_ui_with_layout(
-        egui::vec2(ui.available_width(), BUTTON_HEIGHT),
-        egui::Layout::right_to_left(Align::Center),
-        |ui| {
-            let mut actions = alert
-                .actions
-                .iter()
-                .rev()
-                .map(|(text, variant)| button(ui, text, action_style(*variant), None, tokens))
-                .collect::<Vec<_>>();
-            actions.reverse();
-            let cancel = button(ui, alert.cancel, ui_button::Variant::Outline, None, tokens);
-            (cancel, actions)
-        },
-    )
-    .inner
+    let mut responses = match alert.size {
+        Size::Small => small_footer(ui, buttons, tokens),
+        Size::Default => footer(ui, buttons, tokens),
+    };
+    let cancel = responses.remove(0);
+    (cancel, responses)
 }
 
 fn show_alert(

@@ -497,6 +497,7 @@ pub(crate) fn face_data(
                         return Err(invalid("native terminal font changed during read"));
                     }
                     allocated(&bytes, limit)?;
+                    crate::system_fonts::drop_kanji_line_gaps(&mut bytes);
                     crate::system_fonts::share_file(key, bytes)
                 }
             }
@@ -507,8 +508,9 @@ pub(crate) fn face_data(
             if data.is_empty() || data.len() > limit {
                 return Err(invalid("native terminal font exceeds its byte budget"));
             }
-            let bytes = data.to_vec();
+            let mut bytes = data.to_vec();
             allocated(&bytes, limit)?;
+            crate::system_fonts::drop_kanji_line_gaps(&mut bytes);
             Cow::Owned(bytes)
         }
     };

@@ -5,6 +5,7 @@
 대상은 `native/taide-native-app/src/{preview_spreadsheet,preview_spreadsheet_csv,lib}.rs`, app manifest/lock, `tests/preview-spreadsheet-csv.rs`와 `tests/fixtures/spreadsheet-csv-reference.json`입니다. 원본 SheetJS의 실제 ArrayBuffer 입력 결과 27개를 고정해 셀 타입·JavaScript 표시 문자열·sheet 이름·행 수·truncated를 비교했습니다. 이 완료는 CSV parser 기본 경계이며 전체 Spreadsheet provider/M8 완료가 아닙니다.
 
 1. delimiter의 첫 1024 UTF-16 unit 추정·sep=·따옴표/줄바꿈·CRLF·빈 행·trailing field와 ragged padding을 원본 입력 결과에 맞춥니다. UTF-8 BOM·UTF-16LE BOM은 decoding하고 non-BOM bytes는 원본처럼 binary 문자열로 취급합니다. CJK non-BOM 동작을 임의로 개선하지 않습니다.
+    - 갱신(2026-12-23): BOM이 없는 CSV는 UTF-8로 올바르면 UTF-8로 읽습니다. 근거와 범위는 `2026-12-23-native-lane-fix-desktop-38-screens.md`에 있습니다.
 2. 대문자 TRUE/FALSE, 원본 fuzzy number의 radix·쉼표·달러·백분율·괄호, cached value 없는 수식/null 및 literal 문자열 수식을 투영합니다. 수식·매크로·외부 URL은 실행하지 않습니다. numeric overflow의 경로별 차이와 JavaScript의 NaN/Infinity/-0/지수 표기 경계를 유지합니다.
 3. 기존 timezone의 legacy date와 UTC ISO date를 구분합니다. 실제 Local wrapper를 사용하며 reference 검사는 주입한 JST 고정 offset으로 실행합니다. reference 생성의 TZ는 해당 Bun child process에만 적용했고 시스템 timezone/입력기를 변경하지 않았습니다. 실제 local wrapper의 numeric date와 ISO date 변환도 검사했습니다.
 4. encoded 20MiB·Excel 행/열 범위·첫 500행 및 전체 행 수·64MiB retained workbook 상한을 적용합니다. 첫 scan에서 범위와 grid 비용을 계산해 dense 할당 전에 거절하고 둘째 scan에서 보이는 셀과 문자열 비용만 유지합니다. 전체 임시 문자열/RSS/cancel/crash isolation을 완료한 것은 아닙니다.

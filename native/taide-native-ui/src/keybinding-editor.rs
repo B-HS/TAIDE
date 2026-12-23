@@ -950,7 +950,6 @@ impl Editor {
             Id::new(("native-keybinding-focus-container", ui.ctx().viewport_id())),
             egui::Sense::focusable_noninteractive(),
         );
-        ui.spacing_mut().scroll.fade.strength = 0.0;
         let mut closed = false;
         let dialog = ui.unique_id();
         let title = ui.add(line_text::Label::new(

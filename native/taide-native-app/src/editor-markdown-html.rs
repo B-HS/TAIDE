@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use dom_query::{Document, NodeRef};
 use taide_model::error::AppResult;
 use taide_native_editor::documentation::{
-    Block, ImageDimensions, Inline, InputKind, Link, ListItem, ListMarkerStyle, RichDocument, Span,
-    Style,
+    Alignment, Block, ImageDimensions, Inline, InputKind, Link, ListItem, ListMarkerStyle,
+    RichDocument, Span, Style,
 };
 use url::Url;
 
@@ -31,6 +31,7 @@ const BLOCK_TAGS: &[&str] = &[
     "table",
     "hr",
     "div",
+    "center",
     "section",
     "article",
     "main",
@@ -413,6 +414,20 @@ fn marker_style(value: &str) -> Option<ListMarkerStyle> {
     }
 }
 
+fn alignment(node: NodeRef<'_>, tag: &str) -> Option<Alignment> {
+    match tag {
+        "center" => return Some(Alignment::Center),
+        "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "div" => {}
+        _ => return None,
+    }
+    match node.attr("align")?.to_ascii_lowercase().as_str() {
+        "left" | "justify" => Some(Alignment::Left),
+        "center" | "middle" => Some(Alignment::Center),
+        "right" => Some(Alignment::Right),
+        _ => None,
+    }
+}
+
 fn blocks(node: NodeRef<'_>, base: Option<&Url>, bold: bool) -> AppResult<Vec<Block>> {
     anchored_blocks(node, base, bold, None)
 }
@@ -456,6 +471,7 @@ fn anchored_blocks(
             continue;
         }
         flush(&mut output, &mut pending);
+        let start = output.len();
         if let Some(anchors) = anchors.as_deref_mut() {
             match tag.as_str() {
                 "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "pre" | "ul"
@@ -563,6 +579,14 @@ fn anchored_blocks(
                     anchors.extend(nested, output.len());
                 }
                 output.extend(children);
+            }
+        }
+        if let Some(alignment) = alignment(child, &tag) {
+            for block in &mut output[start..] {
+                *block = Block::Aligned {
+                    alignment,
+                    blocks: vec![std::mem::replace(block, Block::Rule)],
+                };
             }
         }
     }

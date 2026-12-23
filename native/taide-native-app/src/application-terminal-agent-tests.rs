@@ -2817,6 +2817,110 @@ fn 실제_app_터미널에서_끌면_움직임_없는_프레임과_도중_출력
 }
 
 #[test]
+fn 실제_app_터미널은_다른_단어를_누른_직후에_두_번_누르면_줄이_아니라_그_단어를_고르고_한_번_더_누르면_줄을_고른다()
+ {
+    const FIRST_WORD: &str = "one";
+    let Terminals {
+        mut fixture,
+        context,
+        ..
+    } = launch_terminals("terminal-click-count", 1);
+    let shell = staged_shell(&fixture.directory, &format!("printf '{DRAG_WORDS}\\n'"));
+    let application = fixture.application.as_mut().unwrap();
+    application.services.state.settings.write().shell_override = Some(shell);
+    step_until(application, &context, "click words", |_, output| {
+        !painted_words(output, DRAG_WORDS).is_empty()
+    });
+    let output = drag_idle(application, &context);
+    let [word, first, line] =
+        [DRAG_WORD, FIRST_WORD, DRAG_WORDS].map(|word| painted_words(&output, word)[0]);
+    let click = |application: &mut NativeApplication, position: egui::Pos2| {
+        for pressed in [true, false] {
+            step(application, &context, drag_events(position, pressed));
+        }
+        step(application, &context, Vec::new())
+    };
+    click(application, first.center());
+    click(application, word.center());
+    let output = click(application, word.center());
+    let area = selected_area(application, &output, line);
+    assert!(is_selected(area, word), "double {area:?} {word:?}");
+    let output = click(application, word.center());
+    let selection = application
+        .terminal_agent_state
+        .terminal_appearance
+        .selection;
+    let area = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.fill == selection => Some(rect.rect),
+            _ => None,
+        })
+        .fold(egui::Rect::NOTHING, |all, rect| all | rect);
+    assert!(
+        area.left() <= line.left() + CELL_TOLERANCE
+            && area.right() >= line.right() - CELL_TOLERANCE,
+        "triple {area:?} {line:?}"
+    );
+}
+
+#[test]
+fn 실제_app_터미널의_입력기_자리는_커서_칸이고_조합_중에는_조합_글자_끝의_칸이다() {
+    const COMPOSED: &str = "한글";
+    let Terminals {
+        mut fixture,
+        context,
+        ..
+    } = launch_terminals("terminal-ime-place", 1);
+    let shell = staged_shell(&fixture.directory, &format!("printf '{DRAG_WORDS}'"));
+    let application = fixture.application.as_mut().unwrap();
+    application.services.state.settings.write().shell_override = Some(shell);
+    step_until(application, &context, "ime words", |_, output| {
+        !painted_words(output, DRAG_WORDS).is_empty()
+    });
+    let output = drag_idle(application, &context);
+    let words = painted_words(&output, DRAG_WORDS)[0];
+    for pressed in [true, false] {
+        step(application, &context, drag_events(words.center(), pressed));
+    }
+    let output = drag_idle(application, &context);
+    let cursor = output
+        .platform_output
+        .ime
+        .expect("the terminal takes input");
+    assert_eq!(cursor.rect, cursor.cursor_rect);
+    assert!(
+        (cursor.rect.left() - words.right()).abs() <= CELL_TOLERANCE
+            && cursor.rect.y_range().contains(words.center().y)
+            && cursor.rect.width() < words.width() / 2.0,
+        "{cursor:?} {words:?}"
+    );
+    step(
+        application,
+        &context,
+        vec![egui::Event::Ime(egui::ImeEvent::Preedit {
+            text: COMPOSED.into(),
+            active_range_chars: None,
+        })],
+    );
+    let output = drag_idle(application, &context);
+    let composed = output.platform_output.ime.expect("composing");
+    let text = text_shapes(&output)
+        .into_iter()
+        .find(|text| text.galley.text() == COMPOSED)
+        .map(text_rect)
+        .expect("the composed text");
+    assert_eq!(composed.rect, composed.cursor_rect);
+    assert_eq!(composed.rect.size(), cursor.rect.size());
+    assert!(
+        (text.left() - cursor.rect.left()).abs() <= CELL_TOLERANCE
+            && (composed.rect.left() - text.right()).abs() <= CELL_TOLERANCE,
+        "{composed:?} {text:?}"
+    );
+}
+
+#[test]
 fn 실제_app_터미널_끌기는_마우스_보고_모드가_켜지거나_꺼지면_끝난다() {
     const MOUSE_ON: &str = "mouse-on";
     const MOUSE_OFF: &str = "mouse-off";

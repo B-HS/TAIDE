@@ -220,6 +220,15 @@ impl<'a> Spec<'a> {
             .sum::<f32>();
         content + (self.size.padding(has_both) + self.variant.border()) * SIDES
     }
+
+    /// The horizontal padding that lets the button's text show whole in a grid column `width` wide.
+    /// CSS runs centered text over the padding of a button too narrow for it, so the padding gives
+    /// way first; `None` when the text is wider than the button itself.
+    pub fn column_padding(&self, ui: &Ui, width: f32) -> Option<f32> {
+        let missing = (self.natural_width(ui) - width).max(0.0);
+        let padding = self.inner_padding() - (missing / SIDES).ceil();
+        (padding >= 0.0).then_some(padding)
+    }
 }
 
 fn foreground(spec: &Spec<'_>, hovered: bool, tokens: &Tokens) -> Color32 {
@@ -376,9 +385,12 @@ pub fn show(ui: &mut Ui, spec: Spec<'_>, tokens: &Tokens) -> Response {
     let previous_padding = ui.spacing().button_padding;
     let padding = spec.inner_padding();
     ui.spacing_mut().button_padding = egui::vec2(padding, 0.0);
-    let text_width = spec.width.filter(|_| spec.icon.is_none()).map(|width| {
+    let text_width = spec.width.map(|width| {
         let frame = padding + spec.variant.border();
-        (width - frame * SIDES).max(0.0)
+        let icon = spec.icon.as_ref().map_or(0.0, |_| {
+            spec.icon_size.unwrap_or(spec.size.icon()) + spec.size.gap()
+        });
+        (width - frame * SIDES - icon).max(0.0)
     });
     let text = spec
         .label

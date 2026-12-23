@@ -619,6 +619,150 @@ pub mod tests {
         assert!(failures.is_empty(), "{failures:#?}");
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn 시스템_대체_글꼴의_가나와_한자는_line_text_없이_그려도_라틴_글자의_baseline에서_화소_하나나_한글의_자리_안에_놓인다()
+     {
+        const SIZES: [f32; 7] = [10.0, 11.0, 12.0, 13.0, 14.0, 16.0, 18.0];
+        const SAMPLE: [char; 4] = ['x', HANGUL, 'ア', JAPANESE_KANJI];
+        let mut failures = Vec::new();
+        for language in ["en", "ko", "ja"] {
+            let families = crate::editor_fonts::Families {
+                language: language.into(),
+                ..default_families()
+            };
+            let definitions = crate::terminal_fonts::load(&families).unwrap().definitions;
+            for scale in [1.0, 2.0] {
+                let context = egui::Context::default();
+                context.set_pixels_per_point(scale);
+                context.set_fonts(definitions.clone());
+                context
+                    .run_ui(egui::RawInput::default(), |_| ())
+                    .textures_delta
+                    .clear();
+                let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+                    let chains = ui_families().into_iter().chain([
+                        crate::terminal_fonts::family(),
+                        crate::editor_fonts::family(),
+                    ]);
+                    for (family, size) in
+                        chains.flat_map(|family| SIZES.map(|size| (family.clone(), size)))
+                    {
+                        let galley = ui.fonts_mut(|fonts| {
+                            fonts.layout_no_wrap(
+                                SAMPLE.iter().collect(),
+                                egui::FontId::new(size, family.clone()),
+                                egui::Color32::WHITE,
+                            )
+                        });
+                        let [latin, hangul, japanese @ ..] = &galley.rows[0].glyphs[..] else {
+                            panic!("four glyphs");
+                        };
+                        let offset =
+                            |glyph: &egui::epaint::text::Glyph| (glyph.pos.y - latin.pos.y) * scale;
+                        let bound = offset(hangul).abs().max(1.0);
+                        failures.extend(
+                            japanese
+                                .iter()
+                                .filter(|glyph| offset(glyph).abs() > bound)
+                                .map(|glyph| {
+                                    format!(
+                                        "{language} {family:?} {size}pt at {scale}: {} {}px",
+                                        glyph.chr,
+                                        offset(glyph)
+                                    )
+                                }),
+                        );
+                    }
+                });
+                output.textures_delta.clear();
+            }
+        }
+        assert!(failures.is_empty(), "{}: {failures:#?}", failures.len());
+    }
+
+    const HHEA_LINE_GAP_AT: usize = 8;
+    const JAPANESE_LINE_GAP: i16 = 500;
+
+    fn line_gap(font: &[u8], index: u32) -> f32 {
+        skrifa::FontRef::from_index(font, index)
+            .unwrap()
+            .metrics(
+                skrifa::instance::Size::unscaled(),
+                skrifa::instance::LocationRef::default(),
+            )
+            .leading
+    }
+
+    fn with_line_gap(mut font: Vec<u8>, gap: i16) -> Vec<u8> {
+        let table = {
+            let face = skrifa::FontRef::from_index(&font, 0).unwrap();
+            let hhea = face
+                .table_directory()
+                .table_records()
+                .iter()
+                .find(|record| record.tag().to_be_bytes() == *b"hhea")
+                .unwrap();
+            hhea.offset() as usize
+        };
+        font[table + HHEA_LINE_GAP_AT..][..size_of::<i16>()].copy_from_slice(&gap.to_be_bytes());
+        font
+    }
+
+    #[test]
+    fn 줄_간격_값이_큰_일본어_대체_글꼴은_파일을_고치지_않고_적재한_글꼴에서만_그_값을_빼고_라틴과_한글_글꼴은_그대로_둔다()
+     {
+        let defaults = FontDefinitions::default();
+        let latin = with_line_gap(
+            defaults.font_data[&defaults.families[&FontFamily::Proportional][0]]
+                .font
+                .to_vec(),
+            JAPANESE_LINE_GAP,
+        );
+        let japanese = with_line_gap(std::fs::read(JAPANESE_FIXTURE).unwrap(), JAPANESE_LINE_GAP);
+        assert_eq!(line_gap(&japanese, 0), f32::from(JAPANESE_LINE_GAP));
+        let korean = with_line_gap(std::fs::read(CJK_FIXTURE).unwrap(), JAPANESE_LINE_GAP);
+        let path = std::env::temp_dir().join(format!(
+            "taide-native-line-gap-{}.ttf",
+            taide_model::ids::ProjectId::new()
+        ));
+        std::fs::write(&path, &japanese).unwrap();
+        for source in [
+            Source::File(path.clone()),
+            Source::Binary(Arc::new(japanese.clone())),
+        ] {
+            let mut database = Database::new();
+            renamed(
+                &mut database,
+                Source::Binary(Arc::new(latin.clone())),
+                UI_FONT_STACK[1],
+            );
+            renamed(&mut database, source, JAPANESE_FALLBACK);
+            renamed(
+                &mut database,
+                Source::Binary(Arc::new(korean.clone())),
+                KOREAN_FALLBACK,
+            );
+            let definitions =
+                crate::terminal_fonts::prepare_requested(&database, &default_families())
+                    .unwrap()
+                    .definitions;
+            let fonts = definitions.font_data.values().collect::<Vec<_>>();
+            let fallback = fonts
+                .iter()
+                .filter(|data| data.font.len() == japanese.len())
+                .map(|data| line_gap(&data.font, data.index))
+                .collect::<Vec<_>>();
+            assert!(!fallback.is_empty());
+            assert!(fallback.iter().all(|gap| *gap == 0.0), "{fallback:?}");
+            for untouched in [&latin, &korean] {
+                assert!(fonts.iter().any(|data| data.font == *untouched));
+            }
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), japanese);
+        std::fs::remove_file(path).unwrap();
+    }
+
     #[test]
     fn ui_fonts는_터미널이_적재한_정적_cjk_face를_다시_읽지_않고_가까운_굵기로_ui_family에_공유한다()
      {

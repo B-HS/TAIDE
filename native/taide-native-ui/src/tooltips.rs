@@ -1181,6 +1181,9 @@ impl Provider {
         let hovered = response.contains_pointer() && !is_behind_menu;
         let focused = response.has_focus()
             || focus_target.is_some_and(|id| response.ctx.memory(|memory| memory.has_focus(id)));
+        let is_focus_restored = std::iter::once(response.id)
+            .chain(focus_target)
+            .any(|id| crate::ui_focus::is_restored(&response.ctx, id));
         let was_focused = response.ctx.memory(|memory| {
             memory.had_focus_last_frame(response.id)
                 || focus_target.is_some_and(|id| memory.had_focus_last_frame(id))
@@ -1424,7 +1427,11 @@ impl Provider {
             widget.deadline = None;
             widget.grace = None;
         } else if focus_action == Some(true)
-            || (focus_action.is_none() && focused && !widget.focused && !pointer_focus)
+            || (focus_action.is_none()
+                && focused
+                && !widget.focused
+                && !pointer_focus
+                && !is_focus_restored)
         {
             widget.deadline = None;
             viewport.request_open(response.id, controlled, closing_content);
@@ -1554,3 +1561,7 @@ mod scroll_tests;
 #[cfg(test)]
 #[path = "tooltip-modal-tests.rs"]
 mod modal_tests;
+
+#[cfg(test)]
+#[path = "tooltip-restored-focus-tests.rs"]
+mod restored_focus_tests;

@@ -701,6 +701,9 @@ pub struct Explorer {
     pending: Option<RenameRequest>,
     serial: u64,
     reveal: Option<String>,
+    draft_input: Option<Id>,
+    is_draft_finished: bool,
+    pressed_row: Option<Id>,
     selected_paths: BTreeSet<String>,
     selection_anchor: Option<String>,
     selection_primary: Option<String>,
@@ -1003,6 +1006,7 @@ impl Explorer {
         match result {
             Ok(()) => {
                 self.create = None;
+                self.is_draft_finished = request.kind == TreeEntryKind::Directory;
                 self.select_only(Some(request.path.clone()));
                 self.reveal = self.selected.clone();
             }
@@ -1118,6 +1122,7 @@ impl Explorer {
                 self.select_only(Some(request.to.clone()));
                 self.reveal = Some(request.to.clone());
                 self.rename = None;
+                self.is_draft_finished = true;
             }
             Err(error) => {
                 if let Some(draft) = self.rename.as_mut() {
@@ -1458,6 +1463,26 @@ impl Explorer {
         mut output: Output,
     ) -> Output {
         let tree_id = Id::new(("native-tree-focus", project));
+        if std::mem::take(&mut self.is_draft_finished) && ui.is_enabled() {
+            ui.memory_mut(|memory| {
+                if memory
+                    .focused()
+                    .is_none_or(|focused| Some(focused) == self.draft_input)
+                {
+                    memory.request_focus(tree_id);
+                }
+            });
+        }
+        let (is_pressed, is_held, is_released) = ui.input(|input| {
+            (
+                input.pointer.primary_pressed(),
+                input.pointer.primary_down(),
+                input.pointer.primary_released(),
+            )
+        });
+        if is_pressed || !(is_held || is_released) {
+            self.pressed_row = None;
+        }
         let tree = ui.interact(
             ui.max_rect(),
             tree_id,
@@ -1745,7 +1770,13 @@ impl Explorer {
                                     node.set_description(decoration.name());
                                 });
                             }
-                            if response.clicked() {
+                            if is_pressed && response.is_pointer_button_down_on() {
+                                self.pressed_row = Some(response.id);
+                            }
+                            let is_released_on_row = is_released
+                                && response.contains_pointer()
+                                && self.pressed_row == Some(response.id);
+                            if response.clicked() || is_released_on_row {
                                 let modifiers = ui.input(|input| input.modifiers);
                                 self.select_row(row, &page.rows, modifiers);
                                 ui.memory_mut(|memory| memory.request_focus(tree_id));
@@ -1976,6 +2007,9 @@ impl Explorer {
                 self.select_only(None);
                 ui.memory_mut(|memory| memory.request_focus(tree_id));
             }
+            if (is_pressed && response.is_pointer_button_down_on()) || response.clicked() {
+                ui.memory_mut(|memory| memory.request_focus(tree_id));
+            }
             if response.double_clicked()
                 && let Some(action) = self.start_create(TreeEntryKind::File, page)
             {
@@ -2034,6 +2068,7 @@ impl Explorer {
             }
         }
         if let Some(input) = &output.input {
+            self.draft_input = Some(input.id);
             output.validation_error = self
                 .create
                 .as_ref()

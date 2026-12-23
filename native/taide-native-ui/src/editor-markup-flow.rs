@@ -52,7 +52,10 @@ pub(super) fn edges(block: &Block) -> Edges {
             bottom: RULE_MARGIN,
             through: false,
         },
-        Block::Quote(contents) => group(contents),
+        Block::Quote(contents)
+        | Block::Aligned {
+            blocks: contents, ..
+        } => group(contents),
         Block::Details { body, open, .. } => Edges {
             top: 0.0,
             bottom: if *open { group(body).bottom } else { 0.0 },
