@@ -423,7 +423,11 @@ fn 크기가_바뀐_애니메이션은_보이던_프레임부터_새_크기로_�
         let caught_up = loop {
             assert!(Instant::now() < deadline, "{name}");
             time += tick;
-            let (uploads, _) = screen.frame(time, true);
+            let uploads = if resumed.is_empty() {
+                settled(&mut screen, time)
+            } else {
+                screen.frame(time, true).0
+            };
             if width(&screen) == 6 {
                 break uploads;
             }
@@ -439,7 +443,10 @@ fn 크기가_바뀐_애니메이션은_보이던_프레임부터_새_크기로_�
             panic!("{name}: {resumed:?}");
         };
         let shown = screen.cache.position(PATH).unwrap();
-        assert!(resumed.index > 0 && shown >= resumed, "{name}: {shown:?}");
+        assert!(
+            resumed.index > 0 && shown >= resumed,
+            "{name}: {resumed:?} {shown:?}"
+        );
         assert_eq!(
             caught_up.last().unwrap().pixels,
             color([6, 4], &playback.frames[shown.index].rgba).pixels,
