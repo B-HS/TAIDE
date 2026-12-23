@@ -1628,6 +1628,8 @@ fn 실제_app_개명_diff_탭은_before_path의_원래_경로_blob을_원본으�
 const MONACO_FONT_SIZE: f32 = 12.0;
 const MONACO_LINE_HEIGHT: f32 = 18.0;
 const MONACO_DECORATIONS_WIDTH: f32 = 10.0;
+const OVERVIEW_BORDER_COVERAGE: f32 = 0.5;
+const OVERVIEW_BORDER_LINES: usize = 4;
 const LARGE_EDITOR_FONT: u32 = 20;
 const FIRST_BRACKET_COLOR: egui::Color32 = egui::Color32::from_rgb(255, 215, 0);
 const BRACKETS_COMMITTED: &str = "fn alpha(first: u32) {}\n\nfn gamma() {}\n";
@@ -1700,7 +1702,11 @@ fn 실제_app_diff_탭은_파일_편집기_설정과_상관없이_원본_monaco_
         1,
         "줄바꿈 설정을 따르지 않습니다"
     );
-    let border = application.editor_state.editor_overview_colors.border;
+    let border = application
+        .editor_state
+        .editor_overview_colors
+        .border
+        .gamma_multiply(OVERVIEW_BORDER_COVERAGE);
     let rulers = output
         .shapes
         .iter()
@@ -1710,7 +1716,10 @@ fn 실제_app_diff_탭은_파일_편집기_설정과_상관없이_원본_monaco_
             _ => false,
         })
         .count();
-    assert!(rulers >= 2, "양쪽 편집기의 overview ruler 테두리: {rulers}");
+    assert_eq!(
+        rulers, OVERVIEW_BORDER_LINES,
+        "양쪽 편집기의 overview ruler 왼쪽과 위쪽 테두리"
+    );
 }
 
 #[test]
