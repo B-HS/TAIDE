@@ -1694,7 +1694,8 @@ impl Explorer {
                                 egui::Sense::click(),
                             );
                             let appearance = icons.as_ref().map(|icons| icons.appearance);
-                            let fill = if response.hovered() {
+                            let is_pointed = response.hovered() && !ui_menu::is_open(ui.ctx());
+                            let fill = if is_pointed {
                                 Some(appearance.map_or(
                                     ui.visuals().widgets.hovered.weak_bg_fill,
                                     |appearance| appearance.item_hover,

@@ -1343,6 +1343,11 @@ pub fn is_open(context: &egui::Context) -> bool {
         .is_some_and(|shown| shown.saturating_add(1) >= pass)
 }
 
+/// Whether the pointer is over `rect` and reaches it, which it does not while a menu [`is_open`].
+pub fn is_pointed(ui: &Ui, rect: Rect) -> bool {
+    ui.rect_contains_pointer(rect) && !is_open(ui.ctx())
+}
+
 /// The content of an open menu: the keyboard owner that takes focus when the menu opens (Radix
 /// focuses the content), typeahead and arrow navigation over the items `add` draws, and focus
 /// returned to the control focused before opening when an item is chosen or Escape closes it.

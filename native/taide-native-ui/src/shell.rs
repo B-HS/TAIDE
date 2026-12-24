@@ -1125,19 +1125,22 @@ impl NativeShell {
             );
             surfaces.tab_icon(&overlay, icon, &tab, None, text_color);
             let title_left = icon.right() + TAB_ICON_GAP;
+            let trailing_width =
+                TAB_ICON_GAP + ICON_SIZE + f32::from(TAB_PADDING_X + TAB_BORDER_RIGHT);
+            let galley = tab_title(
+                &overlay,
+                &tab,
+                title_color,
+                (rect.right() - trailing_width - title_left).max(0.0),
+            );
+            let title_size = galley.size();
             let trailing = Rect::from_min_size(
                 pos2(
-                    rect.right() - f32::from(TAB_PADDING_X + TAB_BORDER_RIGHT) - ICON_SIZE,
+                    title_left + title_size.x + TAB_ICON_GAP,
                     rect.center().y - ICON_SIZE / 2.0,
                 ),
                 Vec2::splat(ICON_SIZE),
             );
-            let galley = tab_title(
-                &overlay,
-                &tab,
-                (trailing.left() - TAB_ICON_GAP - title_left).max(0.0),
-            );
-            let title_size = galley.size();
             painter.galley(
                 pos2(title_left, rect.center().y - title_size.y / 2.0),
                 galley,
@@ -2443,7 +2446,7 @@ impl NativeShell {
                         let title_width =
                             (ui.available_width() - ICON_SIZE - ui.spacing().item_spacing.x)
                                 .max(0.0);
-                        let text = tab_title(ui, tab, title_width);
+                        let text = tab_title(ui, tab, title_color, title_width);
                         let response = ui
                             .scope(|ui| {
                                 ui.set_max_width(title_width);
@@ -2495,12 +2498,6 @@ impl NativeShell {
                             intents.push(ShellIntent::Mutate(ShellMutation::ActivateTab(
                                 tab.id.clone(),
                             )));
-                        }
-                        let trailing_left =
-                            icon_left + TAB_MIN_WIDTH - TAB_HORIZONTAL_INSET - ICON_SIZE;
-                        let trailing_offset = trailing_left - ui.cursor().left();
-                        if trailing_offset > 0.0 {
-                            ui.add_space(trailing_offset);
                         }
                         let label_key = if tab.pinned {
                             "tab.unpinAriaLabel"
@@ -2780,10 +2777,11 @@ impl NativeShell {
     }
 }
 
-fn tab_title(ui: &Ui, tab: &Tab, max_width: f32) -> std::sync::Arc<egui::Galley> {
+fn tab_title(ui: &Ui, tab: &Tab, color: Color32, max_width: f32) -> std::sync::Arc<egui::Galley> {
     let mut text = RichText::new(&tab.title)
         .size(TAB_FONT_SIZE)
-        .line_height(Some(TAB_LINE_HEIGHT));
+        .line_height(Some(TAB_LINE_HEIGHT))
+        .color(color);
     if tab.preview {
         text = text.italics();
     }

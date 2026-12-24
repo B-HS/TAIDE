@@ -575,3 +575,49 @@ fn 변경_행과_그래프_행의_우클릭_메뉴는_원본_side_offset_2처럼
     }
     assert!(found.is_empty(), "{found:#?}");
 }
+
+#[test]
+fn 우클릭한_행은_메뉴가_열려_있는_동안_원본처럼_hover가_아니라_선택_색이고_닫으면_다시_hover_색이다()
+ {
+    let mut scene = Scene::new(WIDTHS[1]);
+    let resting = scene.settle();
+    let header = scene.section(&resting, Section::Staged);
+    let row = Rect::from_min_size(
+        egui::pos2(ORIGINAL_ROW_INDENT, header.bottom()),
+        egui::vec2(WIDTHS[1] - ORIGINAL_ROW_INDENT, ORIGINAL_ROW),
+    );
+    let at = row.left_center() + egui::vec2(ORIGINAL_ROW, 0.0);
+    let fills = |output: &egui::FullOutput| {
+        rects(output)
+            .into_iter()
+            .filter(|rect| is_near(rect.rect, row) && rect.fill != Color32::TRANSPARENT)
+            .map(|rect| rect.fill)
+            .collect::<Vec<_>>()
+    };
+    let appearance = &scene.harness.appearance;
+    let (hover, selected) = (appearance.hover, appearance.selected);
+    assert_ne!(hover, selected);
+    assert_eq!(fills(&scene.hover(at)), [hover]);
+    let secondary = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    scene.frame(vec![secondary(true)]);
+    scene.frame(vec![secondary(false)]);
+    let opened = scene.settle();
+    text_shape(&opened, &scene.harness.text_of("git.unstageChanges"));
+    assert_eq!(fills(&opened), [selected]);
+    scene.frame(vec![egui::Event::Key {
+        key: Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }]);
+    for _ in 0..TRANSITION_FRAMES {
+        scene.settle();
+    }
+    assert_eq!(fills(&scene.hover(at)), [hover]);
+}
