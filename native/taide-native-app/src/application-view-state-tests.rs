@@ -549,6 +549,7 @@ fn 실제_ide_파일_열기와_닫힘은_본문의_최신_위치를_저장한다
             Vec::new(),
         )
         .unwrap();
+    let document = application.store.views().get(view).unwrap().document;
     let services = application.services.clone();
     let actions = application.application_ports.ide.actions.clone();
     let arguments = serde_json::json!({ "tab_name": tab.title });
@@ -578,11 +579,13 @@ fn 실제_ide_파일_열기와_닫힘은_본문의_최신_위치를_저장한다
         serde_json::json!({ "lineNumber": STORED_LINE, "column": HEAD_COLUMN })
     );
     assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), IDE_TEXT);
-    let document = application
-        .store
-        .documents()
-        .snapshot(application.store.views().get(view).unwrap().document)
-        .unwrap();
+    wait(
+        application,
+        context,
+        "closed view released",
+        |application| application.store.views().get(view).is_none(),
+    );
+    let document = application.store.documents().snapshot(document).unwrap();
     assert_eq!(
         document.rope.to_string(),
         std::fs::read_to_string(&fixture.path).unwrap()
