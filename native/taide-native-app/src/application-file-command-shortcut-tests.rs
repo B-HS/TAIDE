@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 
@@ -751,25 +752,25 @@ fn 실제_app_option_cmd_s는_두_프로젝트_두_pane_보조_창의_변경_파
     }
     let context = scene.context.clone();
     press_default(scene.application(), &context, SAVE_ALL);
-    scene.step_until("the saveable tabs are written", |scene| {
-        SAVED.iter().all(|name| {
-            std::fs::read_to_string(scene.path(name)).ok()
-                == expected
-                    .iter()
-                    .find(|(edited, _)| edited == name)
-                    .map(|(_, text)| text.clone())
-                && !scene.is_tab_dirty(name)
-        })
-    });
-    scene.step_until("the failed write reports the cmd-s error", |scene| {
-        scene
-            .fixture
-            .application
-            .as_ref()
-            .unwrap()
-            .toasts
-            .is_showing(Kind::Error, &failure)
-    });
+    let is_failure_reported = Cell::new(false);
+    scene.step_until(
+        "the saveable tabs are written and the failed write reports the cmd-s error",
+        |scene| {
+            let application = scene.fixture.application.as_ref().unwrap();
+            if application.toasts.is_showing(Kind::Error, &failure) {
+                is_failure_reported.set(true);
+            }
+            is_failure_reported.get()
+                && SAVED.iter().all(|name| {
+                    std::fs::read_to_string(scene.path(name)).ok()
+                        == expected
+                            .iter()
+                            .find(|(edited, _)| edited == name)
+                            .map(|(_, text)| text.clone())
+                        && !scene.is_tab_dirty(name)
+                })
+        },
+    );
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(UNLOCKED_MODE)).unwrap();
     assert_eq!(
         std::fs::read_to_string(&conflict).unwrap(),
