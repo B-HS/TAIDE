@@ -1086,6 +1086,7 @@ preview-14와 같은 구현·검사·판정·막는 요소입니다. 실기 항�
 갱신(2026-12-23): 같은 lane의 lsp-followup 묶음이 이름이 바뀐 직후의 늦은 진단과 뒤집힌 범위(editor-39), 다른 패키지까지 바꾸는 이름 변경과 코드 수정(editor-46·47), 스크롤과 서버 새로고침 때의 힌트 다시 묻기(editor-50)를 고쳤습니다. 행 상태는 그대로 complete. `QA/2026-12-23-native-lane-fix-desktop-33-lsp-followup.md`.
 갱신(2026-12-23): lane fix-desktop-37 keys 묶음이 자동 들여쓰기 공백 정리(editor-21), macOS 커서 키와 page 키 스크롤(editor-22), 여러 줄 선택에서 ⌥⌘F의 초점(editor-28)을 원본과 맞췄습니다. 공백 정리로 편집 뒤의 자리가 밀리던 찾기의 하나 바꾸기(`UI/editor-find.rs` `replace_one`)도 맞췄습니다. editor-28은 partial로 바뀌었습니다. 남은 것은 peek 안의 찾기 창이 미리보기 본문의 Escape와 옵션 단축키를 듣지 않는 것입니다. `QA/2026-12-23-native-lane-fix-desktop-37-keys.md`.
 갱신(2026-12-23): 같은 lane의 widgets 묶음이 제안 상자의 높이(editor-41), 편집 뒤 명령의 실패(editor-47), 고치는 동안의 아웃라인과 경로 줄(editor-54·71), 색 견본의 자리(editor-91), 자리 이동의 폭(editor-34)을 원본과 맞췄습니다. 심볼은 `DocumentSymbols::describes`(그 글에 대한 답)와 `locates`(자리가 그 글에 맞음)를 구분해 씁니다. 견본과 힌트 여백의 왼쪽은 `RowText::leading_edge`로 구합니다. `QA/2026-12-23-native-lane-fix-desktop-37-widgets.md`.
+갱신(2026-12-24): lane fix-desktop-40이 찾기 창(editor-28)의 누름을 고쳤습니다. 창의 바탕과 단추는 누르기 전의 초점을 지키고(`register_pointer_preserves_keyboard_focus`), `overlay_widgets`에 든 자리에서 시작한 누름은 본문에 가지 않습니다. 편집기 위에 새 창을 띄우면 그 자리를 `overlay_widgets`에 넣습니다. 누름을 `input.raw.events`로 직접 읽는 기능은 이 자리를 스스로 걸러야 합니다(⌘클릭은 `overlay_widgets`, 색 견본(editor-91)과 링크는 본문의 `hovered`). 창의 크기 조절 띠를 두 번 누르는 것도 원본과 맞췄습니다. 행 상태는 그대로 complete. `QA/2026-12-24-native-lane-fix-desktop-40-final.md`.
 
 ---
 

@@ -3,8 +3,8 @@ use std::time::Duration;
 use egui::EventFilter;
 use egui::{
     Align, Align2, Color32, CornerRadius, Event, FontFamily, FontId, Frame, Id, Key,
-    KeyboardShortcut, Layout, Margin, Modifiers, Rect, Response, Sense, Stroke, StrokeKind,
-    TextBuffer, TextEdit, Ui, UiBuilder, Vec2,
+    KeyboardShortcut, Layout, Margin, Modifiers, PointerButton, Rect, Response, Sense, Stroke,
+    StrokeKind, TextBuffer, TextEdit, Ui, UiBuilder, Vec2,
 };
 use taide_native_editor::document::{DocumentSnapshot, EditorError};
 use taide_native_editor::find::FindPatternCompiler;
@@ -81,6 +81,20 @@ const INPUT_EVENT_FILTER: EventFilter = EventFilter {
     horizontal_arrows: true,
     vertical_arrows: true,
 };
+const BUTTON_NAMES: [&str; 12] = [
+    "case",
+    "word",
+    "regex",
+    "preserve",
+    "previous",
+    "next",
+    "scope",
+    "close",
+    "replace-one",
+    "replace-all",
+    "toggle",
+    "resize",
+];
 const CASE_ICON: char = '\u{eab1}';
 const WORD_ICON: char = '\u{eb7e}';
 const REGEX_ICON: char = '\u{eb38}';
@@ -269,9 +283,23 @@ struct Placement {
 }
 
 struct FocusOrder {
+    widget: Id,
     find: Id,
     replace: Id,
     ids: Vec<Id>,
+}
+
+impl FocusOrder {
+    fn is_input(&self, focus: Id) -> bool {
+        focus == self.find || focus == self.replace
+    }
+
+    fn contains(&self, focus: Id) -> bool {
+        self.is_input(focus)
+            || BUTTON_NAMES
+                .iter()
+                .any(|name| self.widget.with(name) == focus)
+    }
 }
 
 struct Breakpoints {
@@ -331,6 +359,7 @@ fn focus_order(ui: &Ui, find: &EditorFind, store: &EditorStore, view: ViewId) ->
     }
     ids.extend([button_id("toggle"), button_id("resize")]);
     FocusOrder {
+        widget: id,
         find: find_id,
         replace: replace_id,
         ids,
@@ -448,14 +477,10 @@ pub fn input(
         return Ok(request_editor_focus);
     }
     find.refresh(store, view, compiler)?;
-    let FocusOrder {
-        find: find_id,
-        replace: replace_id,
-        ids,
-    } = focus_order(ui, find, store, view);
+    let order = focus_order(ui, find, store, view);
     let focused = ui.memory(|memory| memory.focused());
-    let owns_focus = ui.is_enabled() && focused.is_some_and(|focus| ids.contains(&focus));
-    if owns_focus {
+    let owns_focus = ui.is_enabled() && focused.is_some_and(|focus| order.contains(focus));
+    if owns_focus && focused.is_some_and(|focus| order.is_input(focus)) {
         for event in ui.input(|input| input.events.clone()) {
             match event {
                 Event::Ime(egui::ImeEvent::Preedit { text, .. }) => {
@@ -468,6 +493,12 @@ pub fn input(
     } else {
         find.composing = false;
     }
+    let FocusOrder {
+        find: find_id,
+        replace: replace_id,
+        ids,
+        ..
+    } = order;
     let composing = find.composing;
     let mut commands = Vec::new();
     let is_mac = ui.ctx().os().is_mac();
@@ -707,7 +738,10 @@ fn overlay(ui: &mut Ui, id: Id, rect: Rect, bounds: Rect) -> Ui {
             .constrain(false)
             .fade_in(false)
             .show(ui.ctx(), |ui| {
-                ui.allocate_exact_size(covered.size(), Sense::hover());
+                let (_, backdrop) =
+                    ui.allocate_exact_size(covered.size(), Sense::CLICK | Sense::DRAG);
+                ui.ctx()
+                    .register_pointer_preserves_keyboard_focus(backdrop.id);
             });
     }
     ui.ctx().set_sublayer(parent, layer);
@@ -927,13 +961,16 @@ pub fn paint(
         Vec2::new(BORDER_WIDTH + RESIZE_WIDTH, rect.height()),
     );
     let resize = widget.interact(resize_rect, button_id("resize"), Sense::drag());
+    widget
+        .ctx()
+        .register_pointer_preserves_keyboard_focus(resize.id);
     if resize.dragged() {
         find.width =
             Some((width - resize.drag_delta().x).clamp(INITIAL_WIDTH.min(max_width), max_width));
     }
-    if resize.double_clicked() {
+    if width >= INITIAL_WIDTH && crate::shell::is_divider_double_clicked(&widget, &resize) {
         find.width = Some(if width > INITIAL_WIDTH {
-            INITIAL_WIDTH.min(max_width)
+            INITIAL_WIDTH
         } else {
             max_width
         });
@@ -988,8 +1025,9 @@ pub fn paint(
             Vec2::splat(OPTION_SIZE),
         )
     };
-    let ids = focus_order(ui, find, store, view).ids;
+    let order = focus_order(ui, find, store, view);
     let mut commands = Vec::new();
+    let mut clicked_focus = None;
     if is_open && !read_only {
         let placement = Placement {
             rect: Rect::from_min_max(
@@ -1013,7 +1051,11 @@ pub fn paint(
             is_active: false,
             is_enabled: true,
         };
-        if icon_button(&mut widget, placement, button, look).clicked() {
+        let response = icon_button(&mut widget, placement, button, look);
+        if response.clicked_by(PointerButton::Primary) {
+            clicked_focus = Some(response.id);
+        }
+        if response.clicked() {
             find.replace_visible = !find.replace_visible;
         }
     }
@@ -1066,9 +1108,13 @@ pub fn paint(
             appearance,
         );
     }
-    let mut run = |ui: &mut Ui, placement: Placement, button: IconButton| {
+    let mut run = |ui: &mut Ui, placement: Placement, button: IconButton, focus: Id| {
         let command = button.command;
-        if icon_button(ui, placement, button, look).clicked() {
+        let response = icon_button(ui, placement, button, look);
+        if response.clicked_by(PointerButton::Primary) {
+            clicked_focus = Some(focus);
+        }
+        if response.clicked() {
             commands.extend(command);
         }
     };
@@ -1090,6 +1136,7 @@ pub fn paint(
                     is_active: option.is_active,
                     is_enabled: is_open,
                 },
+                find_id,
             );
         }
     }
@@ -1108,6 +1155,7 @@ pub fn paint(
                 is_active: find.preserve_case,
                 is_enabled: is_open,
             },
+            replace_id,
         );
     }
     let mut action_left = input_rect.right();
@@ -1145,6 +1193,7 @@ pub fn paint(
                     id: button_id(name),
                 },
                 IconButton::action(glyph, label, command, has_matches),
+                button_id(name),
             );
             action_left += ACTION_GAP + ACTION_SIZE;
         }
@@ -1163,6 +1212,7 @@ pub fn paint(
             is_active: !find.scopes().is_empty(),
             is_enabled: is_open && has_scope_toggle(find, store, view),
         },
+        button_id("scope"),
     );
     run(
         &mut widget,
@@ -1177,6 +1227,7 @@ pub fn paint(
             id: button_id("close"),
         },
         IconButton::action(CLOSE_ICON, "Close", FindCommand::Close, is_open),
+        button_id("close"),
     );
     if has_replace_row && !collapsed {
         for (index, (name, glyph, label, command)) in [
@@ -1210,8 +1261,16 @@ pub fn paint(
                     command,
                     is_open && !find.search.is_empty() && !read_only,
                 ),
+                button_id(name),
             );
         }
+    }
+    if let Some(focus) = clicked_focus {
+        if order.is_input(focus) && find.composing {
+            keep_composed_text(ui, focus);
+        }
+        find.composing = false;
+        ui.memory_mut(|memory| memory.request_focus_with_filter(focus, INPUT_EVENT_FILTER));
     }
     if !is_open {
         return Ok(FindWidgetOutput::closed(
@@ -1322,7 +1381,7 @@ pub fn paint(
         }
     }
     let focused = widget.is_enabled()
-        && widget.memory(|memory| memory.focused().is_some_and(|focus| ids.contains(&focus)));
+        && widget.memory(|memory| memory.focused().is_some_and(|focus| order.contains(focus)));
     find.input_focused = widget.is_enabled() && widget.memory(|memory| memory.has_focus(find_id));
     Ok(FindWidgetOutput {
         reserved_height: height,
@@ -1434,6 +1493,17 @@ fn input_galley(ui: &Ui, line: &InputLine, text: &str) -> std::sync::Arc<egui::G
         section.format.line_height = Some(line.line_height);
     }
     line_text::centered(ui.fonts_mut(|fonts| fonts.layout_job(job)))
+}
+
+fn keep_composed_text(ui: &Ui, input: Id) {
+    if let Some(mut state) = TextEdit::load_state(ui.ctx(), input)
+        && let Some(range) = state.cursor.char_range()
+    {
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::one(range.primary)));
+        state.store(ui.ctx(), input);
+    }
 }
 
 fn text_input(
@@ -1598,15 +1668,22 @@ fn icon_button(
         is_enabled,
     } = button;
     let appearance = look.appearance;
+    let has_focus = ui.memory(|memory| memory.has_focus(id));
     let response = ui.interact(
         rect,
         id,
         if is_enabled {
             Sense::click()
+        } else if has_focus {
+            Sense::focusable_noninteractive()
         } else {
             Sense::hover()
         },
     );
+    ui.ctx().register_pointer_preserves_keyboard_focus(id);
+    if has_focus {
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(id, INPUT_EVENT_FILTER));
+    }
     let fill = if is_active {
         appearance.active_background
     } else if response.hovered() && is_enabled {

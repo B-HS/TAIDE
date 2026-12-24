@@ -173,6 +173,129 @@ fn 실제_app의_읽기전용_문서에_입력하면_커서에_원본_문구_말
 }
 
 #[test]
+fn 실제_app의_말풍선을_눌러도_본문의_커서와_초점과_말풍선이_그대로다() {
+    let mut fixture = fixture_with_lossy_css(CSS, LOSSY_CSS);
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &fixture.tab);
+    let caret = CSS.find("padding").unwrap();
+    place_cursor(application, view, caret);
+    focus_body(application, &context, view);
+    paint(application, &context, vec![egui::Event::Text("x".into())]);
+    settle(application, &context);
+    let before = application
+        .store
+        .views()
+        .get(view)
+        .unwrap()
+        .selection
+        .clone();
+    let body = context.memory(|memory| memory.focused());
+    let position = application
+        .editor_state
+        .surface
+        .message
+        .painted(view)
+        .unwrap()
+        .message
+        .center();
+    paint(
+        application,
+        &context,
+        vec![egui::Event::PointerMoved(position)],
+    );
+    for pressed in [true, false] {
+        paint(
+            application,
+            &context,
+            vec![egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+    }
+    settle(application, &context);
+    assert_eq!(
+        application.store.views().get(view).unwrap().selection,
+        before
+    );
+    assert_eq!(context.memory(|memory| memory.focused()), body);
+    assert_eq!(
+        application.editor_state.surface.message.visible_text(view),
+        Some(READ_ONLY_EDITOR)
+    );
+}
+
+#[test]
+fn 실제_app의_말풍선이_덮은_색_견본은_눌러도_선택기를_열지_않는다() {
+    const LINE: &str = ".a { color: #ff0000; color: #ff0000; color: #ff0000; }\n";
+    const LINE_COUNT: usize = 6;
+    const CARET_LINE: usize = 3;
+    let text = LINE.repeat(LINE_COUNT);
+    let lossy = [text.as_bytes(), b"/* \xff */\n"].concat();
+    let mut fixture = fixture_with_lossy_css(&text, &lossy);
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &fixture.tab);
+    let swatches = |application: &NativeApplication| {
+        let geometry = application.editor_state.surface.links.geometry(view);
+        geometry
+            .map(|geometry| geometry.color_swatches())
+            .unwrap_or_default()
+    };
+    wait(application, &context, "색 견본", |application| {
+        !swatches(application).is_empty()
+    });
+    let caret = LINE.len() * CARET_LINE + LINE.find("color").unwrap();
+    place_cursor(application, view, caret);
+    focus_body(application, &context, view);
+    paint(application, &context, vec![egui::Event::Text("x".into())]);
+    settle(application, &context);
+    let bubble = application
+        .editor_state
+        .surface
+        .message
+        .painted(view)
+        .unwrap()
+        .message;
+    let covered = swatches(application)
+        .into_iter()
+        .map(|(_, _, swatch)| swatch.center())
+        .filter(|swatch| bubble.contains(*swatch))
+        .collect::<Vec<_>>();
+    assert!(!covered.is_empty(), "{bubble:?}");
+    for swatch in covered {
+        paint(
+            application,
+            &context,
+            vec![egui::Event::PointerMoved(swatch)],
+        );
+        for pressed in [true, false] {
+            paint(
+                application,
+                &context,
+                vec![egui::Event::PointerButton {
+                    pos: swatch,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+            assert!(!application.editor_state.surface.colors.is_visible(view));
+        }
+        settle(application, &context);
+        assert_eq!(
+            application.editor_state.surface.message.visible_text(view),
+            Some(READ_ONLY_EDITOR)
+        );
+    }
+}
+
+#[test]
 fn 실제_app의_결과없는_정의_이동과_peek는_단어를_넣은_말풍선을_띄우고_기록하지_않는다() {
     let mut fixture = fixture_with_language(CSS, "css");
     let context = fixture.context.clone();

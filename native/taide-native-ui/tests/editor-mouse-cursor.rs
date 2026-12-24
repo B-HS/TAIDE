@@ -399,6 +399,28 @@ fn 접기_머리의_접기_칸과_접힌_자리표시는_손가락이고_머리�
 }
 
 #[test]
+fn 접기_칸을_덮은_위젯에서_시작한_누름은_줄을_접지_않는다() {
+    let mut presentation = EditorPresentation::default();
+    presentation.options.folding = true;
+    let mut fixture = Fixture::with(FOLDING_TEXT, false, presentation, SurfaceExtras::default());
+    fixture.frame(Vec::new());
+    let position = pos2(
+        fixture.geometry().gutter_rect.right() - EDGE_INSET,
+        fixture.point(0).y,
+    );
+    let widget = Rect::from_center_size(position, OVERLAY_SIZE);
+    for (widgets, folds) in [(vec![widget], 0), (Vec::new(), 1)] {
+        fixture.presentation.options.overlay_widgets = widgets;
+        fixture.frame(Vec::new());
+        fixture.button(position, true);
+        fixture.button(position, false);
+        fixture.frame(Vec::new());
+        let view = fixture.store.views().get(fixture.view).unwrap();
+        assert_eq!(view.folds.len(), folds);
+    }
+}
+
+#[test]
 fn 줄_사이_view_zone은_글자_층이_덮어_i자이고_거터는_화살표다() {
     let mut fixture = Fixture::with(
         TEXT,

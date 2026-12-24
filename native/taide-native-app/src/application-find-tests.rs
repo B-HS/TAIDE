@@ -4,7 +4,7 @@ use taide_native_ui::editor_geometry::EditorGeometry;
 
 use crate::application::NativeApplication;
 use crate::application::inlay_hints_tests::{
-    Fixture, body_view, fixture_with_language, key, paint,
+    Fixture, body_view, fixture_with_language, key, paint, wait,
 };
 
 const LINES: usize = 200;
@@ -26,10 +26,23 @@ const CLOSE_GLYPH: &str = "\u{ea76}";
 const COLLAPSED_GLYPH: &str = "\u{eab6}";
 const EXPANDED_GLYPH: &str = "\u{eab4}";
 const NEXT_GLYPH: &str = "\u{ea9a}";
+const TOP_MARGIN: f32 = 4.0;
+const FIND_WIDTH: f32 = 419.0;
 const FIND_HEIGHT: f32 = 33.0;
 const REPLACE_HEIGHT: f32 = 62.0;
 const OVERLAY_MARGIN: f32 = 28.0;
 const CLOSE_CENTER: egui::Vec2 = egui::vec2(-13.0, 18.0);
+const PREVIOUS_GLYPH: &str = "\u{eaa1}";
+const CASE_GLYPH: &str = "\u{eab1}";
+const WORD_GLYPH: &str = "\u{eb7e}";
+const REGEX_GLYPH: &str = "\u{eb38}";
+const PRESERVE_GLYPH: &str = "\u{eb2e}";
+const SCOPE_GLYPH: &str = "\u{eb85}";
+const REPLACE_ONE_GLYPH: &str = "\u{eb3d}";
+const REPLACE_ALL_GLYPH: &str = "\u{eb3c}";
+const SEARCHED: &str = "foo one\nfoo two\nfoo last\n";
+const SEARCH_WORD: &str = "foo";
+const SCROLLED: f32 = 400.0;
 
 struct Scene {
     fixture: Fixture,
@@ -39,7 +52,11 @@ struct Scene {
 
 impl Scene {
     fn new(text: &str) -> Self {
-        let fixture = fixture_with_language(text, "txt");
+        Self::with_language(text, "txt")
+    }
+
+    fn with_language(text: &str, extension: &str) -> Self {
+        let fixture = fixture_with_language(text, extension);
         let context = fixture.context.clone();
         let application = fixture.application.as_ref().unwrap();
         let view = body_view(application, &fixture.path, &fixture.tab);
@@ -80,17 +97,114 @@ impl Scene {
         self.settle()
     }
 
+    fn wait(&mut self, phase: &str, ready: impl Fn(&NativeApplication, ViewId) -> bool) {
+        let context = self.context.clone();
+        let view = self.view;
+        wait(self.application(), &context, phase, |application| {
+            ready(application, view)
+        });
+    }
+
+    fn button(&mut self, position: egui::Pos2, button: egui::PointerButton, pressed: bool) {
+        self.frame(vec![egui::Event::PointerButton {
+            pos: position,
+            button,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+    }
+
     fn click(&mut self, position: egui::Pos2) -> egui::FullOutput {
+        self.click_with(position, egui::PointerButton::Primary, 1)
+    }
+
+    fn click_with(
+        &mut self,
+        position: egui::Pos2,
+        button: egui::PointerButton,
+        count: usize,
+    ) -> egui::FullOutput {
         self.frame(vec![egui::Event::PointerMoved(position)]);
+        for _ in 0..count {
+            for pressed in [true, false] {
+                self.button(position, button, pressed);
+            }
+        }
+        self.settle()
+    }
+
+    fn command_click(&mut self, position: egui::Pos2) {
+        self.frame(vec![
+            egui::Event::ModifiersChanged(COMMAND),
+            egui::Event::PointerMoved(position),
+        ]);
         for pressed in [true, false] {
             self.frame(vec![egui::Event::PointerButton {
                 pos: position,
                 button: egui::PointerButton::Primary,
                 pressed,
-                modifiers: egui::Modifiers::NONE,
+                modifiers: COMMAND,
             }]);
         }
+        self.frame(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
+    }
+
+    fn type_text(&mut self, text: &str) -> egui::FullOutput {
+        self.frame(vec![egui::Event::Text(text.into())]);
         self.settle()
+    }
+
+    fn find(&mut self) -> &taide_native_ui::editor_find::EditorFind {
+        let view = self.view;
+        &self.application().editor_state.editor_find[&view]
+    }
+
+    fn selected(&mut self) -> (usize, usize) {
+        let view = self.view;
+        let selection = &self
+            .application()
+            .store
+            .views()
+            .get(view)
+            .unwrap()
+            .selection;
+        let primary = selection.selections[selection.primary];
+        (primary.anchor, primary.head)
+    }
+
+    fn content(&mut self) -> String {
+        let view = self.view;
+        let store = &self.application().store;
+        let document = store.views().get(view).unwrap().document;
+        store
+            .documents()
+            .snapshot(document)
+            .unwrap()
+            .rope
+            .to_string()
+    }
+
+    fn body(&self) -> egui::Id {
+        crate::editor_context_menu::body(&self.context, self.view).unwrap()
+    }
+
+    fn focused(&self) -> Option<egui::Id> {
+        self.context.memory(|memory| memory.focused())
+    }
+
+    fn focus_body(&mut self) {
+        let body = self.body();
+        self.context.memory_mut(|memory| memory.request_focus(body));
+        self.settle();
+    }
+
+    fn assert_find_keys_work(&mut self, pressed: &str) {
+        let is_regex = self.find().options.is_regex;
+        self.press(egui::Key::R, REPLACE);
+        assert_eq!(self.find().options.is_regex, !is_regex, "{pressed}: ⌥⌘R");
+        self.press(egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(!self.find().visible, "{pressed}: Escape");
+        assert_eq!(self.focused(), Some(self.body()), "{pressed}: 닫은 뒤 초점");
     }
 
     fn wheel(&mut self, delta: f32) {
@@ -173,6 +287,34 @@ fn glyph(output: &egui::FullOutput, glyph: &str) -> egui::Pos2 {
     find_glyph(output, glyph)
         .unwrap_or_else(|| panic!("{glyph:?} 를 그리지 않았습니다"))
         .0
+}
+
+fn searching(text: &str, open: egui::Modifiers) -> (Scene, egui::FullOutput) {
+    let mut scene = Scene::new(text);
+    scene.press(egui::Key::F, open);
+    let output = scene.type_text(SEARCH_WORD);
+    assert_eq!(scene.find().search, SEARCH_WORD);
+    (scene, output)
+}
+
+fn widget_rect(output: &egui::FullOutput, height: f32) -> egui::Rect {
+    let right_top = glyph(output, CLOSE_GLYPH) - CLOSE_CENTER + egui::vec2(0.0, TOP_MARGIN);
+    egui::Rect::from_min_max(
+        egui::pos2(right_top.x - FIND_WIDTH, right_top.y),
+        egui::pos2(right_top.x, right_top.y + height),
+    )
+}
+
+fn is_between_find_buttons(output: &egui::FullOutput, position: egui::Pos2) -> bool {
+    const HALF_BUTTON: f32 = 12.0;
+    widget_rect(output, FIND_HEIGHT).contains(position)
+        && [(COLLAPSED_GLYPH, CASE_GLYPH), (REGEX_GLYPH, PREVIOUS_GLYPH)]
+            .into_iter()
+            .any(|(left, right)| {
+                let left = glyph(output, left).x + HALF_BUTTON;
+                let right = glyph(output, right).x - HALF_BUTTON;
+                (left..right).contains(&position.x)
+            })
 }
 
 fn has_text(output: &egui::FullOutput, text: &str) -> bool {
@@ -599,4 +741,359 @@ fn 실제_app에서_낱말을_고르고_찾기를_열면_원본처럼_현재_일
     assert_eq!(count(&output), before);
     let output = scene.press(egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(count(&output), before + 1);
+}
+
+#[test]
+fn 실제_app의_찾기_창_단추를_마우스로_누른_뒤에도_찾기_키와_escape가_듣는다() {
+    for pressed in [
+        PREVIOUS_GLYPH,
+        NEXT_GLYPH,
+        CASE_GLYPH,
+        WORD_GLYPH,
+        REGEX_GLYPH,
+        PRESERVE_GLYPH,
+        SCOPE_GLYPH,
+        EXPANDED_GLYPH,
+        REPLACE_ONE_GLYPH,
+        REPLACE_ALL_GLYPH,
+    ] {
+        let (mut scene, output) = searching(SEARCHED, REPLACE);
+        scene.click(glyph(&output, pressed));
+        scene.assert_find_keys_work(pressed);
+    }
+}
+
+#[test]
+fn 실제_app의_찾기_창_옵션_단추를_마우스로_누르면_입력_칸의_커서_자리에_이어_쓴다() {
+    for (pressed, search, replacement) in [
+        (CASE_GLYPH, "foxo", ""),
+        (WORD_GLYPH, "foxo", ""),
+        (REGEX_GLYPH, "foxo", ""),
+        (PRESERVE_GLYPH, "foo", "x"),
+    ] {
+        for is_from_body in [false, true] {
+            let (mut scene, output) = searching(SEARCHED, REPLACE);
+            scene.press(egui::Key::ArrowLeft, egui::Modifiers::NONE);
+            if is_from_body {
+                scene.focus_body();
+            }
+            scene.click(glyph(&output, pressed));
+            scene.type_text("x");
+            let find = scene.find();
+            assert_eq!(
+                (find.search.as_str(), find.replacement.as_str()),
+                (search, replacement),
+                "{pressed} {is_from_body}"
+            );
+            assert_eq!(scene.content(), SEARCHED, "{pressed} {is_from_body}");
+        }
+    }
+}
+
+#[test]
+fn 실제_app의_찾기_창_동작_단추를_마우스로_누르면_그_단추가_초점을_받아_enter로_다시_실행된다() {
+    let (mut scene, output) = searching(SEARCHED, COMMAND);
+    assert_eq!(scene.selected(), (0, 3));
+    scene.click(glyph(&output, NEXT_GLYPH));
+    assert_eq!(scene.selected(), (8, 11));
+    scene.press(egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(scene.selected(), (16, 19));
+    scene.click(glyph(&output, PREVIOUS_GLYPH));
+    assert_eq!(scene.selected(), (8, 11));
+    scene.press(egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(scene.selected(), (0, 3));
+    scene.type_text("z");
+    assert_eq!(scene.find().search, SEARCH_WORD);
+    assert_eq!(scene.content(), SEARCHED);
+}
+
+#[test]
+fn 실제_app의_찾기_창에서_누른_단추가_비활성이_되어도_찾기_키와_escape가_듣는다() {
+    let (mut scene, output) = searching("foobar foobar\n", COMMAND);
+    scene.click(glyph(&output, NEXT_GLYPH));
+    scene.press(egui::Key::W, REPLACE);
+    assert!(scene.find().results().matches.is_empty());
+    scene.assert_find_keys_work("일치가 없어진 다음 일치");
+
+    let (mut scene, output) = searching(SEARCHED, REPLACE);
+    scene.click(glyph(&output, REPLACE_ALL_GLYPH));
+    assert_eq!(scene.content(), SEARCHED.replace(SEARCH_WORD, ""));
+    scene.assert_find_keys_work("일치를 모두 바꾼 모두 바꾸기");
+}
+
+#[test]
+fn 실제_app의_찾기_창_빈_곳을_누르면_본문의_커서와_스크롤과_초점이_그대로다() {
+    const EDGE: f32 = 1.5;
+    const COUNT_OFFSET: f32 = 50.0;
+    let text = lines();
+    for (open, height) in [(COMMAND, FIND_HEIGHT), (REPLACE, REPLACE_HEIGHT)] {
+        for is_from_body in [false, true] {
+            let mut scene = Scene::new(&text);
+            scene.press(egui::Key::F, open);
+            let output = scene.type_text("line 003");
+            let widget = widget_rect(&output, height);
+            let count = glyph(&output, PREVIOUS_GLYPH) - egui::vec2(COUNT_OFFSET, 0.0);
+            if is_from_body {
+                scene.focus_body();
+            }
+            let view = scene.view;
+            let state = |scene: &mut Scene| {
+                let current = scene.application().store.views().get(view).unwrap().clone();
+                (
+                    current.selection,
+                    current.scroll,
+                    current.folds,
+                    scene.focused(),
+                )
+            };
+            let before = state(&mut scene);
+            assert_eq!(scene.selected(), (line_start(3), line_start(4) - 1));
+            for (name, position) in [
+                ("위", egui::pos2(widget.center().x, widget.top() + EDGE)),
+                (
+                    "아래",
+                    egui::pos2(widget.center().x, widget.bottom() - EDGE),
+                ),
+                (
+                    "오른쪽",
+                    egui::pos2(widget.right() - EDGE, widget.center().y),
+                ),
+                ("개수", count),
+            ] {
+                for (button, clicks) in [
+                    (egui::PointerButton::Primary, 1),
+                    (egui::PointerButton::Primary, 2),
+                    (egui::PointerButton::Secondary, 1),
+                ] {
+                    scene.click_with(position, button, clicks);
+                    assert_eq!(
+                        state(&mut scene),
+                        before,
+                        "{name} {button:?} {clicks} {is_from_body}"
+                    );
+                }
+            }
+            scene.assert_find_keys_work("빈 곳");
+        }
+    }
+}
+
+#[test]
+fn 실제_app의_본문에서_시작한_끌기는_찾기_창_위에서도_선택을_잇는다() {
+    let mut scene = Scene::new(&lines());
+    let output = scene.press(egui::Key::F, COMMAND);
+    let widget = widget_rect(&output, FIND_HEIGHT);
+    let caret = scene.geometry().caret_rect(line_start(5) + 2).unwrap();
+    let start = caret.center();
+    scene.frame(vec![egui::Event::PointerMoved(start)]);
+    scene.button(start, egui::PointerButton::Primary, true);
+    let end = egui::pos2(widget.center().x, widget.top() + 2.0);
+    scene.frame(vec![egui::Event::PointerMoved(end)]);
+    scene.frame(Vec::new());
+    scene.button(end, egui::PointerButton::Primary, false);
+    scene.settle();
+    assert_eq!(scene.selected(), (line_start(5) + 2, line_start(1) - 1));
+}
+
+#[test]
+fn 실제_app의_찾기_창_크기를_끌어_바꾼_뒤에도_찾기_키와_escape가_듣는다() {
+    let (mut scene, output) = searching(SEARCHED, COMMAND);
+    let widget = widget_rect(&output, FIND_HEIGHT);
+    let sash = egui::pos2(widget.left() + 1.0, widget.center().y);
+    scene.frame(vec![egui::Event::PointerMoved(sash)]);
+    scene.button(sash, egui::PointerButton::Primary, true);
+    let left = sash - egui::vec2(40.0, 0.0);
+    scene.frame(vec![egui::Event::PointerMoved(left)]);
+    scene.button(left, egui::PointerButton::Primary, false);
+    let output = scene.settle();
+    let widened = glyph(&output, COLLAPSED_GLYPH).x - glyph(&output, CLOSE_GLYPH).x;
+    assert!(widened < CLOSE_CENTER.x - FIND_WIDTH + 40.0, "{widened}");
+    scene.click(left);
+    scene.assert_find_keys_work("크기 조절");
+}
+
+#[test]
+fn 실제_app에서_찾기_창을_닫은_채_뜬_옵션_상자를_누르면_옵션만_바뀌고_본문에_이어_쓴다() {
+    let mut scene = Scene::new(&lines());
+    let output = scene.press(egui::Key::R, REPLACE);
+    let is_case = scene.find().options.match_case;
+    scene.click(glyph(&output, CASE_GLYPH));
+    assert_eq!(scene.find().options.match_case, !is_case);
+    assert_eq!(scene.selected(), (0, 0));
+    assert_eq!(scene.focused(), Some(scene.body()));
+    scene.type_text("x");
+    assert_eq!(scene.content(), format!("x{}", lines()));
+}
+
+#[test]
+fn 실제_app의_찾기_창이_덮은_색_견본은_창을_눌러도_선택기를_열지_않고_창을_닫으면_같은_자리에서_연다()
+ {
+    const SWATCHES: usize = 12;
+    const COLOR: &str = "color: #ff0000; ";
+    let line = format!(".a {{ {}}}\n", COLOR.repeat(SWATCHES));
+    let mut scene = Scene::with_language(&line.repeat(LINES), "css");
+    scene.press(egui::Key::F, COMMAND);
+    scene.wheel(-SCROLLED);
+    scene.wait("색 견본", |application, view| {
+        let geometry = application.editor_state.surface.links.geometry(view);
+        geometry.is_some_and(|geometry| !geometry.color_swatches().is_empty())
+    });
+    let output = scene.settle();
+    let covered = scene
+        .geometry()
+        .color_swatches()
+        .into_iter()
+        .map(|(_, _, swatch)| swatch.center())
+        .filter(|swatch| is_between_find_buttons(&output, *swatch))
+        .collect::<Vec<_>>();
+    assert!(covered.len() > 1, "{covered:?}");
+    let is_picking = |scene: &mut Scene| {
+        let view = scene.view;
+        let application = scene.application();
+        application.editor_state.surface.colors.is_visible(view)
+    };
+    let opens_picker = |scene: &mut Scene, swatch: egui::Pos2| {
+        scene.frame(vec![egui::Event::PointerMoved(swatch)]);
+        scene.button(swatch, egui::PointerButton::Primary, true);
+        let is_opened = is_picking(scene);
+        scene.button(swatch, egui::PointerButton::Primary, false);
+        scene.settle();
+        is_opened
+    };
+    for swatch in &covered {
+        assert!(!opens_picker(&mut scene, *swatch), "{swatch:?}");
+    }
+    scene.press(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(!scene.find().visible);
+    assert!(opens_picker(&mut scene, covered[0]));
+}
+
+#[test]
+fn 실제_app의_찾기_창이_덮은_변수는_보조키로_창을_눌러도_정의로_가지_않고_창을_닫으면_같은_자리에서_간다()
+ {
+    const USES: usize = 12;
+    const VARIABLE: &str = "$gap";
+    const VARIABLE_CENTER: usize = 2;
+    let line = format!(".a {{ {}}}\n", format!("margin: {VARIABLE}; ").repeat(USES));
+    let text = format!("{VARIABLE}: 1;\n{}", line.repeat(LINES));
+    let mut scene = Scene::with_language(&text, "scss");
+    scene.press(egui::Key::F, COMMAND);
+    scene.wheel(-SCROLLED);
+    scene.wait("내장 정의 공급자", |application, view| {
+        let document = application.store.views().get(view).unwrap().document;
+        let snapshot = application.store.documents().snapshot(document).unwrap();
+        let project = &application.controller.snapshot().projects[0].id;
+        application.editor_state.lsp.as_ref().is_some_and(|lsp| {
+            !lsp.location_providers(
+                project,
+                &snapshot,
+                taide_native_editor::symbol_locations::Kind::Definition,
+            )
+            .is_empty()
+        })
+    });
+    let output = scene.settle();
+    let geometry = scene.geometry();
+    let covered = text
+        .match_indices(VARIABLE)
+        .filter_map(|(start, _)| geometry.caret_rect(start + VARIABLE_CENTER))
+        .map(|caret| caret.center())
+        .filter(|variable| is_between_find_buttons(&output, *variable))
+        .collect::<Vec<_>>();
+    assert!(covered.len() > 1, "{covered:?}");
+    let is_requested = |scene: &mut Scene| {
+        let view = scene.view;
+        let locations = &scene.application().editor_state.editor_locations;
+        locations.current(view).is_some()
+    };
+    let before = scene.selected();
+    for variable in &covered {
+        scene.command_click(*variable);
+        assert!(!is_requested(&mut scene), "{variable:?}");
+        assert_eq!(scene.selected(), before, "{variable:?}");
+    }
+    scene.press(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(!scene.find().visible);
+    scene.command_click(covered[0]);
+    assert!(is_requested(&mut scene));
+    scene.wait("변수의 정의", |application, view| {
+        let selection = &application.store.views().get(view).unwrap().selection;
+        let primary = selection.selections[selection.primary];
+        (primary.anchor, primary.head) == (0, 0)
+    });
+}
+
+#[test]
+fn 실제_app의_찾기_창_닫기_단추를_마우스로_누르면_본문에_초점이_돌아가_찾기_키와_글자를_받는다() {
+    for open in [COMMAND, REPLACE] {
+        for is_from_body in [false, true] {
+            let (mut scene, output) = searching(SEARCHED, open);
+            if is_from_body {
+                scene.focus_body();
+            }
+            scene.click(glyph(&output, CLOSE_GLYPH));
+            assert!(!scene.find().visible);
+            assert_eq!(scene.focused(), Some(scene.body()));
+            assert_eq!(scene.selected(), (0, SEARCH_WORD.len()));
+            scene.press(egui::Key::R, REPLACE);
+            assert!(scene.find().options.is_regex);
+            scene.press(egui::Key::Escape, egui::Modifiers::NONE);
+            assert_eq!(scene.focused(), Some(scene.body()));
+            scene.press(egui::Key::Enter, egui::Modifiers::NONE);
+            scene.type_text("x");
+            assert_eq!(scene.content(), SEARCHED.replacen(SEARCH_WORD, "foo\nx", 1));
+        }
+    }
+}
+
+#[test]
+fn 실제_app의_찾기_창_단추를_마우스로_누른_뒤의_enter는_초점을_받은_칸이나_단추의_일을_한다() {
+    let one_replaced = SEARCHED.replacen(SEARCH_WORD, "", 1);
+    let two_replaced = SEARCHED.replacen(SEARCH_WORD, "", 2);
+    let all_replaced = SEARCHED.replace(SEARCH_WORD, "");
+    let state = |scene: &mut Scene| {
+        let find = scene.find();
+        let toggles = (find.replace_visible, !find.scopes().is_empty());
+        (scene.selected(), toggles, scene.content())
+    };
+    let untouched = |selected: (usize, usize)| (selected, (true, false), SEARCHED.to_owned());
+    for (pressed, clicked, entered) in [
+        (CASE_GLYPH, untouched((0, 3)), untouched((8, 11))),
+        (WORD_GLYPH, untouched((0, 3)), untouched((8, 11))),
+        (REGEX_GLYPH, untouched((0, 3)), untouched((8, 11))),
+        (NEXT_GLYPH, untouched((8, 11)), untouched((16, 19))),
+        (PREVIOUS_GLYPH, untouched((16, 19)), untouched((8, 11))),
+        (
+            PRESERVE_GLYPH,
+            untouched((0, 3)),
+            ((5, 8), (true, false), one_replaced.clone()),
+        ),
+        (
+            SCOPE_GLYPH,
+            ((0, 3), (true, true), SEARCHED.to_owned()),
+            untouched((0, 3)),
+        ),
+        (
+            EXPANDED_GLYPH,
+            ((0, 3), (false, false), SEARCHED.to_owned()),
+            untouched((0, 3)),
+        ),
+        (
+            REPLACE_ONE_GLYPH,
+            ((5, 8), (true, false), one_replaced.clone()),
+            ((10, 13), (true, false), two_replaced.clone()),
+        ),
+        (
+            REPLACE_ALL_GLYPH,
+            ((0, 0), (true, false), all_replaced.clone()),
+            ((0, 0), (true, false), all_replaced.clone()),
+        ),
+    ] {
+        let (mut scene, output) = searching(SEARCHED, REPLACE);
+        scene.click(glyph(&output, pressed));
+        assert_eq!(state(&mut scene), clicked, "{pressed}: 누름");
+        scene.press(egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(state(&mut scene), entered, "{pressed}: Enter");
+        scene.assert_find_keys_work(pressed);
+    }
 }
