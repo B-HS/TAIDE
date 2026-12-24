@@ -22,8 +22,20 @@ const SAVE_ALL_PROJECTS: [&str; 2] = ["alpha", "beta"];
 const ALPHA_FILES: [&str; 4] = ["a.txt", "b.txt", "c.txt", "d.txt"];
 const BETA_FILES: [&str; 3] = ["e.txt", "g.txt", "locked/f.txt"];
 
-pub(super) fn tree_focus(project: &ProjectId) -> egui::Id {
-    egui::Id::new(("native-tree-focus", project))
+pub(super) fn focus_tree(scene: &mut Scene) -> egui::Id {
+    assert!(
+        scene.wait(|scene| scene.is_editor_focused(Start::Left)),
+        "the editor never took keyboard focus"
+    );
+    let tree = egui::Id::new(("native-tree-focus", &scene.project));
+    scene
+        .context
+        .memory_mut(|memory| memory.request_focus(tree));
+    assert!(
+        scene.wait(|scene| scene.context.memory(|memory| memory.has_focus(tree))),
+        "the explorer tree never took keyboard focus"
+    );
+    tree
 }
 
 pub(super) fn launch_single_empty_project(
@@ -236,15 +248,7 @@ fn 실제_app_프로젝트가_없을_때_cmd_n은_터미널_열기와_같은_프
 #[test]
 fn 실제_app_탐색기_포커스의_cmd_n은_탐색기의_새_파일_입력을_시작하고_untitled_탭을_만들지_않는다() {
     let mut scene = launch_scene(Focus::Nothing, Start::Left);
-    scene.settle();
-    let tree = tree_focus(&scene.project);
-    scene
-        .context
-        .memory_mut(|memory| memory.request_focus(tree));
-    assert!(
-        scene.wait(|scene| scene.context.memory(|memory| memory.has_focus(tree))),
-        "the explorer tree never took keyboard focus"
-    );
+    let tree = focus_tree(&mut scene);
     let before = scene.probe();
     scene.press_id(NEW_UNTITLED);
     assert!(
