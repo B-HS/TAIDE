@@ -591,6 +591,27 @@ impl Scene {
         }
     }
 
+    fn focus_tree(&mut self) -> egui::Id {
+        assert!(
+            self.wait(|scene| {
+                let application = scene.fixture.application.as_ref().unwrap();
+                scene.is_editor_focused(Start::Left)
+                    && application
+                        .explorer_search_state
+                        .trees
+                        .contains_key(&scene.project)
+            }),
+            "the editor and the explorer never settled"
+        );
+        let tree = egui::Id::new(("native-tree-focus", &self.project));
+        self.context.memory_mut(|memory| memory.request_focus(tree));
+        assert!(
+            self.wait(|scene| scene.context.memory(|memory| memory.has_focus(tree))),
+            "the explorer tree never took keyboard focus"
+        );
+        tree
+    }
+
     fn probe(&self) -> Probe {
         let application = self.fixture.application.as_ref().unwrap();
         let state = &application.services.state;

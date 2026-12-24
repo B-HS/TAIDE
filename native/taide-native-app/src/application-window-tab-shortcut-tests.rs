@@ -1,4 +1,4 @@
-use super::file_command_tests::{launch_single_empty_project, tree_focus};
+use super::file_command_tests::launch_single_empty_project;
 use super::*;
 use crate::app_menu::{Model, Row, Shortcut, Standard};
 
@@ -173,15 +173,7 @@ fn 실제_app_shift_cmd_n은_편집기의_활성_탭을_새_보조_창으로_옮
     );
 
     let mut scene = launch_scene(Focus::Nothing, Start::Left);
-    scene.settle();
-    let tree = tree_focus(&scene.project);
-    scene
-        .context
-        .memory_mut(|memory| memory.request_focus(tree));
-    assert!(
-        scene.wait(|scene| scene.context.memory(|memory| memory.has_focus(tree))),
-        "the explorer tree never took keyboard focus"
-    );
+    let tree = scene.focus_tree();
     let before = scene.probe();
     press(&mut scene, NEW_WINDOW);
     assert!(
