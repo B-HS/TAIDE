@@ -126,6 +126,32 @@ pub fn ensure_within_root(root: &Path, path: &Path) -> AppResult<PathBuf> {
     canonicalize_root_and_resolve(root, path).map(|(_, resolved)| resolved)
 }
 
+/// [`ensure_within_root`] for the hot-exit draft of `path`. Drafts live in the app's own data, so
+/// they stay addressable while the project's folder is gone (an unplugged disk, a folder moved
+/// away) and nothing inside it resolves any more. Reading and writing the file itself must keep
+/// going through [`ensure_within_root`], which refuses every path of a missing folder.
+pub fn ensure_draft_within_root(root: &Path, path: &Path) -> AppResult<PathBuf> {
+    match resolve_within_missing_root(root, path) {
+        Some(resolved) => Ok(resolved),
+        None => ensure_within_root(root, path),
+    }
+}
+
+/// The canonical name `path` has under `root` while that folder is gone, or `None` when the folder
+/// is there or `path` lies outside it.
+pub fn resolve_within_missing_root(root: &Path, path: &Path) -> Option<PathBuf> {
+    if !is_missing_root(root) {
+        return None;
+    }
+    let root = canonicalize_lenient(root).ok()?;
+    canonicalize_lenient(path).ok().filter(|path| path.starts_with(root))
+}
+
+/// Whether a project's folder is gone, as opposed to there but unreadable.
+pub fn is_missing_root(root: &Path) -> bool {
+    std::fs::metadata(root).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// Shared implementation behind [`ensure_within_root`] and the per-candidate check inside
 /// [`resolve_owning_project`]'s loop — both need the same "canonicalize root, canonicalize path,
 /// check containment" work, and the loop additionally needs the canonical root itself (for its
@@ -318,6 +344,27 @@ mod tests {
 
         let resolved = ensure_within_root(&root, &new_file).expect("허용되어야 한다");
         assert!(resolved.starts_with(std::fs::canonicalize(&root).unwrap()));
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn 폴더가_사라진_루트는_초안_경로만_받아들이고_밖으로_나가는_경로와_파일_경로는_거절한다() {
+        let dir = temp_dir("root-guard-missing");
+        let root = dir.join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("src").join("main.rs");
+        let expected = ensure_within_root(&root, &file).unwrap();
+        assert_eq!(ensure_draft_within_root(&root, &file).unwrap(), expected);
+        assert_eq!(resolve_within_missing_root(&root, &file), None);
+
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(is_missing_root(&root));
+        assert_eq!(ensure_draft_within_root(&root, &file).unwrap(), expected);
+        assert!(ensure_within_root(&root, &file).is_err());
+        for outside in [dir.join("project-sibling").join("main.rs"), root.join("..").join("secret.txt")] {
+            assert!(ensure_draft_within_root(&root, &outside).is_err(), "{}", outside.display());
+        }
 
         cleanup(&dir);
     }
