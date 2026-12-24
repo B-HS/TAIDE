@@ -3,7 +3,11 @@ export const meta = {
   description:
     "출시 직전 재확인: 영역마다 실제 앱을 창 없이 눌러 고친 결함이 사라졌는지와 새로 생긴 결함이 없는지 확인(제품 코드 읽기 전용)",
   phases: [
-    { title: "Wait", detail: "모든 병합이 끝났다는 신호를 기다림", model: "sonnet" },
+    {
+      title: "Wait",
+      detail: "모든 병합이 끝났다는 신호를 기다림",
+      model: "sonnet",
+    },
     {
       title: "Recheck",
       detail: "고친 결함을 다시 누르고 주요 흐름을 훑음",
@@ -37,7 +41,7 @@ TAIDE 는 Tauri + React 앱(원본, v0.3.0)을 Rust(egui)로 옮긴 native 앱�
 - native 코드: ${ROOT}/native/taide-native-{app,ui,editor,syntax,terminal}, 공용 ${ROOT}/crates. 원본 코드: ${OLD}/src(React), ${OLD}/src-tauri.
 - 원본이 쓴 라이브러리(Monaco, xterm 등)의 소스: ${ROOT}/node_modules
 - 앞선 점검 결과: ${QA}/2026-12-23-native-driver-smoke.md, ${QA}/2026-12-23-native-function-audit.md. 재현 순서와 원인의 전문은 ${FINDINGS}/2026-12-23-function-audit.json 에 있습니다.
-- 그 뒤 lane 이 고친 기록: ${QA}/2026-12-23-native-lane-fix-desktop-{27,28,30,31,32,33,34,35,36,37,38}-*.md. "원본과 다르게 둔 점"과 "남은 것"은 결함으로 다시 적지 않습니다.
+- 그 뒤 lane 이 고친 기록: ${QA}/2026-12-23-native-lane-fix-desktop-{27,28,30,31,32,33,34,35,36,37,38}-*.md, 마지막 7건은 ${QA}/2026-12-24-native-fix-39.md 와 ${ROOT}/docs/bug/2026-12-24-native-*.md. "원본과 다르게 둔 점"과 "남은 것"은 결함으로 다시 적지 않습니다.
 
 # 도구
 창 없는 드라이버가 실제 앱을 돌립니다. 사용법은 ${DRIVER_DOCS}/README.md, 시나리오 예시는 ${DRIVER_DOCS}/scenarios 와 ${PARITY}/lanes/self-test/scenarios 에 있습니다. 실행 파일은 이미 빌드돼 있습니다. cargo 를 실행하지 않습니다.
@@ -217,6 +221,8 @@ const CHECKS = {
     "migration-1: 프로젝트 밖 파일에 저장하지 않은 변경이 있으면 종료 처리가 실패함: 다른 초안의 마지막 입력을 잃고, 창 닫기·⌘Q·⇧⌘W는 안내 없이 무시됨",
     "migration-2: v0.3.0에서 명령·편집기 동작에 직접 지정한 단축키가 새 기본 키와 겹치면 새 기본 동작이 대신 실행됨",
     "migration-3: 언어가 일본어이면 일본어 글자가 영문·숫자보다 약 3pt 위에 떠서 섞인 문장이 어긋남",
+    "r39-missing-root-draft: 앱을 켜 둔 채 프로젝트 폴더가 사라지면(표본 폴더의 이름을 바꿔 흉내 냄) 저장하지 않은 본문과 마지막 입력을 잃음. 고친 뒤에는 본문이 계속 보이고, 폴더를 되돌린 뒤 다시 켜면 이어짐",
+    "r39-observation-queue: 열린 파일이 64개를 넘을 때 그 파일들이 한꺼번에 바뀌면 영어 오류 알림(native host command queue is full)이 뜸",
   ],
   language: [
     "language-4: CSS·SCSS·HTML과 언어 서버가 없는 TypeScript에서 F2로 이름을 바꾸면 저장 안 됨 표시가 생기지 않고, 다른 파일을 열면 바꾼 내용이 사라짐",
@@ -225,6 +231,7 @@ const CHECKS = {
     "language-3: 서명이 둘 이상인 함수의 서명 도움말이 260px 높이의 큰 상자로 뜨고 완성 목록에 가려짐",
     "language-2: 제안이 1~3건일 때 목록에 빈칸이 붙어 65px 높이로 뜨고, 화면 아래쪽에서는 입력 중인 줄에 겹침",
     "language-5: CSS·SCSS의 색 견본이 색 값의 첫 글자를 덮음",
+    "r39-peek-find: 참조 미리보기(peek) 안에서 찾기 창을 연 뒤 본문을 누르면 Escape 와 찾기 옵션 단축키가 듣지 않음. 고친 뒤에는 첫 Escape 가 찾기 창을, 다음 Escape 가 미리보기를 닫음",
   ],
   terminal: [
     'terminal-1: 터미널에 출력이 약 3,000줄(창 폭 139칸 기준) 쌓이면 셸과 실행 중인 프로그램이 강제로 종료되고 화면이 "프로세스가 종료되었습니다"로 바뀜',
@@ -314,9 +321,19 @@ const WAIT_SCHEMA = {
 };
 const signal = await agent(
   "파일이 생기기를 기다리는 일만 합니다. 다른 파일을 읽거나 고치지 않고 다른 명령을 실행하지 않습니다.\n" +
-    "다음 명령을 제한 시간 600000ms 로 실행합니다: bash " + ROOT + "/docs/utils/2026-12-23-wait-for-marker.sh " + MARKER + "\n" +
+    "다음 명령을 제한 시간 600000ms 로 실행합니다: bash " +
+    ROOT +
+    "/docs/utils/2026-12-23-wait-for-marker.sh " +
+    MARKER +
+    "\n" +
     "출력이 waiting 이면 같은 명령을 다시 실행합니다. 몇 번이든 되풀이합니다. 출력이 go 또는 stop 이면 그 값을 state 로 답합니다.",
-  { label: "wait:verify", phase: "Wait", schema: WAIT_SCHEMA, model: "sonnet", effort: "low" },
+  {
+    label: "wait:verify",
+    phase: "Wait",
+    schema: WAIT_SCHEMA,
+    model: "sonnet",
+    effort: "low",
+  },
 );
 if (!signal || signal.state !== "go") return { skipped: true };
 

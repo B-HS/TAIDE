@@ -3,7 +3,6 @@
     "base": "wave4-base-40",
     "date": "2026-12-24",
     "lanes": [
-        "fix-desktop-39",
         "fix-desktop-40"
     ],
     "lane": {
