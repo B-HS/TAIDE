@@ -406,6 +406,10 @@ fn 실제_app_켜_둔_채_폴더가_사라져도_저장하지_않은_본문을_�
         taide_native_editor::editing::replace_selections(&mut application.store, view, text, None)
             .unwrap();
         application
+            .editor_state
+            .editor_menu_changes
+            .insert(document, view);
+        application
             .store
             .documents()
             .snapshot(document)
