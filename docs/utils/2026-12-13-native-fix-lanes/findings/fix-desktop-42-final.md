@@ -2,7 +2,7 @@
 
 점검 실행 wf_4fbb2d04-3ff(2026-12-25, 제품 코드 `dbadfb2c`). 표의 정본은 findings/2026-12-25-release-verify.json, 요약은 docs/quality-assurance/2026-12-25-native-release-verify.md 입니다.
 
-Git 화면, 아웃라인, 마크다운 미리보기의 결함입니다. 적힌 순서대로 고칩니다. 기준 커밋에는 `fix-desktop-40`(찾기 창)이 들어 있습니다. `fix-desktop-41`(초안과 초점, 편집기의 커서 드러내기)이 같은 시간에 다른 worktree 에서 `editor_surface.rs`, `editor-geometry.rs`, `tab-focus.rs`, `document_admission.rs` 를 고치므로 그 파일은 꼭 필요한 만큼만 고칩니다.
+Git 화면, 아웃라인, 마크다운 미리보기의 결함입니다. 적힌 순서대로 고칩니다. 기준 커밋에는 `fix-desktop-40`(찾기 창의 단추와 빈 곳을 누른 뒤의 초점, `editor-find-widget.rs`·`editor_surface.rs`)이 들어 있지 않습니다. 같은 시간에 다른 worktree 에서 고치고 있으니 찾기 창의 단추를 누른 뒤 키가 듣지 않는 것은 이 lane 에서 고치지 않고, diff 에서 다시 보이면 그렇게만 적습니다. `fix-desktop-41`(초안과 초점, 편집기의 커서 드러내기)도 같은 시간에 다른 worktree 에서 `editor_surface.rs`, `editor-geometry.rs`, `tab-focus.rs`, `document_admission.rs` 를 고치므로 그 파일은 꼭 필요한 만큼만 고칩니다.
 
 - 본문에 `verify-git/shots/...` 처럼 줄여 적은 경로는 `/Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/` 아래입니다. `verify-*/` 폴더의 시나리오, 표본, 캡처는 읽기만 하고, 다시 누를 때는 이 lane 의 폴더에 복사합니다.
 - 앱 검사 필터: `git_diff`, `git_changes`, `git_editor`, `git_commit`, `git_context_menu`, `find_tests`, `markdown`, `json_tests`, `explorer_views`, `symbol_follow`, `file_command_shortcut`
@@ -89,7 +89,7 @@ Git 화면, 아웃라인, 마크다운 미리보기의 결함입니다. 적힌 �
 - 원인(점검자): native/taide-native-app/src/command-dispatch.rs:98이 편집기 초점이 없으면 find를 search로 돌리는데, 넘기는 값(application.rs의 keymap_editor_scope.is_some() || is_editor_widget_focused)이 diff 탭의 편집기에서는 거짓으로 나옴. 이 부분은 동작으로 판단했고 keymap_editor_scope를 채우는 곳은 끝까지 따라가지 않음. native/taide-native-ui/src/diff-view.rs에는 찾기 창 자체가 없음
 - 고치는 방법(점검자 제안): diff 양쪽 편집기에 찾기 창(editor_find_widget)을 붙이고 diff 초점을 편집기 초점으로 셈. 출시 전에 넣기 어려우면 다음 버전 목록에 올림
 - 재현 확인자의 근거: repos/vplain-a(scenarios/verify-g3-find.json)에서 diff 본문에 커서가 있는 상태(shots/verify-g3-focus.png)로 ⌘F를 누르면 사이드바가 프로젝트 검색으로 바뀌고 diff에는 아무것도 뜨지 않습니다(verify-g3-find.png). 같은 파일의 편집기 탭에서는 찾기 창이 뜹니다(verify-g3-control.png). 원본 openFind(old-taide editor-area.tsx:154-159)는 위젯 초점이 있는 Monaco 편집기에서 actions.find를 실행하며, diff 안쪽 편집기도 전체 contribution을 가진 편집기입니다(diffEditorEditors.js:92). 원본 앱은 실행하지 않고 코드로 판단했습니다. native는 command-dispatch.rs:98이 편집기 초점이 없으면 search로 돌리고, keymap_editor_scope를 채우는 곳은 domains/editor.rs:8200(텍스트 편집기)뿐이며 diff-view.rs에는 찾기 창이 없습니다. 앞선 점검 기록, 다음 버전 목록, 결정 문서에서 이 항목은 찾지 못했습니다.
-- 메인 결정: editorKeys-20 과 같은 결함입니다(id 는 둘 다 적음). diff 의 양쪽 편집기에 본문과 같은 찾기 창(`editor-find-widget.rs`)을 붙입니다. 읽기 전용이면 바꾸기는 원본처럼 막습니다. ⌘F, ⌘G, ⇧⌘G, F3, Escape, 옵션 단추와 단축키, 팔레트의 찾기 명령이 본문과 같게 듣고, 닫으면 누르던 쪽으로 초점이 돌아갑니다. diff 에 초점이 없을 때의 ⌘F 는 원본 `openFind`(editor-area.tsx)를 따릅니다. 커밋, 스태시, Claude 의 diff 처럼 같은 보기를 쓰는 곳에서도 되는지 봅니다. 찾기 창의 누름과 초점은 기준 커밋에 든 `fix-desktop-40` 의 규칙을 그대로 씁니다. 이 묶음에서 가장 큰 일이므로 작은 항목을 먼저 끝내고 합니다.
+- 메인 결정: editorKeys-20 과 같은 결함입니다(id 는 둘 다 적음). diff 의 양쪽 편집기에 본문과 같은 찾기 창(`editor-find-widget.rs`)을 붙입니다. 읽기 전용이면 바꾸기는 원본처럼 막습니다. ⌘F, ⌘G, ⇧⌘G, F3, Escape, 옵션 단추와 단축키, 팔레트의 찾기 명령이 본문과 같게 듣고, 닫으면 누르던 쪽으로 초점이 돌아갑니다. diff 에 초점이 없을 때의 ⌘F 는 원본 `openFind`(editor-area.tsx)를 따릅니다. 커밋, 스태시, Claude 의 diff 처럼 같은 보기를 쓰는 곳에서도 되는지 봅니다. 본문과 똑같이 찾기 창의 상자를 `overlay_widgets` 에 넣습니다. 그러면 `fix-desktop-40` 이 병합된 뒤 누름과 초점의 규칙이 그대로 적용됩니다. 찾기 창 자체의 코드는 꼭 필요한 만큼만 고칩니다. 이 묶음에서 가장 큰 일이므로 작은 항목을 먼저 끝내고 합니다.
 
 ### editorKeys-20. Git diff 안에서 ⌘F를 누르면 diff 안의 찾기 대신 사이드바의 프로젝트 검색이 열림
 
