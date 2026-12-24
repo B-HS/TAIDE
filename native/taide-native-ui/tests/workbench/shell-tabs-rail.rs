@@ -249,11 +249,13 @@ fn check_trailing(
         button.center().y,
         tab_box.center().y,
     );
-    checks.near(
-        &format!("{title} trailing right inset"),
-        tab_box.right() - button.right(),
-        ORIGINAL_TAB_PADDING_X_PX + TAB_BORDER_PX,
-    );
+    if tab_box.width() > TAB_MIN_WIDTH_PX + TOLERANCE {
+        checks.near(
+            &format!("{title} trailing right inset"),
+            tab_box.right() - button.right(),
+            ORIGINAL_TAB_PADDING_X_PX + TAB_BORDER_PX,
+        );
+    }
     let dots = dirty_dots(output, tab_box);
     let icon = if tab.pinned { Lucide::Pin } else { Lucide::X };
     let glyphs = lucide_rects(context, output, icon, ORIGINAL_TAB_ACTION_ICON_PX)
@@ -332,13 +334,11 @@ fn check_tab(
         tab_box.width(),
         natural.clamp(TAB_MIN_WIDTH_PX, TAB_MAX_WIDTH_PX),
     );
-    if natural > TAB_MIN_WIDTH_PX {
-        checks.near(
-            &format!("{title} gap-1.5 before the trailing button"),
-            trailing_node(output, tab).left() - text.right(),
-            ORIGINAL_TAB_GAP_PX,
-        );
-    }
+    checks.near(
+        &format!("{title} gap-1.5 before the trailing button"),
+        trailing_node(output, tab).left() - text.right(),
+        ORIGINAL_TAB_GAP_PX,
+    );
     check_trailing(checks, context, output, tab, tab_box, is_hovered);
     let borders = lines(output, TAB_BORDER)
         .into_iter()
@@ -458,9 +458,9 @@ fn 탭은_상태마다_원본_h_9_px_3_gap_1_5_text_xs처럼_아이콘과_제목
 }
 
 #[test]
-fn 끄는_탭의_미리보기도_원본_drag_overlay_tab_item처럼_text_xs_제목을_아이콘_6px_뒤_같은_줄에_그린다()
+fn 끄는_탭의_미리보기도_원본_drag_overlay_tab_item처럼_text_xs_제목을_아이콘_6px_뒤에_닫기를_제목_6px_뒤에_그린다()
  {
-    let dragged = synthetic_tab("dragged-tab.rs", TabKind::Settings);
+    let dragged = synthetic_tab("q", TabKind::Settings);
     let tabs = vec![
         synthetic_tab("active-tab.rs", TabKind::Settings),
         dragged.clone(),
@@ -504,6 +504,7 @@ fn 끄는_탭의_미리보기도_원본_drag_overlay_tab_item처럼_text_xs_제�
             _ => None,
         })
         .collect::<Vec<_>>();
+    let glyphs = lucide_rects(&context, &output, Lucide::X, ORIGINAL_TAB_ACTION_ICON_PX);
     checks.hold(
         &format!("the faded tab and its preview: {icons:?} {titles:?}"),
         icons.len() == DRAGGED_TAB_COPIES && titles.len() == DRAGGED_TAB_COPIES,
@@ -518,12 +519,20 @@ fn 끄는_탭의_미리보기도_원본_drag_overlay_tab_item처럼_text_xs_제�
             ORIGINAL_TAB_GAP_PX,
         );
         checks.near("preview center y", title.center().y, icon.center().y);
+        let close = glyphs
+            .iter()
+            .find(|glyph| glyph.center().y > start.y + TAB_HEIGHT_PX)
+            .map_or(f32::NAN, |glyph| glyph.center().x);
+        checks.hold(
+            &format!("preview gap-1.5 before the close glyph: {close} after {title:?}"),
+            (close - title.right() - ORIGINAL_TAB_GAP_PX - TAB_ACTION_PX / 2.0).abs() <= TOLERANCE,
+        );
         checks.hold(
             &format!("the preview follows the pointer: {icon:?} from {start:?}"),
             icon.center().y > start.y + TAB_HEIGHT_PX,
         );
     }
-    checks.finish(5);
+    checks.finish(6);
 }
 
 fn check_add_button(

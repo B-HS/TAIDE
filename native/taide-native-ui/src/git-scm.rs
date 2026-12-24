@@ -1964,7 +1964,7 @@ impl List<'_, '_> {
             ui.memory(|memory| memory.has_focus(id) || memory.has_focus(action_id));
         let response = ui.interact(rect, id, Sense::click());
         let action = header_action(section)
-            .filter(|_| is_focus_within || ui.rect_contains_pointer(rect))
+            .filter(|_| is_focus_within || ui_menu::is_pointed(ui, rect))
             .map(|(icon, key)| {
                 let button = Rect::from_min_size(
                     pos2(
@@ -1983,7 +1983,7 @@ impl List<'_, '_> {
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_expanded(!state.is_collapsed);
         });
-        let background = if ui.rect_contains_pointer(rect) {
+        let background = if ui_menu::is_pointed(ui, rect) {
             appearance.hover
         } else if is_focus_within {
             appearance.focused
@@ -2117,7 +2117,7 @@ impl List<'_, '_> {
         let is_focus_within = ui.memory(|memory| {
             memory.has_focus(id) || action_ids.iter().any(|action| memory.has_focus(*action))
         });
-        let is_hovered = ui.rect_contains_pointer(content);
+        let is_hovered = ui_menu::is_pointed(ui, content);
         let is_selected = view.selected().contains(key);
         let background = if is_hovered {
             Some(appearance.hover)
@@ -2268,7 +2268,7 @@ impl List<'_, '_> {
         let appearance = view.appearance;
         let id = self.id.with(("stash", entry.index));
         let center = rect.center().y;
-        if ui.rect_contains_pointer(rect) {
+        if ui_menu::is_pointed(ui, rect) {
             ui.painter().rect_filled(rect, 0.0, appearance.hover);
         }
         let is_enabled = !view.is_stashing;

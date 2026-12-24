@@ -182,6 +182,11 @@ impl Scene {
                     self.resized.push(height);
                     panels.resize_graph(&harness.project, &harness.slot, height, Instant::now());
                 }
+                ShellIntent::Git(Intent::Select {
+                    selected, anchor, ..
+                }) => {
+                    panels.select(&harness.project, &harness.slot, selected, anchor);
+                }
                 ShellIntent::Git(Intent::RowMenu { target, .. }) => {
                     panels.open_menu(&harness.project, &harness.slot, target);
                 }

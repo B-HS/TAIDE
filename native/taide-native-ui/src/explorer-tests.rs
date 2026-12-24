@@ -415,6 +415,58 @@ fn 행과_빈_영역_우클릭_메뉴_항목은_아이콘_없이_항목_왼쪽_�
     }
 }
 
+#[test]
+fn 우클릭한_행은_메뉴가_열려_있는_동안_원본처럼_hover가_아니라_초점_잃은_선택_색이고_닫으면_다시_hover_색이다()
+ {
+    let appearance = appearance();
+    let project = ProjectId::new();
+    let mount = ShellSlotId::new();
+    let page = page(vec![
+        row("a.rs", TreeEntryKind::File, 0),
+        row("b.rs", TreeEntryKind::File, 0),
+    ]);
+    let clicked = &page.rows[1].path;
+    let context = egui::Context::default();
+    let mut explorer = Explorer::default();
+    let mut step = |events: Vec<Event>| {
+        draw(
+            &context,
+            &mut explorer,
+            (&project, &mount),
+            &page,
+            (&appearance, None),
+            events,
+        )
+    };
+    let point = step(Vec::new()).output.rows[clicked].rect.center();
+    step(vec![Event::PointerMoved(point)]);
+    let hovered = step(Vec::new());
+    assert_eq!(row_fill(&hovered, clicked), Some(appearance.item_hover));
+    assert_ne!(appearance.item_hover, appearance.item_focused);
+
+    step(secondary_click(point));
+    for _ in 0..MENU_SETTLE_FRAMES {
+        step(Vec::new());
+    }
+    let opened = step(Vec::new());
+    assert!(!opened.output.menu.is_empty());
+    assert_eq!(row_fill(&opened, clicked), Some(appearance.item_focused));
+
+    step(vec![Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    for _ in 0..MENU_SETTLE_FRAMES {
+        step(Vec::new());
+    }
+    let closed = step(vec![Event::PointerMoved(point)]);
+    assert!(closed.output.menu.is_empty());
+    assert_eq!(row_fill(&closed, clicked), Some(appearance.item_hover));
+}
+
 fn click_events(point: egui::Pos2) -> Vec<Event> {
     [true, false]
         .into_iter()

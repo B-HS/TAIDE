@@ -1600,7 +1600,7 @@ fn 탭은_제목_앞에_14px_아이콘_칸을_두고_6px_뒤에_제목을_그린
                 {
                     Some((
                         Rect::from_min_size(text.pos, text.galley.size()),
-                        text.fallback_color,
+                        glyph_color(text),
                     ))
                 }
                 _ => None,
@@ -1658,7 +1658,7 @@ fn 탭은_제목_앞에_14px_아이콘_칸을_두고_6px_뒤에_제목을_그린
 }
 
 #[test]
-fn 탭은_원본처럼_좌우_12px_여백과_6px_간격을_두고_닫기_버튼을_오른쪽_끝에_붙이며_탭_사이에는_1px_경계선만_둔다()
+fn 탭은_원본처럼_좌우_12px_여백을_두고_닫기_버튼을_제목_6px_뒤에_붙이며_탭_사이에는_1px_경계선만_둔다()
  {
     let titles = [
         "q",
@@ -1728,12 +1728,18 @@ fn 탭은_원본처럼_좌우_12px_여백과_6px_간격을_두고_닫기_버튼�
             .get(index + 1)
             .copied()
             .unwrap_or_else(|| close(tab).right() + ORIGINAL_TAB_PADDING_X_PX + CSS_BORDER_WIDTH);
-        assert!(
-            (close(tab).right() + ORIGINAL_TAB_PADDING_X_PX + CSS_BORDER_WIDTH - end).abs()
-                <= PIXEL_SNAP_TOLERANCE,
-            "{}: the close button keeps px-3 and the border-r before the next tab: {:?} {end}",
+        let blank = end - close(tab).right() - ORIGINAL_TAB_PADDING_X_PX - CSS_BORDER_WIDTH;
+        assert_eq!(
+            blank > PIXEL_SNAP_TOLERANCE,
+            index == 0,
+            "{}: only min-w-24 leaves room between the close button and px-3: {:?} {end}",
             tab.title,
             close(tab)
+        );
+        assert!(
+            blank >= -PIXEL_SNAP_TOLERANCE,
+            "{}: the close button keeps px-3 and the border-r before the next tab: {blank}",
+            tab.title
         );
         assert!(
             borders
@@ -1775,7 +1781,7 @@ fn 탭은_원본처럼_좌우_12px_여백과_6px_간격을_두고_닫기_버튼�
     assert!(
         (starts[1] - starts[0] - taide_native_ui::shell::TAB_MIN_WIDTH).abs()
             <= PIXEL_SNAP_TOLERANCE,
-        "a short title keeps min-w-24 and pushes its close button to the end (ml-auto): {starts:?}"
+        "a short title keeps min-w-24: {starts:?}"
     );
     assert!(
         (starts[2] - starts[1] - taide_native_ui::shell::TAB_MIN_WIDTH).abs()
@@ -1796,7 +1802,7 @@ fn 탭은_원본처럼_좌우_12px_여백과_6px_간격을_두고_닫기_버튼�
             })
             .unwrap()
     };
-    for tab in &tabs[1..] {
+    for tab in &tabs {
         assert!(
             (close(tab).left() - title_right(tab) - ORIGINAL_TAB_GAP_PX).abs()
                 <= PIXEL_SNAP_TOLERANCE,
@@ -4873,6 +4879,15 @@ fn text_shape<'a>(
             }
             _ => None,
         })
+}
+
+fn glyph_color(text: &egui::epaint::TextShape) -> Color32 {
+    text.override_text_color
+        .or_else(|| {
+            let baked = text.galley.job.sections.first()?.format.color;
+            (baked != Color32::PLACEHOLDER).then_some(baked)
+        })
+        .unwrap_or(text.fallback_color)
 }
 
 fn tab_title_rect(output: &egui::FullOutput, title: &str) -> Rect {
@@ -10006,7 +10021,7 @@ fn 탭_제목과_dirty_점과_닫기_글리프는_원본_탭바_색을_쓰고_�
                 egui::Shape::Text(text)
                     if text.galley.text() == title && text.pos.y >= TITLE_HEIGHT =>
                 {
-                    Some(text.fallback_color)
+                    Some(glyph_color(text))
                 }
                 _ => None,
             })
