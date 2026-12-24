@@ -1038,6 +1038,7 @@
     "terminal.kill": "Kill Terminal",
     "terminal.openLinkFailed": "Failed to open link",
     "terminal.paste": "Paste",
+    "terminal.pasteTooLarge": "The text is too large to paste into the terminal (limit {{limit}} MB)",
     "terminal.processExited": "Process exited",
     "terminal.restart": "Restart",
     "terminal.runSelectedText": "Run Selected Text in Terminal",

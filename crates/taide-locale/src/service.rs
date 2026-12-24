@@ -228,6 +228,7 @@ const MESSAGE_NAMESPACES: &[(&str, &[&str])] = &[
             "openLinkFailed",
             "copy",
             "paste",
+            "pasteTooLarge",
             "selectAll",
             "clear",
             "kill",

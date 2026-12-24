@@ -1579,7 +1579,7 @@ async fn clipboard_paste는_빈내용_상한_숨김_수명과_active_identity를
         terminal_surface::{Request, Views},
     };
     const SCREEN: [f32; 2] = [640.0, 320.0];
-    const OVER_BUDGET: usize = 64 * 1024 + 1;
+    const OVER_BUDGET: usize = taide_native_app::terminal_surface::PASTE_BYTES + 1;
     let fixture = Fixture::new();
     let hub = Hub::new(fixture.services.clone(), limits()).unwrap();
     let output = Output::default();
@@ -1707,7 +1707,11 @@ async fn clipboard_paste는_빈내용_상한_숨김_수명과_active_identity를
         .await
         .unwrap();
         if oversized {
-            assert!(result.is_err());
+            assert!(matches!(
+                result,
+                Err(taide_model::error::AppError::Localized(error))
+                    if error.key == "terminal.pasteTooLarge"
+            ));
         } else {
             assert!(
                 views

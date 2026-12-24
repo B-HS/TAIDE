@@ -15,7 +15,6 @@ use crate::application::{AppSurfaces, NativeApplication, editor_error};
 use crate::host::{HostCommand, HostReply, HostWorker};
 use crate::presentation;
 
-const TERMINAL_CLIPBOARD_BYTES: usize = 64 * 1024;
 const AGENT_CLI_TASK: &str = "native-agent-cli";
 
 pub enum Command {
@@ -248,10 +247,8 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
                         return Err(crate::host::stopped());
                     }
                     let text = clipboard()?;
-                    if text.capacity() > TERMINAL_CLIPBOARD_BYTES {
-                        return Err(AppError::InvalidArgument(
-                            "native terminal clipboard budget exceeded".into(),
-                        ));
+                    if text.len() > crate::terminal_surface::PASTE_BYTES {
+                        return Err(crate::terminal_surface::oversized_paste());
                     }
                     Ok(text)
                 })
@@ -406,12 +403,10 @@ impl NativeApplication {
                                     &self.services,
                                 )
                             {
-                                log::warn!("native terminal paste failed: {:?}", error.kind());
+                                self.report_paste_failure(&error);
                             }
                         }
-                        Err(error) if target.is_alive() => {
-                            log::warn!("native terminal clipboard read failed: {:?}", error.kind())
-                        }
+                        Err(error) if target.is_alive() => self.report_paste_failure(&error),
                         Err(_) => {}
                     }
                 }
@@ -640,7 +635,22 @@ impl NativeApplication {
         }
     }
 
+    fn report_paste_failure(&mut self, error: &AppError) {
+        log::warn!("native terminal paste failed: {:?}", error.kind());
+        if matches!(error, AppError::Localized(_)) {
+            self.report(error);
+        }
+    }
+
     pub(crate) fn finish_terminal_agent_frame(&mut self, context: &egui::Context) {
+        if let Some(error) = self
+            .terminal_agent_state
+            .terminal_views
+            .take_paste_failure()
+        {
+            self.report(&error);
+            context.request_repaint();
+        }
         if let Err(error) = self.terminal_agent_state.terminal_views.finish_frame(
             self.terminal_agent_state.terminals.hub(),
             &self.services,
