@@ -163,7 +163,7 @@ pub(crate) struct Session {
     tracked: HashMap<DocumentId, Vec<TrackedReference>>,
     open: Option<OpenOperation>,
     focus: Option<(u64, taide_native_ui::editor_locations::Focus)>,
-    find: taide_native_ui::editor_find::EditorFind,
+    pub(crate) find: taide_native_ui::editor_find::EditorFind,
     folds: Vec<taide_native_editor::folding::FoldCommand>,
     documentation: Vec<taide_native_editor::documentation::Command>,
 }
@@ -1929,6 +1929,16 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
         let documentation_commands = std::mem::take(&mut session.documentation);
         let pending_documentation = &mut session.documentation;
         let mut documentation_host_commands = Vec::new();
+        let has_signature = self.documentation.as_ref().is_some_and(|state| {
+            state
+                .borrow()
+                .payload(
+                    store,
+                    preview,
+                    taide_native_editor::documentation::Kind::Signature,
+                )
+                .is_some()
+        });
         let mut documentation_provider =
             self.documentation
                 .as_ref()
@@ -2082,7 +2092,7 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                 ..taide_native_ui::editor_surface::EditorAdditions::new(
                     |ui, store, preview, event, composing| {
                         let index = crate::keymap::event_index(ui.ctx(), event, &mut next);
-                        keymap
+                        let is_routed = keymap
                             .route_editor(
                                 crate::keymap::Route {
                                     context: ui.ctx(),
@@ -2274,7 +2284,39 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                                     true
                                 },
                             )
-                            .unwrap_or(false)
+                            .unwrap_or(false);
+                        if is_routed {
+                            return true;
+                        }
+                        let is_mac = ui.ctx().os().is_mac();
+                        let command = taide_native_ui::editor_find_widget::editor_shortcut(
+                            event,
+                            is_mac,
+                            find.visible,
+                        )
+                        .filter(|command| {
+                            has_find
+                                && !composing
+                                && (!command.requires_write() || !snapshot.metadata.read_only)
+                        })
+                        .filter(|command| {
+                            *command != taide_native_ui::editor_find::FindCommand::Close
+                                || !has_signature
+                                    && !completion_consumer
+                                        .as_ref()
+                                        .is_some_and(|consumer| consumer.defers(preview, event))
+                        });
+                        let Some(command) = command else {
+                            return false;
+                        };
+                        if find
+                            .execute(command, store, preview, &compiler, rules)
+                            .is_err()
+                        {
+                            errors.push(EditorError::InvalidBoundary);
+                        }
+                        ui.ctx().request_repaint();
+                        true
                     },
                 )
             },

@@ -3145,6 +3145,52 @@ fn 실제_app의_peek_안_찾기_창도_원본처럼_미리보기_위에_겹쳐_
 }
 
 #[test]
+fn 실제_app의_peek_본문에_초점이_있어도_찾기_옵션_단축키가_듣고_escape는_찾기_창과_peek를_차례로_닫는다()
+ {
+    let (mut panes, view, _) = scss_editor_ready("peek-find-keys");
+    let context = panes.context.clone();
+    let application = panes.fixture.application.as_mut().unwrap();
+    let usage = SCSS_SOURCE.rfind(SCSS_RENAMED).unwrap() + 1;
+    focus_scss_usage(application, &context, view, usage);
+    let preview = peek_focused_preview(application, &context, &panes.ids, view);
+    let body = crate::editor_context_menu::body(&context, preview).unwrap();
+    let press = |application: &mut NativeApplication, key, modifiers| {
+        let mut events = vec![egui::Event::ModifiersChanged(modifiers)];
+        events.extend(crate::application::inlay_hints_tests::key(key, modifiers));
+        events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+        step(application, &context, events);
+        for _ in 0..SETTLE_FRAMES {
+            step(application, &context, Vec::new());
+        }
+    };
+    let find = |application: &NativeApplication| {
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .map(|session| (session.find.visible, session.find.options.is_regex))
+    };
+    let command = egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND;
+    press(application, egui::Key::F, command);
+    assert_eq!(find(application), Some((true, false)));
+
+    context.memory_mut(|memory| memory.request_focus(body));
+    step(application, &context, Vec::new());
+    assert!(context.memory(|memory| memory.has_focus(body)));
+    press(application, egui::Key::R, command | egui::Modifiers::ALT);
+    assert_eq!(find(application), Some((true, true)));
+    assert!(context.memory(|memory| memory.has_focus(body)));
+
+    press(application, egui::Key::Escape, egui::Modifiers::NONE);
+    assert_eq!(find(application), Some((false, true)));
+    assert!(context.memory(|memory| memory.has_focus(body)));
+
+    press(application, egui::Key::Escape, egui::Modifiers::NONE);
+    assert_eq!(find(application), None);
+    assert_eq!(scss_text(application, view), SCSS_SOURCE);
+}
+
+#[test]
 fn 실제_app은_peek_안_찾기_위젯과_context_menu_그리기_panic을_그_pane만_fallback으로_바꾸고_peek를_닫으며_재시도로_본문을_새로_mount한다()
  {
     let (mut panes, view, _) = scss_editor_ready("peek-chrome");
