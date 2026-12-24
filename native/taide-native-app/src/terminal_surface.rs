@@ -1724,12 +1724,11 @@ impl Views {
 
     /// The failure to show for pastes the terminals rejected since the last call.
     pub fn take_paste_failure(&mut self) -> Option<AppError> {
-        self.views
-            .values_mut()
-            .fold(false, |is_rejected, view| {
-                std::mem::take(&mut view.is_paste_rejected) || is_rejected
-            })
-            .then(oversized_paste)
+        let mut is_rejected = false;
+        for view in self.views.values_mut() {
+            is_rejected |= std::mem::take(&mut view.is_paste_rejected);
+        }
+        is_rejected.then(oversized_paste)
     }
 
     pub fn accept_paste(
