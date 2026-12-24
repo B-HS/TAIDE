@@ -1,0 +1,32 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-function-common-note.md",
+    "base": "wave4-base-41",
+    "date": "2026-12-24",
+    "lanes": [
+        "fix-desktop-41"
+    ],
+    "lane": {
+        "key": "fix-desktop-41",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-41",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-41",
+        "docs": [
+            "04-rules-and-conventions.md",
+            "11-remaining-editor-preview.md",
+            "13-remaining-terminal-agent.md"
+        ],
+        "specs": [],
+        "remoteWebRule": "native 원격은 2026-12-14 사용자 결정으로 삭제됐습니다. 바로 뒤 문장의 remote-web wasm check 는 적용하지 않습니다.",
+        "reviewScopeRule": "Cargo.toml·Cargo.lock·native/vendor 변경, 실제 App 경로를 지나지 않는 검사만으로 fixed 로 적은 것, 드라이버로 다시 눌러 본 기록이 없는 fixed, 전환이 끝난 뒤에도 계속 다시 그리는 곳(유휴 전력), 출시 직전에 필요하지 않은 구조 변경, 고친 자리와 관계없는 화면이 달라진 것",
+        "exceptions": "원본 TS·Tauri 코드는 저장소에서 지워졌습니다. 이 lane 에서 원본이라고 하면 /Users/hyunseokbyun/development/TAIDE-lanes/old-taide(v0.3.0, 326d5a35 의 읽기 전용 worktree)의 src/ 와 src-tauri/ 를 뜻하고, 위 '작업 위치'와 '기준 문서'의 원본 경로 대신 그 경로를 읽습니다. 그 worktree 는 고치지 않습니다. 셸 명령에 파이프를 쓰지 않습니다. 수정 전 실패를 확인하려고 제품 코드를 임시로 되돌리지 않습니다. 실패 검사를 먼저 쓰고 실행한 뒤 고칩니다. 공통 배경의 '실제 앱을 창 없이 돌리는 도구'에 적힌 명령(드라이버 cargo build, shot.sh, 재시작을 볼 때의 드라이버 실행 파일 직접 실행)과 compare.py과 /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/fix-desktop-41/ 아래의 파일 쓰기, /Users/hyunseokbyun/development/TAIDE-lanes/parity/shots/ 의 PNG·JSON 읽기는 허용됩니다. 드라이버 crate 는 /Users/hyunseokbyun/development/TAIDE-lanes/parity/drivers/fix-desktop-41 에 이미 만들어 두었습니다. python3 은 compare.py 실행에만 씁니다. UI 검사의 --skip snippet_ 는 더 이상 쓰지 않습니다(이 검사들은 고정 fixture 를 쓰므로 worktree 에서도 돕니다. 이 필터 때문에 앞 lane 이 실패 2건을 놓쳤습니다). UI 전체 검사는 필터 없이 돌립니다. 지시문이 가리키는 문서가 worktree 에 없으면 /Users/hyunseokbyun/development/TAIDE/docs/ 아래의 같은 경로를 읽습니다(읽기만 함). /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/audit-*/ 아래의 시나리오와 캡처는 읽기만 합니다.",
+        "note": "\n# 이 lane(fix-desktop-41)의 범위\n출시 직전 재확인에서 나온 결함을 고칩니다. 대상과 메인 결정은 worktree 의 docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-41-final.md 에 있습니다. 기준 커밋에는 앞선 lane 이 모두 들어 있습니다. 출시 직전이므로 꼭 필요한 만큼만 고칩니다.\n",
+        "bundles": [
+            {
+                "key": "final",
+                "ids": [
+                    "findings 파일의 모든 id"
+                ],
+                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-41-final.md(처음에 끝까지 읽음). 대상 id, 고칠 파일, 메인 결정, 앱 검사 필터가 거기에 있습니다. idStatus 에는 그 파일의 id 를 하나씩 적습니다.\n\n완료 조건: 실패 검사 → 통과 기록. 고친 crate 의 전체 검사, UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection, 필터 없음), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 findings 파일에 적힌 필터(-- --test-threads=2, 휴지통 검사 제외), 고친 crate 의 clippy -D warnings, fmt --check 종료 코드 0. 드라이버로 다시 눌러 본 결과를 QA 에 적습니다.\nQA 문서: docs/quality-assurance/2026-12-24-native-lane-fix-desktop-41-final.md"
+            }
+        ]
+    }
+}

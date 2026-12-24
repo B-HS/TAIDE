@@ -1,6 +1,6 @@
 # fix-desktop-40 final: 출시 직전 재확인에서 나온 결함
 
-출시 직전 재확인(`docs/utils/2026-12-24-native-release-verify.js`)의 결과를 이 파일에 모읍니다. 아래 두 항목은 그 전에 메인이 직접 눌러 찾은 것이고, 둘 다 `editor-find-widget.rs` 의 초점 처리와 이어져 있어 함께 고칩니다.
+메인이 병합 뒤 직접 눌러 찾은 결함 두 건입니다. 출시 직전 재확인(`docs/utils/2026-12-24-native-release-verify.js`)에서 더 나오는 것은 `fix-desktop-41` 이 받습니다. 둘 다 `editor-find-widget.rs` 의 초점 처리와 이어져 있어 함께 고칩니다.
 
 ### r40-find-button-focus. 찾기 창의 단추를 마우스로 누르면 그 뒤로 Escape 와 찾기 단축키가 듣지 않음
 
