@@ -108,7 +108,13 @@ pub(super) fn wait(
     };
     assert!(
         result.is_ok(),
-        "phase={phase}; tasks={}; lsp={:?}; documents={:?}; loading={}; token_kinds={token_kinds:?}",
+        "phase={phase}; toasts={:?}; tasks={}; lsp={:?}; documents={:?}; loading={}; token_kinds={token_kinds:?}",
+        application
+            .toasts
+            .inspection()
+            .iter()
+            .map(|toast| (&toast.title, &toast.description))
+            .collect::<Vec<_>>(),
         application.services.tasks.tracked_count(),
         application
             .controller

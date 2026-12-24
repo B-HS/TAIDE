@@ -272,21 +272,21 @@ fn 실제_app_그래프_분리선은_누르기만_하면_저장하지_않고_초
 
     let mut press = |application: &mut NativeApplication, pressed: egui::Key| {
         frame(application, &context, key(pressed, egui::Modifiers::NONE));
+        let is_waiting = !is_saved(application);
         let output = settle(application, &context);
         if !context.memory(|memory| memory.has_focus(handle)) {
             findings.push(format!("{pressed:?} moved the focus"));
             context.memory_mut(|memory| memory.request_focus(handle));
             settle(application, &context);
         }
-        bottom - button(&output, &graph).unwrap().top()
+        (bottom - button(&output, &graph).unwrap().top(), is_waiting)
     };
-    let raised = press(application, egui::Key::ArrowUp);
-    let is_waiting = !is_saved(application);
+    let (raised, is_waiting) = press(application, egui::Key::ArrowUp);
     until(application, &context, "raised height", |application, _| {
         graph_size(application) != initial
     });
     let after_up = (raised, is_waiting, graph_size(application));
-    let collapsed = press(application, egui::Key::End);
+    let (collapsed, _) = press(application, egui::Key::End);
     until(application, &context, "collapse", |application, _| {
         is_saved(application) && is_graph_collapsed(application)
     });
@@ -295,7 +295,7 @@ fn 실제_app_그래프_분리선은_누르기만_하면_저장하지_않고_초
         is_graph_collapsed(application),
         graph_size(application),
     );
-    let expanded = press(application, egui::Key::ArrowUp);
+    let (expanded, _) = press(application, egui::Key::ArrowUp);
     until(application, &context, "expansion", |application, _| {
         is_saved(application) && !is_graph_collapsed(application)
     });

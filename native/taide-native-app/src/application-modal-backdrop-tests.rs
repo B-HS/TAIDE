@@ -9,6 +9,7 @@ use crate::application::project_rail_tests::{Fixture, isolated_state, launch, st
 
 const DEADLINE: Duration = Duration::from_secs(10);
 const MIN_TEXTS: usize = 5;
+const CHANGING_USAGE: &str = "CPU ";
 
 #[derive(Clone, Debug, PartialEq)]
 struct Painted {
@@ -80,7 +81,8 @@ fn 실제_app은_모달이_떠도_뒤_셸을_원본처럼_불투명하게_그리
     std::fs::create_dir_all(&data).unwrap();
     let context = launch(&mut fixture, isolated_state(data));
     let application = fixture.application.as_mut().unwrap();
-    let shell = shell_texts(&settled(application, &context));
+    let mut shell = shell_texts(&settled(application, &context));
+    shell.retain(|painted| !painted.text.starts_with(CHANGING_USAGE));
     let assert_shell_is_opaque = |output: &egui::FullOutput, modal: &str| {
         let behind = shell_texts(output);
         for text in &shell {
@@ -126,7 +128,14 @@ fn 실제_app은_모달이_떠도_뒤_셸을_원본처럼_불투명하게_그리
     );
     application.commands_state.palette.dismiss(&context);
     let released = clickable_controls(&settled(application, &context));
-    assert_eq!(released, controls, "the shell takes input again");
+    let ids = |controls: &[(accesskit::NodeId, String)]| {
+        controls.iter().map(|(id, _)| *id).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(&released),
+        ids(&controls),
+        "the shell takes input again: {released:?}"
+    );
 
     application.shell_state.system_usage.detail_open = true;
     step(application, &context, Vec::new());

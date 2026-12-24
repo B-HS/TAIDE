@@ -666,6 +666,7 @@ fn run_terminal_command(
 fn activate_terminal_source(
     application: &mut NativeApplication,
     context: &egui::Context,
+    project: &ProjectId,
     tab: &TabId,
 ) {
     application
@@ -678,7 +679,7 @@ fn activate_terminal_source(
             tab.clone(),
         ))
         .unwrap();
-    paint(application, context, Vec::new());
+    settle_layout(application, context, project);
 }
 
 fn settle_layout(
@@ -881,7 +882,7 @@ fn 실제_터미널_실행의_추가_문서종류와_readonly는_내용을_보�
             }
             _ => unreachable!(),
         };
-        activate_terminal_source(application, context, &tab);
+        activate_terminal_source(application, context, &fixture.project, &tab);
         let view = application
             .store
             .views()
@@ -931,7 +932,7 @@ fn 실제_터미널_실행의_추가_문서종류와_readonly는_내용을_보�
                 continue;
             }
             for palette in [true, false] {
-                activate_terminal_source(application, context, &tab);
+                activate_terminal_source(application, context, &fixture.project, &tab);
                 if matches!(kind, TabKind::File { .. }) {
                     select(application, view, 18, 8);
                 } else {
@@ -952,7 +953,7 @@ fn 실제_터미널_실행의_추가_문서종류와_readonly는_내용을_보�
                 wait(
                     application,
                     context,
-                    "terminal document kind delivery",
+                    &format!("terminal document kind delivery: {expected} {command} {palette}"),
                     |application| {
                         terminal_text(application, &fixture.project)
                             .is_some_and(|text| text.matches(expected).count() > count)
@@ -1014,7 +1015,7 @@ fn 실제_터미널_실행의_추가_peek와_보조창은_원래_본문과_pane�
         "monaco.taide.runSelectedTextInTerminal",
     ] {
         for palette in [true, false] {
-            activate_terminal_source(application, context, &fixture.tab);
+            activate_terminal_source(application, context, &fixture.project, &fixture.tab);
             focus(application, context, owner);
             wait(
                 application,
@@ -1176,7 +1177,7 @@ fn 실제_터미널_실행의_추가_peek와_보조창은_원래_본문과_pane�
         "monaco.taide.runSelectedTextInTerminal",
     ] {
         for palette in [true, false] {
-            activate_terminal_source(application, context, &auxiliary_tab);
+            activate_terminal_source(application, context, &fixture.project, &auxiliary_tab);
             select(application, auxiliary, 8, 18);
             focus(application, context, auxiliary);
             let count = terminal_text_in_scope(application, &fixture.project, &scope)
