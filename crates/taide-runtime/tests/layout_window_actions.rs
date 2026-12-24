@@ -93,7 +93,7 @@ impl EventSink for SnapshotEventSink {
 }
 
 fn assert_mutation_locked(state: &AppState) {
-    let mut acquisition = Box::pin(state.begin_mutation());
+    let mut acquisition = std::pin::pin!(state.begin_mutation());
     let mut context = Context::from_waker(Waker::noop());
     assert!(acquisition.as_mut().poll(&mut context).is_pending());
 }

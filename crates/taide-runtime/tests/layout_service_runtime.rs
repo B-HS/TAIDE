@@ -118,7 +118,7 @@ async fn 닫기_observer는_상태_commit_뒤_같은_mutation_잠금_안에서_�
         };
         assert!(!tabs.iter().any(|tab| tab.id == tab_id));
         assert_eq!(sink.0.lock().unwrap().len(), 1);
-        let mut acquisition = Box::pin(fixture.state.begin_mutation());
+        let mut acquisition = std::pin::pin!(fixture.state.begin_mutation());
         let waker = std::task::Waker::noop();
         let mut context = std::task::Context::from_waker(waker);
         assert!(acquisition.as_mut().poll(&mut context).is_pending());
