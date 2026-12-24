@@ -51,16 +51,15 @@ fn 창의_편집기_상태는_다른_파일을_보이면_새로_시작하고_그
     let mut editors = Editors::default();
     let editor = editors.shown(&pane, &project, &tab, "/r/a.txt");
     editor.pending_hunk = Some((1, 2));
-    editor.blame.toggle_overlay(3);
+    editor.blame.toggle_overlay();
     editors.finish_frame();
     let editor = editors.shown(&pane, &project, &tab, "/r/a.txt");
     assert_eq!(editor.pending_hunk, Some((1, 2)));
     let other = TabId::new();
     let editor = editors.shown(&pane, &project, &other, "/r/b.txt");
     assert_eq!(editor.pending_hunk, None);
-    assert_eq!(
-        editor.blame.overlay(),
-        None,
+    assert!(
+        !editor.blame.has_overlay(),
         "경로가 바뀌면 overlay가 꺼집니다"
     );
     assert!(editors.of_tab(&pane, &tab).is_none());

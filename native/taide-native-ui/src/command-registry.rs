@@ -347,7 +347,28 @@ pub struct CommandContext {
     pub active_project: Option<ProjectId>,
     pub focused_shell_slot: Option<ShellSlotId>,
     pub active_editor_actions: Option<HashSet<String>>,
+    /// The diff the active tab shows instead of an editor, whose sides run only the find commands.
+    #[cfg(feature = "native-host")]
+    pub active_diff: Option<ActiveDiff>,
     pub window: WindowKind,
+}
+
+#[cfg(feature = "native-host")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActiveDiff {
+    /// Neither side takes edits.
+    pub is_read_only: bool,
+}
+
+#[cfg(feature = "native-host")]
+impl ActiveDiff {
+    fn runs(self, run: Run) -> bool {
+        matches!(
+            run,
+            Run::EditDocument(DocumentEdit::Find(command))
+                if !self.is_read_only || !command.requires_write()
+        )
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -400,6 +421,10 @@ impl Command {
     pub fn runnable(&self, context: &CommandContext) -> Option<Run> {
         match self.execution {
             Execution::Native(run) if self.enablement.allows(self, context) => Some(run),
+            #[cfg(feature = "native-host")]
+            Execution::Native(run) if context.active_diff.is_some_and(|diff| diff.runs(run)) => {
+                Some(run)
+            }
             _ => None,
         }
     }
@@ -1478,6 +1503,31 @@ mod tests {
             Some(Run::EditDocument(DocumentEdit::CodeLens))
         );
         assert!(command.runnable(&CommandContext::default()).is_none());
+    }
+
+    #[cfg(feature = "native-host")]
+    #[test]
+    fn diff_탭에서는_찾기_명령만_실행되고_바꾸기는_수정_쪽을_고칠_수_있을_때만_실행된다() {
+        let registry = registry().unwrap();
+        let [read_only, writable] = [true, false].map(|is_read_only| CommandContext {
+            active_diff: Some(ActiveDiff { is_read_only }),
+            ..Default::default()
+        });
+        for (id, contexts) in [
+            ("editor.find", [true, true]),
+            ("monaco.editor.action.nextMatchFindAction", [true, true]),
+            ("monaco.editor.action.startFindReplaceAction", [false, true]),
+            ("ai.inlineEdit", [false, false]),
+            ("terminal.runSelectedText", [false, false]),
+            ("monaco.editor.action.commentLine", [false, false]),
+        ] {
+            let command = registry.command(id).unwrap();
+            assert_eq!(
+                [&read_only, &writable].map(|context| command.is_runnable(context)),
+                contexts,
+                "{id}"
+            );
+        }
     }
 
     #[cfg(feature = "native-host")]

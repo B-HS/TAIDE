@@ -757,6 +757,8 @@ J1~J3, C1~C8, H1~H4, E6(또는 결정 4가 정한 축소 범위)이 모두 닫�
 ### 3.8 editor-72 Markdown 미리보기 분할
 
 #### (a) 상태
+갱신(2026-12-24, fix-desktop-42): 미리보기의 스크롤 자리는 창·칸·문서마다 따로 기억하고, 글이 없는 목록 항목도 한 줄을 차지합니다. 행 상태는 그대로 complete. `QA/2026-12-24-native-lane-fix-desktop-42-final.md`.
+
 editor-72 · Markdown 미리보기 분할 · **partial**(`MATRIX` 271줄: "결정 7 A 목록의 남은 것: `br` 줄 배치 검증, 혼합 inline code 줄 배치, 중첩 code, 문단 안 이미지 경계, raw `input` 기본 모양(비활성), 첫 블록 여백, `details`/`summary` 접힘, `a name`/`id` 앵커 이동, 표·목록 AccessKit 역할").
 
 갱신(2026-11-09): lane misc가 1(연속 `br` 빈 줄 결함 수정)·6(현행 일치 확인)·8(최상위 블록 단위 앵커 이동)·9의 목록 역할·10을 닫았고, 4는 Tailwind preflight `img{display:block}`(아래 표 4행·6행은 리뷰 반영으로 preflight와 인용 8px을 넣어 고침)라 현행이 원본과 같습니다. 5의 원본 모양도 preflight(`border:0`, `background-color:transparent`) 때문에 text 계열은 테두리·배경 없는 상자입니다. 남은 것: 2, 3, 5, 7, 9의 표 역할. 근거 `QA/2026-11-09-native-lane-misc-preview.md`.
@@ -826,6 +828,8 @@ editor-73·74·75 complete(`2026-11-03-native-git-lane-merge.md` 5절). 작업 �
 ### 3.12 editor-76 diff 편집기
 
 #### (a) 상태
+갱신(2026-12-24, fix-desktop-42): 양쪽 편집기에 본문과 같은 찾기 창이 붙었습니다(`UI/diff-find.rs`). diff 표면을 새로 그리는 곳은 `Parts.find`(`FindParts`)를 채우고, 대화상자 안이면 `actions`를 `None`으로 둡니다. 한쪽에만 첫 줄 위 구역을 두면 줄이 어긋나므로 `make_shared_room`을 씁니다. 행 상태는 그대로 complete. `QA/2026-12-24-native-lane-fix-desktop-42-final.md`.
+
 editor-76 · diff 편집기(Git diff·commit diff·Claude diff·conflict 비교) · **partial**(`MATRIX` 275줄: "남은 것: git-40의 문자 단위 강조·±·overview ruler와 git-50 ClaudeDiff revert 화살표(결정 4 A)").
 
 갱신(2026-11-09): 문자 단위 강조·±·inline 원본 열(git-40 1/3 묶음)과 ClaudeDiff Revert Block·Revert Selection(git-50)이 끝났습니다. editor-76은 partial이고 남은 것은 git-40 overview ruler(`HO/14-remaining-git.md` 3.3.7)뿐입니다(`QA/2026-11-09-native-lane-git-diff-revert.md`).

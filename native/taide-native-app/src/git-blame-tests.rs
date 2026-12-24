@@ -156,14 +156,13 @@ fn footer는_새_응답까지_이전_값을_유지하고_오류는_비우며_문
 }
 
 #[test]
-fn overlay는_켤_때의_줄_수를_기억하고_다시_누르면_꺼진다() {
+fn overlay는_누를_때마다_켜지고_꺼진다() {
     let mut blame = Blame::default();
-    blame.toggle_overlay(7);
-    assert_eq!(blame.overlay(), Some(7));
-    blame.toggle_overlay(9);
-    assert_eq!(blame.overlay(), None);
-    blame.toggle_overlay(9);
-    assert_eq!(blame.overlay(), Some(9));
+    assert!(!blame.has_overlay());
+    for is_on in [true, false, true] {
+        blame.toggle_overlay();
+        assert_eq!(blame.has_overlay(), is_on);
+    }
 }
 
 #[test]

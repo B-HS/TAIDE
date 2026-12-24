@@ -226,7 +226,7 @@ pub(super) fn node(
         .map(|(rect, node)| (rect, node.clone()))
 }
 
-fn sidebar_view(
+pub(super) fn sidebar_view(
     application: &mut NativeApplication,
     project: &ProjectId,
     slot: &ShellSlotId,

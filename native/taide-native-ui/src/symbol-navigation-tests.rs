@@ -54,6 +54,59 @@ fn outline은_동명이인과_접힌_자손_부모_이동을_트리_위치로_�
 }
 
 #[test]
+fn outline은_공급자가_너비_우선으로_준_심볼도_부모_바로_아래에_자식을_두고_접으면_그_자손만_감춘다()
+{
+    let symbols = vec![
+        symbol("name", None, 0..5),
+        symbol("scripts", None, 6..30),
+        symbol("files", None, 31..60),
+        symbol("build", Some(1), 10..15),
+        symbol("test", Some(1), 16..29),
+        symbol("0", Some(2), 32..40),
+        symbol("nested", Some(4), 18..20),
+    ];
+    let tree = Tree::new(&symbols);
+    let names = |collapsed: &[&str]| {
+        let collapsed = collapsed.iter().map(|id| (*id).to_owned()).collect();
+        tree.rows(&collapsed)
+            .iter()
+            .map(|row| (symbols[row.symbol].name.as_str(), row.depth))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(&[]),
+        [
+            ("name", 0),
+            ("scripts", 0),
+            ("build", 1),
+            ("test", 1),
+            ("nested", 2),
+            ("files", 0),
+            ("0", 1),
+        ]
+    );
+    assert_eq!(
+        names(&["/1"]),
+        [("name", 0), ("scripts", 0), ("files", 0), ("0", 1)]
+    );
+    assert_eq!(
+        names(&["/2", "/1/1"]),
+        [
+            ("name", 0),
+            ("scripts", 0),
+            ("build", 1),
+            ("test", 1),
+            ("files", 0)
+        ]
+    );
+    const DEPTH: usize = 4096;
+    let deep = (0..DEPTH)
+        .map(|index| symbol("deep", index.checked_sub(1), 0..1))
+        .collect::<Vec<_>>();
+    assert_eq!(Tree::new(&deep).rows(&HashSet::new()).len(), DEPTH);
+}
+
+#[test]
 fn breadcrumb은_경계와_원본_첫_포함_순서_형제를_보존하고_깊은_계층도_순회한다() {
     let symbols = vec![
         symbol("outer", None, 10..90),

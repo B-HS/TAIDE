@@ -14,7 +14,7 @@ use taide_native_ui::toast::Kind;
 
 use super::Key;
 use super::base_tests::{
-    Workspace, frame, node, settle, text, text_shapes, until, until_dialog_exited,
+    Workspace, frame, has_text, node, settle, text, text_shapes, until, until_dialog_exited,
 };
 use super::fixture;
 use crate::application::NativeApplication;
@@ -67,7 +67,7 @@ fn launch_editor(workspace: &mut Workspace) -> egui::Context {
     context
 }
 
-fn open_file(
+pub(super) fn open_file(
     application: &mut NativeApplication,
     context: &egui::Context,
     project: &ProjectId,
@@ -109,7 +109,27 @@ fn overlay_second(text: &str) -> bool {
     text.starts_with(OVERLAY_PREFIX) && text.ends_with(SECOND_SUMMARY)
 }
 
-fn active(application: &NativeApplication, project: &ProjectId) -> (PaneId, TabId) {
+fn overlay_on(output: &egui::FullOutput, line: &str) -> Vec<String> {
+    text_shapes(output, line)
+        .map(|row| {
+            output
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(shape)
+                        if shape.galley.text().starts_with(OVERLAY_PREFIX)
+                            && (shape.pos.y - row.pos.y).abs() < SAME_ROW =>
+                    {
+                        Some(shape.galley.text().to_owned())
+                    }
+                    _ => None,
+                })
+                .collect::<String>()
+        })
+        .collect()
+}
+
+pub(super) fn active(application: &NativeApplication, project: &ProjectId) -> (PaneId, TabId) {
     let layouts = application.services.state.layouts.read();
     let layout = &layouts[project];
     let mut stack = vec![&layout.root];
@@ -248,7 +268,7 @@ fn lane_marks(application: &NativeApplication, output: &egui::FullOutput, kind: 
         .count()
 }
 
-fn merge_conflict(workspace: &Workspace) {
+pub(super) fn merge_conflict(workspace: &Workspace) {
     conflict(workspace, "m.txt", [BASE, OURS, THEIRS]);
     assert_eq!(
         std::fs::read_to_string(workspace.roots[0].join("m.txt")).unwrap(),
@@ -438,6 +458,108 @@ fn 실제_app_파일_편집기는_gutter_막대와_blame_footer_overlay를_원�
         !has(&output, overlay_blame),
         "경로가 바뀌면 overlay가 꺼집니다"
     );
+}
+
+#[test]
+fn 실제_app에서_줄을_더해_저장하면_한_줄_표시와_전체_표시가_깜빡이지_않고_바로_새로_읽힌다() {
+    const ADDED: &str = "n1";
+    const REST: [&str; 2] = ["n2", "n3"];
+    const COMMAND: egui::Modifiers = egui::Modifiers {
+        mac_cmd: true,
+        command: true,
+        ..egui::Modifiers::NONE
+    };
+    let mut workspace = Workspace::new("editor-blame-save", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    fixture::repository(&root, &empty, &[("a.txt", COMMITTED), ("b.txt", OTHER)]);
+    let context = launch_editor(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    let [a, b] = ["a.txt", "b.txt"].map(|name| real(&root.join(name)));
+
+    open_file(application, &context, &project, &a, "a3");
+    run(application, &context, "git.toggleBlame");
+    let view = view(application, &project);
+    let end = document_text(application, view).find("a3").unwrap() + "a3".len();
+    select(application, view, end, end);
+    let body = crate::editor_context_menu::body(&context, view).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    frame(application, &context, Vec::new());
+    for line in [ADDED].iter().chain(&REST) {
+        let mut events = key(egui::Key::Enter, egui::Modifiers::NONE);
+        events.push(egui::Event::Text((*line).into()));
+        frame(application, &context, events);
+    }
+    let added = document_text(application, view).find(ADDED).unwrap();
+    select(application, view, added, added);
+    let added_line = Key::BlameLine {
+        path: a.clone(),
+        line: 4,
+    };
+    let overlay = Key::BlameOverlay { path: a.clone() };
+    let read_at = |application: &NativeApplication, key: &Key| {
+        application.git_state.cache.fetched_at(&project, key)
+    };
+    until(
+        application,
+        &context,
+        "stale blame",
+        |application, output| {
+            read_at(application, &added_line).is_some()
+                && has(output, footer_blame)
+                && has(output, overlay_blame)
+        },
+    );
+
+    frame(application, &context, key(egui::Key::S, COMMAND));
+    let uncommitted = OVERLAY_UNCOMMITTED.trim_start();
+    let output = until(application, &context, "blame after save", |_, output| {
+        assert!(
+            has(output, footer_blame) || has_text(output, uncommitted),
+            "새 답이 올 때까지 한 줄 표시를 비우지 않습니다"
+        );
+        assert!(
+            has(output, overlay_blame),
+            "새 답이 올 때까지 전체 표시를 비우지 않습니다"
+        );
+        has_text(output, uncommitted) && overlay_on(output, ADDED) == [OVERLAY_UNCOMMITTED]
+    });
+    for line in REST {
+        assert_eq!(overlay_on(&output, line), [OVERLAY_UNCOMMITTED], "{line}");
+    }
+    for line in ["a1", "a3", "a4", "a7"] {
+        assert!(overlay_on(&output, line)[0].ends_with(SUMMARY), "{line}");
+    }
+
+    let changed = |path: &str| AppEvent::FsChanged {
+        project_id: project.clone(),
+        change: FsChange {
+            kind: FsChangeKind::Modified,
+            paths: vec![path.into()],
+            from_app: false,
+        },
+    };
+    settle(application, &context);
+    let reads = [&added_line, &overlay].map(|key| read_at(application, key));
+    let status = read_at(application, &Key::Status);
+    application.services.events.publish(changed(&b));
+    until(application, &context, "status re-read", |application, _| {
+        read_at(application, &Key::Status) != status
+    });
+    settle(application, &context);
+    assert_eq!(
+        [&added_line, &overlay].map(|key| read_at(application, key)),
+        reads,
+        "다른 파일의 변경에는 blame을 다시 읽지 않습니다"
+    );
+
+    std::fs::write(root.join("a.txt"), COMMITTED).unwrap();
+    application.services.events.publish(changed(&a));
+    until(application, &context, "outside change", |_, output| {
+        !has_text(output, ADDED)
+            && has(output, footer_blame)
+            && !has_text(output, OVERLAY_UNCOMMITTED)
+    });
 }
 
 #[test]
@@ -780,30 +902,14 @@ fn 실제_app_충돌_파일의_blame은_표시_줄과_상대_줄을_미커밋으
     let output = until(application, &context, "overlay", |_, output| {
         has(output, overlay_blame)
     });
-    let overlay_of = |line: &str| {
-        text_shapes(&output, line)
-            .map(|row| {
-                output
-                    .shapes
-                    .iter()
-                    .filter_map(|clipped| match &clipped.shape {
-                        egui::Shape::Text(shape)
-                            if shape.galley.text().starts_with(OVERLAY_PREFIX)
-                                && (shape.pos.y - row.pos.y).abs() < SAME_ROW =>
-                        {
-                            Some(shape.galley.text().to_owned())
-                        }
-                        _ => None,
-                    })
-                    .collect::<String>()
-            })
-            .collect::<Vec<_>>()
-    };
     for line in ["head", "k1", "k5", "tail"] {
-        assert!(overlay_of(line)[0].ends_with(SUMMARY), "{line}");
+        assert!(overlay_on(&output, line)[0].ends_with(SUMMARY), "{line}");
     }
     for line in ["ours1", "ours2"] {
-        assert!(overlay_of(line)[0].ends_with(OURS_SUMMARY), "{line}");
+        assert!(
+            overlay_on(&output, line)[0].ends_with(OURS_SUMMARY),
+            "{line}"
+        );
     }
     for (line, count) in [
         ("<<<<<<< HEAD", 2),
@@ -813,7 +919,7 @@ fn 실제_app_충돌_파일의_blame은_표시_줄과_상대_줄을_미커밋으
         ("theirs2", 1),
     ] {
         assert_eq!(
-            overlay_of(line),
+            overlay_on(&output, line),
             vec![OVERLAY_UNCOMMITTED.to_owned(); count],
             "{line}"
         );

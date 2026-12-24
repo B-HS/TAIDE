@@ -1532,7 +1532,7 @@ fn 실제_app_팔레트_git_blame과_파일_이력은_빈_pane에서_무동작�
             .git_state
             .editors
             .get(&pane)
-            .is_some_and(|editor| editor.blame.overlay().is_some())
+            .is_some_and(|editor| editor.blame.has_overlay())
     });
 
     run_palette_row(application, &context, "git.openFileHistory");

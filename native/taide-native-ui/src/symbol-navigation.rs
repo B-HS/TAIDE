@@ -54,23 +54,23 @@ impl Tree {
     }
 
     pub fn rows(&self, collapsed: &HashSet<String>) -> Vec<Row> {
-        let mut visible = vec![false; self.nodes.len()];
-        self.nodes
-            .iter()
-            .enumerate()
-            .filter_map(|(index, node)| {
-                visible[index] = node.parent.is_none_or(|parent| {
-                    visible[parent] && !collapsed.contains(&self.nodes[parent].id)
-                });
-                visible[index].then(|| Row {
-                    symbol: index,
-                    id: node.id.clone(),
-                    depth: node.depth,
-                    has_children: !node.children.is_empty(),
-                    collapsed: collapsed.contains(&node.id),
-                })
-            })
-            .collect()
+        let mut rows = Vec::with_capacity(self.nodes.len());
+        let mut pending = self.roots.iter().rev().copied().collect::<Vec<_>>();
+        while let Some(index) = pending.pop() {
+            let node = &self.nodes[index];
+            let is_collapsed = collapsed.contains(&node.id);
+            rows.push(Row {
+                symbol: index,
+                id: node.id.clone(),
+                depth: node.depth,
+                has_children: !node.children.is_empty(),
+                collapsed: is_collapsed,
+            });
+            if !is_collapsed {
+                pending.extend(node.children.iter().rev());
+            }
+        }
+        rows
     }
 
     pub fn parent(&self, index: usize) -> Option<usize> {

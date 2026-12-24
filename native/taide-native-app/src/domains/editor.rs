@@ -25,6 +25,7 @@ use crate::application::{
     editor_error,
 };
 use crate::command_registry::{CommandContext, DocumentEdit, FoldCommand};
+use crate::git_cache::Invalidation;
 use crate::host::{
     HOST_COMMAND_CAPACITY, HostCommand, HostReply, HostWorker, open_file_tab, stopped,
 };
@@ -1594,6 +1595,15 @@ impl NativeApplication {
                         && let Err(error) = lsp.saved(document)
                     {
                         log::warn!("native save notification failed: {error}");
+                    }
+                    for (path, file) in &self.files {
+                        if file.id == document
+                            && let Some(project) = &file.project
+                        {
+                            self.git_state
+                                .cache
+                                .invalidate(project, &Invalidation::file(path.clone()));
+                        }
                     }
                 }
                 let key = snapshot.key().clone();

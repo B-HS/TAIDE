@@ -39,7 +39,7 @@ const MONACO_FONT_SIZE: f32 = 12.0;
 const IDE_CONNECTION_TASK: &str = "native-ide-connection";
 const EXIT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
 
-fn real(path: &std::path::Path) -> String {
+pub(super) fn real(path: &std::path::Path) -> String {
     path.parent()
         .unwrap()
         .canonicalize()
@@ -50,7 +50,7 @@ fn real(path: &std::path::Path) -> String {
         .into()
 }
 
-fn launch_git(workspace: &mut Workspace) -> egui::Context {
+pub(super) fn launch_git(workspace: &mut Workspace) -> egui::Context {
     let state = workspace.state(isolated_state(workspace.data.clone()));
     let context = launch(&mut workspace.fixture, state);
     settle(workspace.fixture.application.as_mut().unwrap(), &context);
@@ -76,7 +76,7 @@ fn active(application: &NativeApplication, project: &ProjectId) -> Option<Tab> {
         .cloned()
 }
 
-fn virtual_text(
+pub(super) fn virtual_text(
     application: &NativeApplication,
     owner: &TabId,
     side: VirtualSide,
@@ -89,7 +89,7 @@ fn virtual_text(
     Some(documents.snapshot(document).ok()?.rope.to_string())
 }
 
-fn open(
+pub(super) fn open(
     application: &mut NativeApplication,
     context: &egui::Context,
     project: &ProjectId,
@@ -108,7 +108,7 @@ fn open(
     active(application, project).unwrap()
 }
 
-fn commit_kind(path: &str, rev: &str, parent: Option<&str>) -> TabKind {
+pub(super) fn commit_kind(path: &str, rev: &str, parent: Option<&str>) -> TabKind {
     TabKind::Diff {
         path: path.into(),
         staged: false,
@@ -119,7 +119,7 @@ fn commit_kind(path: &str, rev: &str, parent: Option<&str>) -> TabKind {
     }
 }
 
-struct IdeCall {
+pub(super) struct IdeCall {
     task: tokio::task::JoinHandle<()>,
     answer: tokio::sync::oneshot::Receiver<Value>,
 }
@@ -131,7 +131,7 @@ impl IdeCall {
 }
 
 /// Runs the IDE `openDiff` tool the way an agent does, answering with its outcome text.
-fn open_diff(application: &NativeApplication, path: &str) -> IdeCall {
+pub(super) fn open_diff(application: &NativeApplication, path: &str) -> IdeCall {
     ide_tool(
         application,
         "openDiff",
@@ -203,12 +203,12 @@ fn answered(
     answer.try_recv().unwrap()
 }
 
-fn claude_tab(application: &NativeApplication, project: &ProjectId) -> Option<Tab> {
+pub(super) fn claude_tab(application: &NativeApplication, project: &ProjectId) -> Option<Tab> {
     active(application, project)
         .filter(|tab| matches!(tab.kind, TabKind::ClaudeDiff { .. }) && tab.title == TITLE)
 }
 
-fn rightmost(output: &egui::FullOutput, word: &str) -> egui::Pos2 {
+pub(super) fn rightmost(output: &egui::FullOutput, word: &str) -> egui::Pos2 {
     let shape = text_shapes(output, word)
         .max_by(|left, right| left.pos.x.total_cmp(&right.pos.x))
         .unwrap_or_else(|| panic!("{word}"));
@@ -218,7 +218,7 @@ fn rightmost(output: &egui::FullOutput, word: &str) -> egui::Pos2 {
     )
 }
 
-fn leftmost(output: &egui::FullOutput, word: &str) -> egui::Pos2 {
+pub(super) fn leftmost(output: &egui::FullOutput, word: &str) -> egui::Pos2 {
     let shape = text_shapes(output, word)
         .min_by(|left, right| left.pos.x.total_cmp(&right.pos.x))
         .unwrap_or_else(|| panic!("{word}"));
@@ -228,7 +228,7 @@ fn leftmost(output: &egui::FullOutput, word: &str) -> egui::Pos2 {
     )
 }
 
-fn click(application: &mut NativeApplication, context: &egui::Context, at: egui::Pos2) {
+pub(super) fn click(application: &mut NativeApplication, context: &egui::Context, at: egui::Pos2) {
     frame(
         application,
         context,
@@ -236,7 +236,7 @@ fn click(application: &mut NativeApplication, context: &egui::Context, at: egui:
     );
 }
 
-fn type_text(application: &mut NativeApplication, context: &egui::Context, typed: &str) {
+pub(super) fn type_text(application: &mut NativeApplication, context: &egui::Context, typed: &str) {
     frame(application, context, vec![egui::Event::Text(typed.into())]);
 }
 

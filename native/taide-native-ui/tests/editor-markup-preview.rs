@@ -2493,6 +2493,62 @@ fn 미리보기_br은_같은_문단의_다음_줄에서_시작하고_연속_br�
 }
 
 #[test]
+fn 미리보기_글이_없는_목록_항목도_번호와_점과_체크_상자마다_한_줄을_차지한다() {
+    use taide_native_editor::documentation::ListItem;
+    const LINE_HEIGHT: f32 = 20.0;
+    const FIRST: &str = "first item";
+    const THIRD: &str = "third item";
+    const AFTER: &str = "after the list";
+    let item = |checked, blocks| ListItem {
+        checked,
+        ordinal: None,
+        marker_style: None,
+        blocks,
+    };
+    for (start, checked) in [(Some(1), None), (None, None), (None, Some(false))] {
+        for empty in [vec![], vec![Block::Inline(vec![])]] {
+            let document = RichDocument {
+                blocks: vec![
+                    Block::List {
+                        start,
+                        items: vec![
+                            item(checked, vec![Block::Inline(text(FIRST))]),
+                            item(checked, empty.clone()),
+                            item(checked, vec![Block::Inline(text(THIRD))]),
+                            item(checked, empty.clone()),
+                        ],
+                        style: Default::default(),
+                    },
+                    Block::Inline(text(AFTER)),
+                ],
+            };
+            let output = paint_preview(&Context::default(), Some(&document), Vec::new());
+            let top = |label: &str| text_rect(&output, label).top();
+            let case = format!("start={start:?} checked={checked:?} empty={empty:?}");
+            assert_eq!(top(THIRD) - top(FIRST), LINE_HEIGHT * 2.0, "{case}");
+            assert_eq!(top(AFTER) - top(THIRD), LINE_HEIGHT * 2.0, "{case}");
+            if start.is_some() {
+                assert_eq!(top("2.") - top("1."), LINE_HEIGHT, "{case}");
+                assert_eq!(top("4.") - top("1."), LINE_HEIGHT * 3.0, "{case}");
+            }
+            if checked.is_some() {
+                let boxes = output
+                    .shapes
+                    .iter()
+                    .filter(|shape| {
+                        matches!(&shape.shape, egui::Shape::Path(path)
+                            if path.closed
+                                && Rect::from_points(&path.points).size()
+                                    == Vec2::splat(CHECKBOX_SIZE))
+                    })
+                    .count();
+                assert!(boxes >= 4, "{case}: {boxes}");
+            }
+        }
+    }
+}
+
+#[test]
 fn 미리보기_첫_블록은_자기_위_여백만_쓰고_표와_목록은_여백이_없다() {
     use taide_native_editor::documentation::{Alignment, ListItem};
     const PARAGRAPH_MARGIN: f32 = 8.0;

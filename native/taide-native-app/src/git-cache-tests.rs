@@ -336,7 +336,7 @@ fn 커밋_diff는_불변이고_파일_이력은_저장소_변경을_따르며_�
 }
 
 #[test]
-fn 편집기_gutter는_그_경로_fs_변경을_따르고_blame_overlay는_붙을_때마다_다시_읽고_사용자는_시간으로_낡지_않는다()
+fn 편집기_gutter와_blame은_그_경로_fs_변경을_따르고_blame_overlay는_붙을_때마다_다시_읽고_사용자는_시간으로_낡지_않는다()
  {
     let path = "/synthetic/a.txt".to_owned();
     let changed = HashSet::from([path.clone()]);
@@ -346,18 +346,17 @@ fn 편집기_gutter는_그_경로_fs_변경을_따르고_blame_overlay는_붙을
         path: path.clone(),
         line: 1,
     };
-    let overlay = super::Key::BlameOverlay {
-        path: path.clone(),
-        lines: 3,
-    };
+    let overlay = super::Key::BlameOverlay { path: path.clone() };
     let sides = super::Key::ConflictSides { path: path.clone() };
     let user = super::Key::CurrentUser;
     for key in [&gutter, &line, &overlay, &sides, &user] {
         assert!(key.is_mutable(), "{key:?}");
     }
-    assert!(gutter.follows_worktree(&changed));
-    assert!(!gutter.follows_worktree(&other));
-    for key in [&line, &overlay, &sides, &user] {
+    for key in [&gutter, &line, &overlay] {
+        assert!(key.follows_worktree(&changed), "{key:?}");
+        assert!(!key.follows_worktree(&other), "{key:?}");
+    }
+    for key in [&sides, &user] {
         assert!(!key.follows_worktree(&changed), "{key:?}");
     }
     assert_eq!(overlay.stale_after(), Some(Duration::ZERO));

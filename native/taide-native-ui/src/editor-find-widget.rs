@@ -1075,11 +1075,17 @@ pub fn paint(
             egui::CursorIcon::ResizeHorizontal
         });
     }
-    let pending_focus = if widget.is_enabled() {
+    let is_layer_new_to_modal = widget.memory(|memory| {
+        memory.allows_interaction(ui.layer_id()) && !memory.allows_interaction(widget.layer_id())
+    });
+    let pending_focus = if widget.is_enabled() && !is_layer_new_to_modal {
         find.focus.take()
     } else {
         None
     };
+    if widget.is_enabled() && find.focus.is_some() {
+        widget.ctx().request_repaint();
+    }
     let search_changed = text_input(
         &mut widget,
         Placement {
@@ -1408,12 +1414,75 @@ pub fn make_room(
     view: ViewId,
     painted: &FindWidgetOutput,
 ) -> Result<SurfaceExtras, EditorError> {
+    let height = painted.reserved_height;
+    reserve_band(find, store, view, painted, height)?;
+    Ok(SurfaceExtras {
+        zones: band(height).into_iter().collect(),
+        ..SurfaceExtras::default()
+    })
+}
+
+/// [`make_room`] for editors that scroll together, such as both sides of a diff, whose lines have
+/// to stay level: every editor takes a band as tall as the tallest widget, and all of them scroll by
+/// the same amount. Returns the band every editor adds.
+pub(crate) fn make_shared_room(
+    store: &mut EditorStore,
+    editors: &mut [(&mut EditorFind, ViewId, &FindWidgetOutput)],
+) -> Result<Option<ExtraZone>, EditorError> {
+    let scroll_of = |store: &EditorStore, view: ViewId| {
+        Ok(store
+            .views()
+            .get(view)
+            .ok_or(EditorError::NotFound)?
+            .scroll
+            .y)
+    };
+    let height = editors
+        .iter()
+        .map(|(_, _, painted)| painted.reserved_height)
+        .fold(0.0, f32::max);
+    let mut moves = Vec::with_capacity(editors.len());
+    for (find, view, painted) in editors {
+        let before = scroll_of(store, *view)?;
+        reserve_band(find, store, *view, painted, height)?;
+        moves.push((*view, before, scroll_of(store, *view)? - before));
+    }
+    let shared = moves
+        .iter()
+        .map(|(_, _, moved)| *moved)
+        .fold(f32::INFINITY, f32::min);
+    for (view, before, _) in moves.into_iter().filter(|(_, _, moved)| *moved != shared) {
+        let current = store
+            .views()
+            .get(view)
+            .ok_or(EditorError::NotFound)?
+            .clone();
+        let mut scroll = current.scroll;
+        scroll.y = (before + shared).max(0.0);
+        store.set_view_state(view, current.selection, scroll, current.folds)?;
+    }
+    Ok(band(height))
+}
+
+fn band(height: f32) -> Option<ExtraZone> {
+    (height > 0.0).then_some(ExtraZone {
+        after_line: None,
+        height,
+    })
+}
+
+fn reserve_band(
+    find: &mut EditorFind,
+    store: &mut EditorStore,
+    view: ViewId,
+    painted: &FindWidgetOutput,
+    height: f32,
+) -> Result<(), EditorError> {
     let current = store
         .views()
         .get(view)
         .ok_or(EditorError::NotFound)?
         .clone();
-    let height = painted.reserved_height;
     let zone = (height > 0.0).then_some((current.document, height));
     let before = std::mem::replace(&mut find.zone, zone);
     let previous = before
@@ -1436,16 +1505,7 @@ pub fn make_room(
             store.request_scroll_restore(view, None, 0.0)?;
         }
     }
-    Ok(SurfaceExtras {
-        zones: zone
-            .map(|(_, height)| ExtraZone {
-                after_line: None,
-                height,
-            })
-            .into_iter()
-            .collect(),
-        ..SurfaceExtras::default()
-    })
+    Ok(())
 }
 
 fn paint_resize_bar(ui: &Ui, inner: Rect, color: Color32, width: f32, opacity: f32) {

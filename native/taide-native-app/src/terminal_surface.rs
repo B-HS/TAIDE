@@ -17,6 +17,8 @@ use taide_native_terminal::{
     input::{InputAction, Key, Modifiers, MouseAction, MouseButton, MouseInput, NativeInput},
     session::Phase,
 };
+use taide_native_ui::diff_view::FindKey;
+use taide_native_ui::editor_find::FindCommand;
 use taide_native_ui::{centered_stack, line_text, ui_button, ui_menu, ui_tokens::Tokens};
 
 #[cfg(test)]
@@ -1143,6 +1145,16 @@ impl Blink {
         let delay = interval - elapsed % interval;
         (visible, Some(Duration::from_secs_f64(delay)))
     }
+}
+
+fn find_command(decision: &KeymapDecision) -> Option<FindCommand> {
+    let (KeymapDecision::Dispatch(id) | KeymapDecision::ResolveChord(id)) = decision else {
+        return None;
+    };
+    if matches!(id.as_str(), "find" | "editor.find") {
+        return Some(FindCommand::Open);
+    }
+    FindCommand::from_action(id.strip_prefix("monaco.")?)
 }
 
 fn application_keymap_decision(
@@ -2997,6 +3009,109 @@ impl Views {
                 &self.command_context,
             )
         })
+    }
+
+    /// Routes a key pressed in a side of the active tab's diff or in its find widget: a find
+    /// command comes back for that side to run, and the app's own keys join `actions`.
+    pub(crate) fn route_diff_keymap(
+        &mut self,
+        request: crate::keymap::Route<'_>,
+        actions: &mut Vec<String>,
+        has_focused_shell: bool,
+    ) -> AppResult<FindKey> {
+        let mut command = None;
+        let is_handled = self.keymaps.route(request, |decision| {
+            command = find_command(decision);
+            if command.is_some() {
+                return true;
+            }
+            if let KeymapDecision::Dispatch(id) | KeymapDecision::ResolveChord(id) = decision
+                && id.starts_with("monaco.")
+            {
+                return false;
+            }
+            application_keymap_decision(
+                decision,
+                actions,
+                has_focused_shell,
+                true,
+                &self.command_context,
+            )
+        })?;
+        Ok(match command {
+            Some(command) => FindKey::Run(command),
+            None if is_handled => FindKey::Handled,
+            None => FindKey::Unhandled,
+        })
+    }
+
+    /// Routes only the find keys of a diff in a dialog over the window: every other key keeps the
+    /// decision the window makes for it, which must not reach the editor behind the dialog.
+    pub(crate) fn route_dialog_diff_keymap(
+        &mut self,
+        context: &egui::Context,
+        event: &Event,
+        index: usize,
+        composing: bool,
+        overrides: Option<&str>,
+    ) -> AppResult<FindKey> {
+        for editor in [false, true] {
+            let mut command = None;
+            self.keymaps.route(
+                crate::keymap::Route {
+                    context,
+                    event,
+                    index,
+                    scope: KeymapContext {
+                        terminal: false,
+                        editor,
+                    },
+                    composing,
+                    overrides,
+                },
+                |decision| {
+                    command = find_command(decision);
+                    command.is_some()
+                },
+            )?;
+            if let Some(command) = command {
+                return Ok(FindKey::Run(command));
+            }
+        }
+        Ok(FindKey::Unhandled)
+    }
+
+    /// Takes the app's find key out of the window's events, for a diff with the keyboard focus
+    /// that draws after the window's keys are routed.
+    pub(crate) fn take_find_keys(
+        &mut self,
+        context: &egui::Context,
+        scope: KeymapContext,
+        overrides: Option<&str>,
+    ) -> Vec<Event> {
+        let mut next = 0;
+        let mut taken = Vec::new();
+        let mut remaining = Vec::new();
+        for event in context.input_mut(|input| std::mem::take(&mut input.events)) {
+            let index = crate::keymap::event_index(context, &event, &mut next);
+            let is_find = self.keymaps.route(
+                crate::keymap::Route {
+                    context,
+                    event: &event,
+                    index,
+                    scope,
+                    composing: false,
+                    overrides,
+                },
+                |decision| find_command(decision).is_some(),
+            );
+            match is_find {
+                Ok(true) => taken.push(event),
+                _ => remaining.push(event),
+            }
+        }
+        context.input_mut(|input| input.events = remaining);
+        taken
     }
 
     pub(crate) fn has_keyboard_focus(&self, context: &egui::Context) -> bool {

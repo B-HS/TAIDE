@@ -702,6 +702,7 @@ impl NativeApplication {
                 claude: Default::default(),
                 claude_appearance: None,
                 histories: Default::default(),
+                history_diff_focus: HashMap::new(),
                 history_appearance: None,
                 editors: Default::default(),
             },
@@ -1535,7 +1536,7 @@ impl NativeApplication {
                 tab: tab.id.clone(),
             })
         });
-        let command_context = crate::command_dispatch::context(
+        let mut command_context = crate::command_dispatch::context(
             snapshot,
             &self.shell.scope,
             crate::command_dispatch::active_editor_actions(&self.store, focused_view.as_ref()).map(
@@ -1757,6 +1758,10 @@ impl NativeApplication {
                 },
             ),
         );
+        command_context.active_diff = window.and_then(|(root, pane)| {
+            let tab = taide_native_ui::snapshot::active_tab(root, pane)?;
+            crate::command_dispatch::active_diff(&self.store, pane, tab)
+        });
         (
             target,
             editor_project.cloned(),
@@ -2241,19 +2246,31 @@ impl NativeApplication {
                 self.commands_state
                     .keybindings
                     .observe_closed(scope, Instant::now());
-                if let Err(error) = self.terminal_agent_state.terminal_views.route_window_keys(
+                let overrides = self.services.state.settings.read().keymap_overrides.clone();
+                let is_history_diff_focused = self
+                    .git_state
+                    .history_diff_focus
+                    .get(&context.viewport_id())
+                    .is_some_and(|focus| context.memory(|memory| memory.has_focus(*focus)));
+                let find_keys = if is_history_diff_focused {
+                    self.terminal_agent_state.terminal_views.take_find_keys(
+                        &context,
+                        scope,
+                        overrides.as_deref(),
+                    )
+                } else {
+                    Vec::new()
+                };
+                let routed = self.terminal_agent_state.terminal_views.route_window_keys(
                     &context,
                     scope,
                     keymap_editor_scope == Some(true),
-                    self.services
-                        .state
-                        .settings
-                        .read()
-                        .keymap_overrides
-                        .as_deref(),
+                    overrides.as_deref(),
                     &mut keymap_actions,
                     editor_project.is_some(),
-                ) {
+                );
+                context.input_mut(|input| input.events.extend(find_keys));
+                if let Err(error) = routed {
                     self.failure_log.warn(format!(
                         "native window keymap routing failed: {:?}",
                         error.kind()

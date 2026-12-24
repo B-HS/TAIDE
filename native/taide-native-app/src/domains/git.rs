@@ -21,12 +21,16 @@ use taide_native_editor::document::{
 use taide_native_editor::store::Transaction;
 use taide_native_editor::view::{ViewId, ViewKey};
 use taide_native_ui::commands::ShellIntent;
+use taide_native_ui::diff_view::FindKey;
+use taide_native_ui::editor_find::{EditorFind, FindCommand};
+use taide_native_ui::editor_find_widget::{FindAppearance, FindHistory};
 use taide_native_ui::error_boundary::Region;
 use taide_native_ui::intents::git::{Intent, Section};
 use taide_native_ui::surfaces::git::GitSurfaces;
 use taide_runtime::{AppServices, git_actions};
 
 use crate::application::{AppSurfaces, NativeApplication};
+use crate::command_registry::DocumentEdit;
 use crate::git_cache::{GitCache, Invalidation, Key, Request, Value};
 use crate::git_scm_model::{Collapsed, CommitGate};
 use crate::host::{HostCommand, HostReply, HostWorker, stopped};
@@ -332,6 +336,8 @@ pub(crate) struct State {
     pub(crate) claude_appearance: Option<crate::git_claude_diff::Appearance>,
     pub(crate) histories: crate::git_history::Panels,
     pub(crate) history_appearance: Option<crate::git_history::Appearance>,
+    /// What had the keyboard focus in each window's file history diff when it last drew.
+    pub(crate) history_diff_focus: HashMap<egui::ViewportId, egui::Id>,
     pub(crate) editors: crate::git_gutter::Editors,
 }
 
@@ -506,8 +512,8 @@ async fn read(services: &AppServices, request: &Request<Key>) -> AppResult<Value
                 .await
                 .map(Value::Blame)
         }
-        Key::BlameOverlay { ref path, lines } => {
-            git_actions::git_blame_range(context, project, path.clone(), 1, lines)
+        Key::BlameOverlay { ref path } => {
+            git_actions::git_blame_range(context, project, path.clone(), 1, u32::MAX)
                 .await
                 .map(Value::Blame)
         }
@@ -1192,6 +1198,18 @@ struct Parts<'a> {
     /// The editor's document symbol supply and the surface's project, for the collapsed region
     /// breadcrumbs over the modified document and each side's sticky scroll.
     outline: Option<(&'a crate::editor_symbols::State, &'a ProjectId)>,
+    find: FindParts<'a>,
+}
+
+struct FindParts<'a> {
+    finds: &'a mut HashMap<ViewId, EditorFind>,
+    history: &'a mut FindHistory,
+    appearance: &'a FindAppearance,
+    commands: Vec<FindCommand>,
+    keymaps: &'a mut crate::terminal_surface::Views,
+    overrides: Option<String>,
+    actions: Option<(&'a mut Vec<String>, bool)>,
+    failure_log: &'a mut crate::application::FailureLog,
 }
 
 /// A diff surface's opened virtual documents and attached views, original then modified.
@@ -1275,7 +1293,18 @@ fn paint_surface(
         sticky,
         overview,
         outline,
+        find,
     } = parts;
+    let FindParts {
+        finds,
+        history,
+        appearance: find_appearance,
+        commands,
+        keymaps,
+        overrides,
+        mut actions,
+        failure_log,
+    } = find;
     let editor_error = crate::application::editor_error;
     let editor = &crate::git_diff::editor(ui, &editor.appearance);
     let mut editor_presentation = crate::git_diff::presentation();
@@ -1295,6 +1324,42 @@ fn paint_surface(
         outline.and_then(|(symbols, project)| symbols.model(project, &modified_snapshot).cloned());
     let sticky_models = [&original_snapshot, &modified_snapshot]
         .map(|snapshot| outline.and_then(|(symbols, project)| symbols.sticky(project, snapshot)));
+    let mut side_finds = views.map(|view| finds.remove(&view).unwrap_or_default());
+    let [original_find, modified_find] = &mut side_finds;
+    let mut route = |ui: &Ui, event: &egui::Event, index: usize, composing: bool| {
+        let context = ui.ctx();
+        let routed = match &mut actions {
+            Some((actions, has_focused_shell)) => keymaps.route_diff_keymap(
+                crate::keymap::Route {
+                    context,
+                    event,
+                    index,
+                    scope: crate::keymap::Context {
+                        terminal: false,
+                        editor: true,
+                    },
+                    composing,
+                    overrides: overrides.as_deref(),
+                },
+                actions,
+                *has_focused_shell,
+            ),
+            None => keymaps.route_dialog_diff_keymap(
+                context,
+                event,
+                index,
+                composing,
+                overrides.as_deref(),
+            ),
+        };
+        routed.unwrap_or_else(|error| {
+            failure_log.warn(format!(
+                "native diff keymap routing failed: {:?}",
+                error.kind()
+            ));
+            FindKey::Handled
+        })
+    };
     let request = taide_native_ui::diff_view::Request {
         original: views[0],
         modified: views[1],
@@ -1311,6 +1376,15 @@ fn paint_surface(
         sticky_models,
         presentation: &editor_presentation,
         colors,
+        find: Some(taide_native_ui::diff_view::Find {
+            sides: [original_find, modified_find],
+            history,
+            appearance: find_appearance,
+            compiler: &taide_native_syntax::MonacoFindPatternCompiler,
+            keymap_overrides: overrides.as_deref(),
+            commands,
+            keymap: &mut route,
+        }),
     };
     let tokens = &mut crate::git_diff::SyntaxTokens(syntax);
     let shown = match boundary {
@@ -1322,6 +1396,7 @@ fn paint_surface(
     let Some(output) = shown.map_err(editor_error)? else {
         return Ok(None);
     };
+    finds.extend(views.into_iter().zip(side_finds));
     match &output.original {
         Some(original) => syntax.show_lines(documents[0], original.rendered_lines.clone()),
         None => {
@@ -2587,6 +2662,7 @@ impl NativeApplication {
     /// commit's inline file diff in their place.
     pub(crate) fn show_git_file_history(&mut self, context: &egui::Context) {
         let window = context.viewport_id();
+        self.git_state.history_diff_focus.remove(&window);
         let root = self.shell.root_boundary();
         if taide_native_ui::error_boundary::is_fallback_shown(context, root) {
             return;
@@ -2679,7 +2755,18 @@ impl NativeApplication {
             sticky: self.editor_sticky_colors,
             overview: self.editor_state.editor_overview_colors,
             outline: Some((&self.editor_state.editor_symbols, &project)),
+            find: FindParts {
+                finds: &mut self.editor_state.editor_find,
+                history: &mut self.editor_state.find_history,
+                appearance: &self.editor_state.find_appearance,
+                commands: Vec::new(),
+                keymaps: &mut self.terminal_agent_state.terminal_views,
+                overrides: self.services.state.settings.read().keymap_overrides.clone(),
+                actions: None,
+                failure_log: &mut self.failure_log,
+            },
         };
+        let mut diff_focus = None;
         let label = crate::presentation::message(&self.locale, "git.fileHistory", &[]);
         let tokens = taide_native_ui::ui_tokens::Tokens::resolve(context);
         let shown = taide_native_ui::error_boundary::catch_outside(context, root, || {
@@ -2711,7 +2798,7 @@ impl NativeApplication {
                     let opened = opened?;
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
                     child.set_clip_rect(body.intersect(ui.clip_rect()));
-                    taide_native_ui::error_boundary::uncaught(|| {
+                    let shown = taide_native_ui::error_boundary::uncaught(|| {
                         paint_surface(
                             &mut child,
                             parts,
@@ -2721,6 +2808,12 @@ impl NativeApplication {
                             Some(root),
                         )
                     })?;
+                    let is_focused = shown.is_some_and(|output| {
+                        output.is_find_focused || output.modified.response.has_focus()
+                    });
+                    if is_focused {
+                        diff_focus = child.memory(|memory| memory.focused());
+                    }
                     Ok(action)
                 },
             )
@@ -2730,6 +2823,9 @@ impl NativeApplication {
         };
         if taide_native_ui::error_boundary::is_fallback_shown(context, root) {
             return;
+        }
+        if let Some(focus) = diff_focus {
+            self.git_state.history_diff_focus.insert(window, focus);
         }
         let is_closing = shown.close;
         let action = match shown.inner {
@@ -3049,6 +3145,50 @@ impl AppSurfaces<'_> {
         self.show_diff_fallback(ui, rect);
     }
 
+    fn diff_find_input(&mut self, ui: &Ui, tab: &TabId) -> (Vec<FindCommand>, Option<String>) {
+        let commands = if ui.is_enabled() {
+            self.document_edits
+                .extract_if(.., |(owner, edit)| {
+                    owner == tab && matches!(edit, DocumentEdit::Find(_))
+                })
+                .filter_map(|(_, edit)| match edit {
+                    DocumentEdit::Find(command) => Some(command),
+                    _ => None,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        (
+            commands,
+            self.services.state.settings.read().keymap_overrides.clone(),
+        )
+    }
+
+    fn follow_diff_focus(
+        &mut self,
+        output: &taide_native_ui::diff_view::Output,
+        [original, modified]: [ViewId; 2],
+    ) {
+        let focused = [
+            (original, output.original.as_ref()),
+            (modified, Some(&output.modified)),
+        ]
+        .into_iter()
+        .find(|(_, side)| side.is_some_and(|side| side.response.has_focus()));
+        if let Some((view, _)) = focused {
+            *self.keymap_editor_scope = Some(
+                self.store
+                    .views()
+                    .get(view)
+                    .is_some_and(|view| view.composition.is_some()),
+            );
+        }
+        if output.is_find_focused {
+            self.explorer_output.is_editor_widget_focused = true;
+        }
+    }
+
     /// The pane's editor area boundary a diff tab's paint joins, while the shell shows that pane.
     fn diff_boundary(&self) -> Option<(Region, egui::Id)> {
         self.editor_state
@@ -3141,6 +3281,7 @@ impl AppSurfaces<'_> {
             ignore_trim_whitespace: false,
         };
         let opened = open_surface(self.store, &surface)?;
+        let (commands, overrides) = self.diff_find_input(ui, &shown.tab.id);
         let shown_output = paint_surface(
             ui,
             Parts {
@@ -3152,6 +3293,16 @@ impl AppSurfaces<'_> {
                 sticky: self.editor_sticky_colors,
                 overview: self.editor_overview_colors,
                 outline: Some((self.editor_symbols, shown.project)),
+                find: FindParts {
+                    finds: self.editor_find,
+                    history: self.find_history,
+                    appearance: self.find_appearance,
+                    commands,
+                    keymaps: self.terminal_views,
+                    overrides,
+                    actions: Some((self.keymap_actions, self.target.is_some())),
+                    failure_log: self.failure_log,
+                },
             },
             &surface,
             opened,
@@ -3161,6 +3312,7 @@ impl AppSurfaces<'_> {
         let Some(output) = shown_output else {
             return Ok(());
         };
+        self.follow_diff_focus(&output, opened.0);
         if let Some(range) = output.lane_press {
             intents.push(ShellIntent::Git(Intent::StageHunk {
                 project: shown.project.clone(),
@@ -3244,6 +3396,7 @@ impl AppSurfaces<'_> {
             show_moves: false,
             ignore_trim_whitespace: true,
         };
+        let (commands, overrides) = self.diff_find_input(ui, &tab.id);
         let shown = open_surface(self.store, &surface).and_then(|opened| {
             paint_surface(
                 &mut body,
@@ -3256,15 +3409,25 @@ impl AppSurfaces<'_> {
                     sticky: self.editor_sticky_colors,
                     overview: self.editor_overview_colors,
                     outline: Some((self.editor_symbols, project)),
+                    find: FindParts {
+                        finds: self.editor_find,
+                        history: self.find_history,
+                        appearance: self.find_appearance,
+                        commands,
+                        keymaps: self.terminal_views,
+                        overrides,
+                        actions: Some((self.keymap_actions, self.target.is_some())),
+                        failure_log: self.failure_log,
+                    },
                 },
                 &surface,
                 opened,
                 appearance.colors,
                 boundary,
             )
-            .map(|output| (output, opened.1[1]))
+            .map(|output| (output, opened))
         });
-        let (output, modified) = match shown {
+        let (output, (views, [_, modified])) = match shown {
             Ok(shown) => shown,
             Err(error) => {
                 self.failure_log.warn(format!(
@@ -3275,6 +3438,9 @@ impl AppSurfaces<'_> {
             }
         };
         let is_shown = output.is_some();
+        if let Some(output) = &output {
+            self.follow_diff_focus(output, views);
+        }
         if let Some(revert) = output.and_then(|output| output.revert) {
             intents.push(ShellIntent::Git(Intent::RevertClaudeDiff {
                 tab: tab.id.clone(),
@@ -3419,6 +3585,10 @@ mod diff_tests;
 #[cfg(test)]
 #[path = "../application-git-claude-history-tests.rs"]
 mod claude_history_tests;
+
+#[cfg(test)]
+#[path = "../application-git-diff-find-tests.rs"]
+mod diff_find_tests;
 
 #[path = "../git-editor.rs"]
 mod editor;
