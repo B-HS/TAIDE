@@ -237,7 +237,7 @@ fn cell(text: &str, timezone: &impl TimeZone) -> Cell {
         "FALSE" => Cell::Boolean(false),
         _ => fuzzy_number(&text)
             .or_else(|| fuzzy_date(&text, timezone))
-            .map_or_else(|| Cell::Text(text), Cell::Number),
+            .map_or(Cell::Text(text), Cell::Number),
     }
 }
 
