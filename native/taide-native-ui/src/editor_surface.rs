@@ -62,6 +62,7 @@ const CLIPBOARD_MEMORY: &str = "native-code-editor-clipboard";
 const TAB_FOCUS_MODE_MEMORY: &str = "native-code-editor-tab-focus-mode";
 const SCROLLBAR_FADE: &str = "scrollbar-fade";
 const SCROLLBAR_STRIP: &str = "scrollbar-strip";
+const OVERLAY_WIDGET: &str = "overlay-widget";
 const LINE_BREAKS: [char; 2] = ['\n', '\r'];
 const CHEVRON_DOWN_CODICON: char = '\u{eab4}';
 const CHEVRON_RIGHT_CODICON: char = '\u{eab6}';
@@ -133,8 +134,9 @@ pub struct EditorDisplayOptions {
     pub bracket_colors: Option<crate::editor_brackets::EditorBracketColors>,
     pub bracket_widget_focus: bool,
     /// Rects of widgets the caller draws over or beside this editor in the editor's own layer,
-    /// such as the find widget or an inline message (monaco overlay and content widgets): a text
-    /// drag over them keeps its drop marker and dropping on them changes nothing.
+    /// such as the find widget or an inline message (monaco overlay and content widgets): a press
+    /// that starts on them leaves the editor's cursor, folds and keyboard focus alone, a text drag
+    /// over them keeps its drop marker and dropping on them changes nothing.
     pub overlay_widgets: Vec<Rect>,
     pub sticky_colors: Option<crate::editor_sticky_scroll::EditorStickyColors>,
     pub sticky_model: Option<Arc<taide_native_editor::sticky_model::StickyModel>>,
@@ -2157,6 +2159,22 @@ impl NativeEditor {
             ui.ctx().register_pointer_preserves_keyboard_focus(strip.id);
             strip
         });
+        let is_overlay_widget_hovered = presentation
+            .options
+            .overlay_widgets
+            .iter()
+            .map(|widget| widget.intersect(rect))
+            .enumerate()
+            .filter(|(_, cover)| cover.is_positive())
+            .fold(false, |is_hovered, (index, cover)| {
+                let cover = ui.interact(
+                    cover,
+                    id.with((OVERLAY_WIDGET, index)),
+                    Sense::CLICK | Sense::DRAG,
+                );
+                ui.ctx().register_pointer_preserves_keyboard_focus(cover.id);
+                is_hovered || cover.hovered()
+            });
         ui.allocate_rect(rect, Sense::hover());
         let is_body_press = (response.clicked() || response.drag_started())
             && response
@@ -2241,6 +2259,7 @@ impl NativeEditor {
                 peek: initial_location
                     .as_ref()
                     .map(|widget| widget.token.as_str()),
+                overlay_widgets: &presentation.options.overlay_widgets,
             },
             &mut locations,
         )?;
@@ -3242,6 +3261,7 @@ impl NativeEditor {
                     && !input_state.documentation.contains_pointer(ui)
                     && !input_state.completion.contains_pointer(ui)
                     && (response.hovered()
+                        || is_overlay_widget_hovered
                         || scrollbar_strip.as_ref().is_some_and(Response::hovered)
                         || minimap_input
                             .as_ref()

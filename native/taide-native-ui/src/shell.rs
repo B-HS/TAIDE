@@ -3826,7 +3826,7 @@ fn explorer_regions(
     (regions, committed)
 }
 
-fn is_divider_double_clicked(ui: &Ui, response: &egui::Response) -> bool {
+pub(crate) fn is_divider_double_clicked(ui: &Ui, response: &egui::Response) -> bool {
     response.contains_pointer()
         && ui.input(|input| {
             input

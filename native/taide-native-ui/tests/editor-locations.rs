@@ -973,6 +973,43 @@ fn 정의_클릭은_플랫폼_보조키와_눌렀던_본문_줄을_확인한다(
 }
 
 #[test]
+fn 정의_클릭은_글자를_덮은_위젯_위에서_누르면_정의로_가지_않는다() {
+    const COVER: Vec2 = vec2(40.0, 10.0);
+    let mut f = Fixture::new(false);
+    f.context.set_os(egui::os::OperatingSystem::Mac);
+    f.provider.widget = None;
+    f.provider.available = true;
+    let (geometry, _) = f.frame(Vec::new(), None);
+    let point = geometry.caret_rect(2).unwrap().center();
+    let modifiers = Modifiers::MAC_CMD | Modifiers::COMMAND;
+    for (widgets, expected) in [
+        (vec![Rect::from_center_size(point, COVER)], Vec::new()),
+        (Vec::new(), vec![(2, Mode::GoTo)]),
+    ] {
+        f.presentation.options.overlay_widgets = widgets;
+        f.frame(Vec::new(), None);
+        for pressed in [true, false] {
+            f.frame_modifiers(
+                vec![
+                    Event::PointerMoved(point),
+                    pointer(point, pressed, modifiers),
+                ],
+                None,
+                modifiers,
+            );
+        }
+        let requested = f.provider.requested.iter();
+        assert_eq!(
+            requested
+                .filter(|(_, mode)| *mode != Mode::Hover)
+                .copied()
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
+}
+
+#[test]
 fn 정의_클릭은_나중에_누른_보조키_다른줄_여백_미지원과_스크롤_변경을_거절한다() {
     for invalidation in [
         "late-modifier",

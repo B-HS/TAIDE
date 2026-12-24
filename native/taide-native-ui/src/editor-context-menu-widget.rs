@@ -367,7 +367,26 @@ pub fn open(
             )
             .is_some_and(|request| request.frame == frame)
         });
+    let is_on_other_widget = ui
+        .input(|input| {
+            input.raw.events.iter().rposition(|event| {
+                matches!(
+                    event,
+                    Event::PointerButton {
+                        button: egui::PointerButton::Secondary,
+                        pressed: true,
+                        ..
+                    }
+                )
+            })
+        })
+        .is_some_and(|press| {
+            ui.ctx()
+                .pointer_focus_preserving_trigger_at(press)
+                .is_some()
+        });
     let pointer_open = enabled
+        && !is_on_other_widget
         && response.contains_pointer()
         && ui.input(|input| input.pointer.button_pressed(egui::PointerButton::Secondary));
     let opening = if pointer_open {

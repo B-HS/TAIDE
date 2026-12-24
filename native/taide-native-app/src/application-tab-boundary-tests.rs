@@ -3190,6 +3190,242 @@ fn 실제_app의_peek_본문에_초점이_있어도_찾기_옵션_단축키가_�
     assert_eq!(scss_text(application, view), SCSS_SOURCE);
 }
 
+struct PeekFind {
+    panes: Panes,
+    view: ViewId,
+    preview: ViewId,
+    within: egui::Rect,
+}
+
+impl PeekFind {
+    const COMMAND: egui::Modifiers = egui::Modifiers {
+        alt: false,
+        ctrl: false,
+        shift: false,
+        mac_cmd: true,
+        command: true,
+    };
+
+    fn new(name: &str) -> Self {
+        let (mut panes, view, _) = scss_editor_ready(name);
+        let context = panes.context.clone();
+        let application = panes.fixture.application.as_mut().unwrap();
+        let usage = SCSS_SOURCE.rfind(SCSS_RENAMED).unwrap() + 1;
+        focus_scss_usage(application, &context, view, usage);
+        let preview = peek_focused_preview(application, &context, &panes.ids, view);
+        let within = body_rect(&context, preview).unwrap();
+        Self {
+            panes,
+            view,
+            preview,
+            within,
+        }
+    }
+
+    fn application(&self) -> &NativeApplication {
+        self.panes.fixture.application.as_ref().unwrap()
+    }
+
+    fn frame(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+        let application = self.panes.fixture.application.as_mut().unwrap();
+        step(application, &self.panes.context, events)
+    }
+
+    fn settle(&mut self) -> egui::FullOutput {
+        for _ in 0..FIND_SLIDE_FRAMES {
+            self.frame(Vec::new());
+        }
+        self.frame(Vec::new())
+    }
+
+    fn press(&mut self, key: egui::Key, modifiers: egui::Modifiers) -> egui::FullOutput {
+        let mut events = vec![egui::Event::ModifiersChanged(modifiers)];
+        events.extend(crate::application::inlay_hints_tests::key(key, modifiers));
+        events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+        self.frame(events);
+        self.settle()
+    }
+
+    fn click(
+        &mut self,
+        position: egui::Pos2,
+        button: egui::PointerButton,
+        count: usize,
+    ) -> egui::FullOutput {
+        self.frame(vec![egui::Event::PointerMoved(position)]);
+        for _ in 0..count {
+            for pressed in [true, false] {
+                self.frame(vec![egui::Event::PointerButton {
+                    pos: position,
+                    button,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+        }
+        self.settle()
+    }
+
+    fn click_button(&mut self, output: &egui::FullOutput, name: &str) -> egui::FullOutput {
+        let button = node_rect(output, name, self.within).unwrap_or_else(|| panic!("{name}"));
+        self.click(button.center(), egui::PointerButton::Primary, 1)
+    }
+
+    fn open(&mut self) -> egui::FullOutput {
+        let body = self.body();
+        self.panes
+            .context
+            .memory_mut(|memory| memory.request_focus(body));
+        self.press(egui::Key::F, Self::COMMAND);
+        self.frame(vec![egui::Event::Text(SCSS_RENAMED.into())]);
+        self.settle()
+    }
+
+    fn body(&self) -> egui::Id {
+        crate::editor_context_menu::body(&self.panes.context, self.preview).unwrap()
+    }
+
+    fn focused(&self) -> Option<egui::Id> {
+        self.panes.context.memory(|memory| memory.focused())
+    }
+
+    fn find(&self) -> Option<&taide_native_ui::editor_find::EditorFind> {
+        let locations = &self.application().editor_state.editor_locations;
+        locations.current(self.view).map(|session| &session.find)
+    }
+
+    fn preview(
+        &self,
+    ) -> (
+        taide_native_editor::view::SelectionSet,
+        taide_native_editor::view::ScrollPosition,
+    ) {
+        let state = self.application().store.views().get(self.preview).unwrap();
+        (state.selection.clone(), state.scroll.clone())
+    }
+
+    fn selected(&self) -> (usize, usize) {
+        let (selection, _) = self.preview();
+        let primary = selection.selections[selection.primary];
+        (primary.anchor, primary.head)
+    }
+
+    fn text(&self) -> String {
+        scss_text(self.application(), self.view)
+    }
+
+    fn assert_find_keys_work(&mut self, pressed: &str) {
+        let is_regex = self.find().unwrap().options.is_regex;
+        self.press(egui::Key::R, Self::COMMAND | egui::Modifiers::ALT);
+        let options = &self.find().unwrap().options;
+        assert_eq!(options.is_regex, !is_regex, "{pressed}: ⌥⌘R");
+        self.press(egui::Key::Escape, egui::Modifiers::NONE);
+        let find = self
+            .find()
+            .unwrap_or_else(|| panic!("{pressed}: 닫힌 peek"));
+        assert!(!find.visible, "{pressed}: Escape");
+        assert_eq!(self.focused(), Some(self.body()), "{pressed}: 닫은 뒤 초점");
+    }
+}
+
+#[test]
+fn 실제_app의_peek_안_찾기_창은_빈_곳을_눌러도_본문을_건드리지_않고_찾기_키와_escape가_듣는다() {
+    const EDGE: f32 = 1.5;
+    const CLOSE_TOP: f32 = 14.0;
+    const BLANK_LEFT: f32 = 100.0;
+    const FIND_HEIGHT: f32 = 33.0;
+    let mut peek = PeekFind::new("peek-find-blank");
+    for (name, inset) in [("위", EDGE), ("아래", FIND_HEIGHT - EDGE)] {
+        let output = peek.open();
+        let close = node_rect(&output, "Close", peek.within).unwrap().center();
+        let blank = close + egui::vec2(-BLANK_LEFT, inset - CLOSE_TOP);
+        let before = (peek.preview(), peek.focused());
+        for (button, count) in [
+            (egui::PointerButton::Primary, 2),
+            (egui::PointerButton::Secondary, 1),
+        ] {
+            peek.click(blank, button, count);
+            let after = (peek.preview(), peek.focused());
+            assert_eq!(after, before, "{name} {button:?}");
+        }
+        peek.assert_find_keys_work(name);
+    }
+    peek.press(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(peek.find().is_none());
+    assert_eq!(peek.text(), SCSS_SOURCE);
+}
+
+#[test]
+fn 실제_app의_peek_안_찾기_창_단추를_마우스로_누른_뒤에도_enter와_찾기_키와_escape가_듣는다() {
+    let usage = SCSS_SOURCE.rfind(SCSS_RENAMED).unwrap();
+    let first = (0, SCSS_RENAMED.len());
+    let last = (usage, usage + SCSS_RENAMED.len());
+    let one_replaced = format!("{}{}", &SCSS_SOURCE[..last.0], &SCSS_SOURCE[last.1..]);
+    let all_replaced = SCSS_SOURCE.replace(SCSS_RENAMED, "");
+    let end = (usage - SCSS_RENAMED.len(), usage - SCSS_RENAMED.len());
+    let found = |selected: (usize, usize)| (selected, (false, false), SCSS_SOURCE.to_owned());
+    let replaced =
+        |selected: (usize, usize), text: &str| (selected, (true, false), text.to_owned());
+    for (name, clicked, entered) in [
+        ("Match Case", found(last), found(first)),
+        ("Match Whole Word", found(last), found(first)),
+        ("Use Regular Expression", found(last), found(last)),
+        ("Next Match", found(first), found(last)),
+        ("Previous Match", found(first), found(last)),
+        (
+            "Find in Selection",
+            (last, (false, true), SCSS_SOURCE.to_owned()),
+            found(last),
+        ),
+        ("Toggle Replace", replaced(last, SCSS_SOURCE), found(last)),
+        (
+            "Preserve Case",
+            replaced(last, SCSS_SOURCE),
+            replaced(first, &one_replaced),
+        ),
+        (
+            "Replace",
+            replaced(first, &one_replaced),
+            replaced((0, 0), &all_replaced),
+        ),
+        (
+            "Replace All",
+            replaced(end, &all_replaced),
+            replaced(end, &all_replaced),
+        ),
+    ] {
+        let mut peek = PeekFind::new("peek-find-buttons");
+        let mut output = peek.open();
+        if matches!(name, "Preserve Case" | "Replace" | "Replace All") {
+            output = peek.click_button(&output, "Toggle Replace");
+        }
+        let state = |peek: &PeekFind| {
+            let find = peek.find().unwrap();
+            let toggles = (find.replace_visible, !find.scopes().is_empty());
+            (peek.selected(), toggles, peek.text())
+        };
+        peek.click_button(&output, name);
+        assert_eq!(state(&peek), clicked, "{name}: 누름");
+        peek.press(egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(state(&peek), entered, "{name}: Enter");
+        peek.assert_find_keys_work(name);
+    }
+}
+
+#[test]
+fn 실제_app의_peek_안_찾기_창_닫기_단추를_마우스로_누르면_미리보기_본문에_초점이_돌아간다() {
+    let mut peek = PeekFind::new("peek-find-close");
+    let output = peek.open();
+    peek.click_button(&output, "Close");
+    assert!(!peek.find().unwrap().visible);
+    assert_eq!(peek.focused(), Some(peek.body()));
+    peek.press(egui::Key::R, PeekFind::COMMAND | egui::Modifiers::ALT);
+    assert!(peek.find().unwrap().options.is_regex);
+    peek.press(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(peek.find().is_none());
+    assert_eq!(peek.text(), SCSS_SOURCE);
+}
+
 #[test]
 fn 실제_app은_peek_안_찾기_위젯과_context_menu_그리기_panic을_그_pane만_fallback으로_바꾸고_peek를_닫으며_재시도로_본문을_새로_mount한다()
  {

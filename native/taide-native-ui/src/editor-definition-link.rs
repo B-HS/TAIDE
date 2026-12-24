@@ -43,6 +43,7 @@ pub(crate) struct InputOptions<'a> {
     pub rect: Rect,
     pub word_wrap: bool,
     pub peek: Option<&'a str>,
+    pub overlay_widgets: &'a [Rect],
 }
 
 pub(crate) struct Pointer<'a> {
@@ -86,6 +87,7 @@ impl State {
             rect,
             word_wrap,
             peek,
+            overlay_widgets,
         }: InputOptions<'_>,
         provider: &mut Option<&mut dyn Provider>,
     ) -> Result<bool, EditorError> {
@@ -139,6 +141,7 @@ impl State {
                     let byte = self
                         .scene
                         .as_ref()
+                        .filter(|_| !overlay_widgets.iter().any(|widget| widget.contains(pos)))
                         .and_then(|scene| content_byte_at(&scene.geometry, &scene.sticky, pos));
                     if pressed {
                         self.pressed = byte

@@ -41,6 +41,7 @@ const LONG_LINE: usize = 200;
 const TALL_LINE_COUNT: usize = 40;
 const SCROLLBAR_INSET: f32 = 6.0;
 const ZONE_LINES: f32 = 2.0;
+const FADE_FRAMES: usize = 30;
 
 struct Fixture {
     context: Context,
@@ -526,6 +527,65 @@ fn 호출자가_알린_같은_층_위젯_위로_끌면_표식을_옮기지_않�
     assert_ne!(fixture.marker(), marker);
     fixture.release(widget.center(), Modifiers::NONE);
     assert_ne!(fixture.text(), TEXT);
+}
+
+#[test]
+fn 호출자가_알린_같은_층_위젯에서_시작한_누름은_커서와_선택과_초점을_바꾸지_않고_스크롤은_본문이_받는다()
+ {
+    let mut fixture = Fixture::with(
+        &tall_text(),
+        false,
+        EditorPresentation::default(),
+        SurfaceExtras::default(),
+    );
+    fixture.select(0, &[DEF]);
+    fixture.frame(Vec::new(), Modifiers::NONE);
+    let body = fixture.body.unwrap();
+    let widget = Rect::from_center_size(fixture.point(line_end(&tall_text(), 3)), OVERLAY_SIZE);
+    fixture.presentation.options.overlay_widgets = vec![widget];
+    fixture.frame(Vec::new(), Modifiers::NONE);
+    fixture.time += DOUBLE_CLICK_GAP;
+    for is_focused in [true, false] {
+        if !is_focused {
+            fixture
+                .context
+                .memory_mut(|memory| memory.surrender_focus(body));
+        }
+        for _ in 0..2 {
+            fixture.press(widget.center(), Modifiers::NONE);
+            fixture.release(widget.center(), Modifiers::NONE);
+        }
+        fixture.press(widget.center(), Modifiers::NONE);
+        fixture.move_to(fixture.point(0), Modifiers::NONE);
+        fixture.release(fixture.point(0), Modifiers::NONE);
+        fixture.frame(Vec::new(), Modifiers::NONE);
+        assert_eq!(fixture.selections(), vec![DEF], "{is_focused}");
+        assert_eq!(
+            fixture.context.memory(|memory| memory.has_focus(body)),
+            is_focused
+        );
+    }
+    fixture.move_to(widget.center(), Modifiers::NONE);
+    fixture.frame(
+        vec![Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -3.0 * LINE_HEIGHT),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+        }],
+        Modifiers::NONE,
+    );
+    for _ in 0..FADE_FRAMES {
+        fixture.frame(Vec::new(), Modifiers::NONE);
+    }
+    assert!(fixture.store.views().get(fixture.view).unwrap().scroll.y > 0.0);
+
+    fixture.time += DOUBLE_CLICK_GAP;
+    fixture.presentation.options.overlay_widgets.clear();
+    fixture.frame(Vec::new(), Modifiers::NONE);
+    fixture.press(widget.center(), Modifiers::NONE);
+    fixture.release(widget.center(), Modifiers::NONE);
+    assert_ne!(fixture.selections(), vec![DEF]);
 }
 
 #[test]

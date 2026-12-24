@@ -1678,3 +1678,81 @@ fn 찾기_창의_크기_조절은_원본처럼_기본_폭보다_좁아지지_않
     scene.frame(vec![button(left, false)]);
     assert!(scene.settle().0.width() > 419.0);
 }
+
+#[test]
+fn 찾기_창의_크기_조절_띠를_두_번_누르면_원본처럼_가장_넓어지고_넓은_창은_기본_폭으로_돌아온다() {
+    const WIDEST: f32 = VIEW_WIDTH - 2.0 * 14.0 - 15.0;
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let sash = |scene: &mut Scene| {
+        let (widget, _) = scene.settle();
+        egui::pos2(widget.left() + 1.0, widget.center().y)
+    };
+    let double_click = |scene: &mut Scene| {
+        let sash = sash(scene);
+        scene.frame(vec![Event::PointerMoved(sash)]);
+        for pressed in [true, false, true, false] {
+            scene.frame(vec![button(sash, pressed)]);
+        }
+        scene.settle().0.width()
+    };
+    let mut scene = Scene::new("cat dog cat", FindCommand::Open);
+    assert_eq!(scene.settle().0.width(), 419.0);
+    assert_eq!(double_click(&mut scene), WIDEST);
+    assert_eq!(double_click(&mut scene), 419.0);
+    let start = sash(&mut scene);
+    let left = start - Vec2::new(60.0, 0.0);
+    scene.frame(vec![Event::PointerMoved(start)]);
+    scene.frame(vec![button(start, true)]);
+    scene.frame(vec![Event::PointerMoved(left)]);
+    scene.frame(vec![button(left, false)]);
+    let width = scene.settle().0.width();
+    assert!(419.0 < width && width < WIDEST, "{width}");
+    assert_eq!(double_click(&mut scene), 419.0);
+    scene.frame(vec![key(Key::Escape, Modifiers::NONE)]);
+    assert!(!scene.find.visible);
+}
+
+fn preedit(text: &str) -> Event {
+    Event::Ime(egui::ImeEvent::Preedit {
+        text: text.into(),
+        active_range_chars: None,
+    })
+}
+
+#[test]
+fn 조합_중에_찾기_창_단추를_마우스로_누르면_조합하던_글자를_남기고_키가_다시_듣는다() {
+    let click = |scene: &mut Scene, position: egui::Pos2| {
+        scene.frame(vec![Event::PointerMoved(position)]);
+        for pressed in [true, false] {
+            scene.frame(vec![Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+        scene.settle();
+    };
+    for (glyph, search) in [
+        (MATCH_CASE_GLYPH, "\u{ac00}\u{b098}"),
+        (NEXT_GLYPH, "\u{ac00}"),
+    ] {
+        let mut scene = Scene::new("\u{ac00} \u{ac00}\u{b098}", FindCommand::Open);
+        scene.settle();
+        scene.frame(vec![preedit("\u{ac00}")]);
+        let (_, output) = scene.settle();
+        click(&mut scene, glyph_center(&output, glyph));
+        assert_eq!(scene.find.search, "\u{ac00}");
+        scene.frame(vec![preedit("\u{b098}")]);
+        scene.frame(vec![Event::Ime(egui::ImeEvent::Commit("\u{b098}".into()))]);
+        assert_eq!(scene.find.search, search, "{glyph:?}");
+        assert_eq!(text(&scene.store, scene.view), "\u{ac00} \u{ac00}\u{b098}");
+        scene.frame(vec![key(Key::Escape, Modifiers::NONE)]);
+        assert!(!scene.find.visible, "{glyph:?}");
+    }
+}

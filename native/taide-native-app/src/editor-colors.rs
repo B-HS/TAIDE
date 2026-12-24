@@ -748,9 +748,12 @@ impl State {
         &mut self,
         ui: &egui::Ui,
         store: &EditorStore,
-        view: ViewId,
+        PaintedEditor {
+            view,
+            geometry,
+            hovered,
+        }: PaintedEditor<'_>,
         snapshot: &DocumentSnapshot,
-        geometry: &EditorGeometry,
     ) -> Result<(), EditorError> {
         let events = ui.input(|input| input.raw.events.clone());
         for event in &events {
@@ -768,7 +771,7 @@ impl State {
                     let swatch = geometry
                         .color_swatches()
                         .into_iter()
-                        .find(|(_, _, rect)| rect.contains(*pos));
+                        .find(|(_, _, rect)| hovered && rect.contains(*pos));
                     if let Some(session) = &self.session {
                         if session.kind == picker::Kind::Hover && swatch.is_some() {
                             continue;
@@ -1003,7 +1006,16 @@ impl State {
                 self.close(ui.ctx());
             }
         }
-        self.pointer_events(ui, store, view, &snapshot, geometry)?;
+        self.pointer_events(
+            ui,
+            store,
+            PaintedEditor {
+                view,
+                geometry,
+                hovered,
+            },
+            &snapshot,
+        )?;
         self.mouse_hover(
             ui,
             store,
