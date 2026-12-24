@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
@@ -314,10 +315,7 @@ struct Sprite {
 }
 
 impl Sprite {
-    fn load(context: &egui::Context, text: &str, (size, scale): (f32, f32)) -> Option<Self> {
-        if !crate::emoji_system::is_emoji(text) {
-            return None;
-        }
+    fn new(context: &egui::Context, text: &str, (size, scale): (f32, f32)) -> Option<Self> {
         let bitmap = crate::emoji_system::draw(text, f64::from(size), f64::from(scale))?;
         let image = ColorImage::from_rgba_unmultiplied(bitmap.raster.size, &bitmap.raster.rgba);
         Some(Self {
@@ -473,14 +471,19 @@ impl Sprites {
             size: size.to_bits(),
             scale: scale.to_bits(),
         };
-        let retained = self.sprites.entry(key).or_insert_with(|| {
-            let sprite = Sprite::load(context, text, (size, scale));
-            self.is_changed |= sprite.is_some();
-            Retained {
-                sprite,
-                shown: self.pass,
+        let retained = match self.sprites.entry(key) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let sprite = crate::emoji_system::is_emoji(text)?
+                    .then(|| Sprite::new(context, text, (size, scale)))
+                    .flatten();
+                self.is_changed |= sprite.is_some();
+                entry.insert(Retained {
+                    sprite,
+                    shown: self.pass,
+                })
             }
-        });
+        };
         retained.shown = self.pass;
         retained.sprite.as_ref()
     }

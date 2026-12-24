@@ -496,31 +496,29 @@ fn ordered_fallbacks(database: &Database, resolved: Resolved, languages: &[Strin
 
 #[cfg(target_os = "macos")]
 fn os_fallbacks(languages: &[String]) -> Resolved {
-    use objc2_app_kit::{NSFont, NSFontWeightRegular};
-    use objc2_core_foundation::{CFIndex, CFRange, CFString, CFURL};
+    use objc2_app_kit::NSFontWeightRegular;
+    use objc2_core_foundation::CFURL;
     use objc2_core_text::{CTFont, kCTFontURLAttribute};
 
-    let base = NSFont::systemFontOfSize_weight(CASCADE_FONT_SIZE, unsafe { NSFontWeightRegular });
+    let Some(base) = crate::nullable_fonts::system_font(
+        CASCADE_FONT_SIZE,
+        unsafe { NSFontWeightRegular },
+        false,
+    ) else {
+        return Vec::new();
+    };
     let base: &CTFont = base.as_ref();
     let mut resolved = Vec::new();
     for language in languages {
-        let language = CFString::from_str(language);
         for sample in CJK_SAMPLES {
-            let text = CFString::from_str(&sample.to_string());
-            let Ok(length) = CFIndex::try_from(sample.len_utf16()) else {
+            let text = sample.to_string();
+            let Some(font) = crate::nullable_fonts::font_for_text(base, &text, Some(language))
+            else {
                 continue;
             };
-            let font = unsafe {
-                base.for_string_with_language(
-                    &text,
-                    CFRange {
-                        location: 0,
-                        length,
-                    },
-                    Some(&language),
-                )
+            let Some(name) = crate::nullable_fonts::post_script_name(&font) else {
+                continue;
             };
-            let name = unsafe { font.post_script_name() }.to_string();
             let path = unsafe { font.attribute(kCTFontURLAttribute) }.and_then(|attribute| {
                 attribute
                     .downcast_ref::<CFURL>()

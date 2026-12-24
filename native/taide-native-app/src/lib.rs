@@ -225,6 +225,9 @@ pub mod native_notifications;
 mod navigation_history;
 #[path = "navigation-icons.rs"]
 mod navigation_icons;
+#[cfg(target_os = "macos")]
+#[path = "nullable-fonts.rs"]
+mod nullable_fonts;
 mod open_path_dialog;
 pub mod open_with;
 #[path = "peek-models.rs"]

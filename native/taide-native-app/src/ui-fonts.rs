@@ -1,6 +1,10 @@
 use std::sync::Arc;
 
 use eframe::egui::{FontData, FontDefinitions, FontFamily};
+#[cfg(target_os = "macos")]
+use objc2::rc::Retained;
+#[cfg(target_os = "macos")]
+use objc2_app_kit::NSFont;
 use resvg::usvg::fontdb::{Database, Family, ID, Query, Weight};
 #[cfg(target_os = "macos")]
 use taide_model::error::{AppError, AppResult};
@@ -51,7 +55,8 @@ pub(crate) fn prepare(
 ) -> Vec<String> {
     #[cfg(target_os = "macos")]
     let system: &SystemFace<'_> = &|database, weight, budget, is_monospace| {
-        system_face(database, weight, budget, is_monospace).ok()
+        let font = system_font(weight, is_monospace)?;
+        system_face(database, &font, budget, is_monospace).ok()
     };
     #[cfg(not(target_os = "macos"))]
     let system: &SystemFace<'_> = &|_, _, _, _| None;
@@ -304,35 +309,32 @@ fn prepare_with(
 }
 
 #[cfg(target_os = "macos")]
-fn system_face(
-    database: &Database,
-    weight: Weight,
-    (remaining, ledger): (usize, &Ledger),
-    is_monospace: bool,
-) -> AppResult<FontData> {
+fn system_font(weight: Weight, is_monospace: bool) -> Option<Retained<NSFont>> {
     use objc2_app_kit::{
-        NSFont, NSFontWeightBold, NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold,
+        NSFontWeightBold, NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold,
     };
-    use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFType, CFURL};
-    use objc2_core_text::{CTFont, CTFontTableOptions, kCTFontURLAttribute};
-    use resvg::usvg::fontdb::Source;
 
     let weight = match weight {
         Weight::NORMAL => unsafe { NSFontWeightRegular },
         Weight(MEDIUM_WEIGHT) => unsafe { NSFontWeightMedium },
         Weight::SEMIBOLD => unsafe { NSFontWeightSemibold },
         Weight::BOLD => unsafe { NSFontWeightBold },
-        _ => {
-            return Err(AppError::InvalidArgument(
-                "system UI font weight is unsupported".into(),
-            ));
-        }
+        _ => return None,
     };
-    let font = if is_monospace {
-        NSFont::monospacedSystemFontOfSize_weight(SYSTEM_FONT_SIZE, weight)
-    } else {
-        NSFont::systemFontOfSize_weight(SYSTEM_FONT_SIZE, weight)
-    };
+    crate::nullable_fonts::system_font(SYSTEM_FONT_SIZE, weight, is_monospace)
+}
+
+#[cfg(target_os = "macos")]
+fn system_face(
+    database: &Database,
+    font: &NSFont,
+    (remaining, ledger): (usize, &Ledger),
+    is_monospace: bool,
+) -> AppResult<FontData> {
+    use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFType, CFURL};
+    use objc2_core_text::{CTFont, CTFontTableOptions, kCTFontURLAttribute};
+    use resvg::usvg::fontdb::Source;
+
     let font: &CTFont = font.as_ref();
     let path = unsafe { font.attribute(kCTFontURLAttribute) }
         .map(|attribute| {
@@ -1081,13 +1083,17 @@ pub mod tests {
         let database = crate::system_fonts::database();
         let ledger = Ledger::default();
         let budget = (FONT_BUDGET, &ledger);
-        let regular = system_face(&database, Weight::NORMAL, budget, false).unwrap();
-        let medium_font = system_face(&database, Weight(MEDIUM_WEIGHT), budget, false).unwrap();
-        let semibold_font = system_face(&database, Weight::SEMIBOLD, budget, false).unwrap();
-        let bold_font = system_face(&database, Weight::BOLD, budget, false).unwrap();
-        let code_regular = system_face(&database, Weight::NORMAL, budget, true).unwrap();
-        let code_semibold = system_face(&database, Weight::SEMIBOLD, budget, true).unwrap();
-        let code_bold = system_face(&database, Weight::BOLD, budget, true).unwrap();
+        let system_face = |weight, is_monospace| {
+            let font = system_font(weight, is_monospace).unwrap();
+            system_face(&database, &font, budget, is_monospace).unwrap()
+        };
+        let regular = system_face(Weight::NORMAL, false);
+        let medium_font = system_face(Weight(MEDIUM_WEIGHT), false);
+        let semibold_font = system_face(Weight::SEMIBOLD, false);
+        let bold_font = system_face(Weight::BOLD, false);
+        let code_regular = system_face(Weight::NORMAL, true);
+        let code_semibold = system_face(Weight::SEMIBOLD, true);
+        let code_bold = system_face(Weight::BOLD, true);
         assert_ne!(regular, code_regular);
         assert_ne!(regular, bold_font);
         assert_ne!(code_regular, code_semibold);
