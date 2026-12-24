@@ -736,6 +736,7 @@ fn override로_라우팅되는_catalog_명령의_앱_실행_경로_유무를_문
             is_read_only: false,
             has_folding: true,
         })),
+        active_diff: None,
         window: WindowKind::Main,
     };
     let is_mac = cfg!(target_os = "macos");

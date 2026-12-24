@@ -552,7 +552,7 @@ impl State {
             (false, Some(offset)) => scroll.vertical_scroll_offset(offset),
             (false, None) => scroll,
         };
-        let salt = ("markdown-scroll", &key);
+        let salt = ("markdown-scroll", &key, source.document);
         let tracks = taide_native_ui::ui_scroll::Orientation::Both;
         let output =
             taide_native_ui::ui_scroll::show(&mut preview_ui, salt, tracks, scroll, |ui| {

@@ -8,7 +8,7 @@ use taide_native_ui::shell::WindowScope;
 use taide_native_ui::snapshot::ShellSnapshot;
 
 use crate::command_registry::{
-    Direction, GroupTarget, Run, SyncRun, TabCycle, WindowMove, keymap_run,
+    Direction, DocumentEdit, GroupTarget, Run, SyncRun, TabCycle, WindowMove, keymap_run,
 };
 
 fn leaves(node: &PaneNode) -> Vec<&PaneNode> {
@@ -49,6 +49,11 @@ fn adjacent<'a>(node: &'a PaneNode, focused: &PaneId, edge: DropEdge) -> Option<
     } else {
         candidates.last().copied()
     }
+}
+
+fn is_diff_find(tab: &TabKind, edit: DocumentEdit) -> bool {
+    matches!(tab, TabKind::Diff { .. } | TabKind::ClaudeDiff { .. })
+        && matches!(edit, DocumentEdit::Find(_))
 }
 
 fn drop_edge(direction: Direction) -> DropEdge {
@@ -483,7 +488,7 @@ pub(crate) fn intent(
                 tab: tab.id.clone(),
             },
         )),
-        Run::EditDocument(edit) if has_document => {
+        Run::EditDocument(edit) if has_document || is_diff_find(&tab.kind, edit) => {
             Some(ShellIntent::Editor(intents::editor::Intent::EditDocument {
                 tab: tab.id.clone(),
                 edit,

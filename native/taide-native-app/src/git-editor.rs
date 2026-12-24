@@ -15,7 +15,8 @@ use taide_native_ui::intents::git::{ConflictAction, Intent};
 use taide_native_ui::ui_dialog::{self, Variant};
 
 use super::{
-    Command, Key, Parts, SideText, State, Surface, open_surface, paint_surface, take_fresh_in,
+    Command, FindParts, Key, Parts, SideText, State, Surface, open_surface, paint_surface,
+    take_fresh_in,
 };
 use crate::application::{AppSurfaces, NativeApplication, WINDOW_LABEL, editor_error};
 use crate::git_cache::Invalidation;
@@ -215,12 +216,11 @@ impl NativeApplication {
                 git.cache.fetched_at(project, &key),
             );
         }
-        if let Some(lines) = editor.blame.overlay() {
+        if editor.blame.has_overlay() {
             git.cache.observe(
                 project,
                 Key::BlameOverlay {
                     path: path.to_owned(),
-                    lines,
                 },
                 now,
             );
@@ -259,21 +259,10 @@ impl NativeApplication {
         }
     }
 
-    /// `git.toggleBlame` on the pane's file editor: on with the document's current line count, or
-    /// off.
+    /// `git.toggleBlame` on the pane's file editor.
     pub(crate) fn toggle_git_blame(&mut self, pane: &PaneId, tab: &TabId) {
-        let Some(line_count) = self
-            .store
-            .views()
-            .find(&view_key(pane, tab))
-            .and_then(|view| self.store.views().get(view))
-            .and_then(|view| self.store.documents().snapshot(view.document).ok())
-            .map(|snapshot| snapshot.rope.len_lines() as u32)
-        else {
-            return;
-        };
         if let Some(editor) = self.git_state.editors.of_tab(pane, tab) {
-            editor.blame.toggle_overlay(line_count);
+            editor.blame.toggle_overlay();
         }
     }
 
@@ -536,12 +525,11 @@ impl AppSurfaces<'_> {
                 ),
             );
         }
-        if let Some(lines) = editor.and_then(|editor| editor.blame.overlay())
+        if editor.is_some_and(|editor| editor.blame.has_overlay())
             && let Some(Ok(blame)) = git.cache.blame(
                 frame.project,
                 &Key::BlameOverlay {
                     path: frame.path.to_owned(),
-                    lines,
                 },
             )
         {
@@ -771,6 +759,16 @@ impl AppSurfaces<'_> {
             sticky: self.editor_sticky_colors,
             overview: self.editor_overview_colors,
             outline: Some((self.editor_symbols, project)),
+            find: FindParts {
+                finds: self.editor_find,
+                history: self.find_history,
+                appearance: self.find_appearance,
+                commands: Vec::new(),
+                keymaps: self.terminal_views,
+                overrides: self.services.state.settings.read().keymap_overrides.clone(),
+                actions: None,
+                failure_log: self.failure_log,
+            },
         };
         let id = egui::Id::new(("taide-git-conflict-compare", pane));
         let dialog = ui_dialog::Dialog {

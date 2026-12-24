@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 
-use taide_model::ids::TabId;
-use taide_native_editor::document::EditorError;
+use taide_model::ids::{PaneId, TabId};
+use taide_model::layout::{Tab, TabKind};
+use taide_native_editor::document::{EditorError, VirtualSide};
 use taide_native_editor::line_commands::{LineCommand, LineCommandContext, run_line_command};
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::{ViewId, ViewKey};
@@ -10,7 +11,7 @@ use taide_native_ui::shell::WindowScope;
 use taide_native_ui::snapshot::ShellSnapshot;
 
 use crate::command_registry::{
-    ActiveEditor, CommandContext, DocumentEdit, FoldCommand, Run, WindowKind, registry,
+    ActiveDiff, ActiveEditor, CommandContext, DocumentEdit, FoldCommand, Run, WindowKind, registry,
 };
 
 pub(crate) fn active_editor_actions(
@@ -32,6 +33,27 @@ pub(crate) fn active_editor_actions(
     Some(actions)
 }
 
+/// The diff `tab` shows, once its documents are open.
+pub(crate) fn active_diff(store: &EditorStore, pane: &PaneId, tab: &Tab) -> Option<ActiveDiff> {
+    if !matches!(tab.kind, TabKind::Diff { .. } | TabKind::ClaudeDiff { .. }) {
+        return None;
+    }
+    let view = store.views().find(&ViewKey {
+        window: crate::git_diff::window(VirtualSide::Modified).into(),
+        pane: pane.clone(),
+        tab: tab.id.clone(),
+    })?;
+    let document = store.views().get(view)?.document;
+    Some(ActiveDiff {
+        is_read_only: store
+            .documents()
+            .snapshot(document)
+            .ok()?
+            .metadata
+            .read_only,
+    })
+}
+
 pub(crate) fn context(
     snapshot: &ShellSnapshot,
     scope: &WindowScope,
@@ -42,12 +64,14 @@ pub(crate) fn context(
             active_project: snapshot.focused_project().cloned(),
             focused_shell_slot: snapshot.shell.focused.clone(),
             active_editor_actions,
+            active_diff: None,
             window: WindowKind::Main,
         },
         WindowScope::Auxiliary { project, .. } => CommandContext {
             active_project: Some(project.clone()),
             focused_shell_slot: None,
             active_editor_actions,
+            active_diff: None,
             window: WindowKind::Auxiliary,
         },
     }

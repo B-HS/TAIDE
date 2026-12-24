@@ -385,6 +385,10 @@ fn show_file_limited(repo_path: &Path, rev: &str, path: &str, max_bytes: u64) ->
 /// sides at the new path made HEAD/index come back empty, rendering every renamed file as a whole-file
 /// addition instead of its actual edit (§4-B B11). `None` keeps the pre-existing behaviour of using
 /// `path` for both sides, which is correct for every non-rename row.
+///
+/// A diff outlives the row it was opened from, so the old path is read only while the rename is still
+/// between the two sides: once the left side has `path` (its hunk was staged, or the rename was
+/// committed) or the right side lost it (the rename was unstaged), `path` alone is compared.
 pub fn diff_file(
     repo_path: &Path,
     path: &str,
@@ -395,33 +399,29 @@ pub fn diff_file(
     let repo = open_repo(repo_path)?;
     let workdir = repo_workdir(&repo)?;
     let relative = to_repo_relative(&workdir, path)?;
-    let before_relative = match before_path {
-        Some(raw) => to_repo_relative(&workdir, raw)?,
-        None => relative.clone(),
-    };
+    let before_relative = before_path.map(|raw| to_repo_relative(&workdir, raw)).transpose()?;
 
-    let (original, modified) = match mode {
+    let (read_original, modified): (fn(&Repository, &str) -> Option<String>, _) = match mode {
         DiffMode::WorkdirVsIndex => {
-            let original = read_index_blob(&repo, &before_relative).unwrap_or_default();
             let absolute = workdir.join(&relative);
             let modified = match absolute.symlink_metadata() {
-                Ok(metadata) if metadata.is_symlink() => std::fs::read_link(&absolute)?.to_string_lossy().into_owned(),
-                Ok(_) => std::fs::read_to_string(&absolute)?,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Ok(metadata) if metadata.is_symlink() => Some(std::fs::read_link(&absolute)?.to_string_lossy().into_owned()),
+                Ok(_) => Some(std::fs::read_to_string(&absolute)?),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
                 Err(error) => return Err(error.into()),
             };
-            (original, modified)
+            (read_index_blob, modified)
         }
-        DiffMode::IndexVsHead => {
-            let original = read_head_blob(&repo, &before_relative).unwrap_or_default();
-            let modified = read_index_blob(&repo, &relative).unwrap_or_default();
-            (original, modified)
-        }
+        DiffMode::IndexVsHead => (read_head_blob, read_index_blob(&repo, &relative)),
     };
+    let original = read_original(&repo, &relative).or_else(|| {
+        let before = before_relative.filter(|_| modified.is_some())?;
+        read_original(&repo, &before)
+    });
 
     Ok(DiffSides {
-        original,
-        modified,
+        original: original.unwrap_or_default(),
+        modified: modified.unwrap_or_default(),
         language_id: language::language_id_for_path(Path::new(&relative), language_overlays),
     })
 }
@@ -2596,6 +2596,42 @@ mod tests {
 
         assert_eq!(sides.original, "line1\nline2\nline3\nline4\n");
         assert_eq!(sides.modified, "line1\nline2\nline3\nline4 changed\n");
+    }
+
+    #[test]
+    fn 개명한_파일의_diff는_새_경로가_왼쪽에_생기면_원경로_대신_그것을_원본으로_쓴다() {
+        const COMMITTED: &str = "line1\nline2\nline3\nline4\n";
+        const HALF: &str = "line1 changed\nline2\nline3\nline4\n";
+        const EDITED: &str = "line1 changed\nline2\nline3\nline4 changed\n";
+        let repo = TestRepo::new();
+        repo.write_file("old.txt", COMMITTED);
+        repo.commit_all("init");
+        std::fs::rename(repo.path().join("old.txt"), repo.path().join("new.txt")).unwrap();
+        let sides = |mode| {
+            let sides = diff_file(repo.path(), "new.txt", mode, Some("old.txt"), &[]).expect("diff");
+            (sides.original, sides.modified)
+        };
+        let pair = |original: &str, modified: &str| (original.to_string(), modified.to_string());
+        let both = ["old.txt".to_string(), "new.txt".to_string()];
+
+        repo.write_file("new.txt", HALF);
+        stage(repo.path(), &both).expect("stage half");
+        repo.write_file("new.txt", EDITED);
+        assert_eq!(sides(DiffMode::WorkdirVsIndex), pair(HALF, EDITED));
+        assert_eq!(sides(DiffMode::IndexVsHead), pair(COMMITTED, HALF));
+
+        stage(repo.path(), &both).expect("stage");
+        assert_eq!(sides(DiffMode::WorkdirVsIndex), pair(EDITED, EDITED));
+        assert_eq!(sides(DiffMode::IndexVsHead), pair(COMMITTED, EDITED));
+
+        unstage(repo.path(), &both).expect("unstage");
+        assert_eq!(sides(DiffMode::WorkdirVsIndex), pair(COMMITTED, EDITED));
+        assert_eq!(sides(DiffMode::IndexVsHead), pair("", ""));
+
+        stage(repo.path(), &both).expect("stage again");
+        repo.commit_all("rename");
+        assert_eq!(sides(DiffMode::WorkdirVsIndex), pair(EDITED, EDITED));
+        assert_eq!(sides(DiffMode::IndexVsHead), pair(EDITED, EDITED));
     }
 
     /// §2 M-7: 상한을 넘긴 서브프로세스는 죽고 `None` 으로 보고되어야 한다 — 이전에는

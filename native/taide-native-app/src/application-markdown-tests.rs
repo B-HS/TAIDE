@@ -1697,6 +1697,148 @@ fn open_align_preview(fixture: &mut Fixture, content: &str) -> PaneId {
     pane
 }
 
+fn show_markdown(fixture: &mut Fixture, name: &str) -> (DocumentId, PaneId) {
+    let path = PathBuf::from(&fixture.path)
+        .with_file_name(name)
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let application = fixture.application.as_mut().unwrap();
+    assert!(application.submit(HostCommand::Editor(
+        crate::domains::editor::Command::OpenFileTab {
+            project: fixture.project.clone(),
+            pane: None,
+            path: path.clone(),
+            preview: false,
+        }
+    )));
+    let shown = |application: &NativeApplication| {
+        let document = application.files.get(&path)?.id;
+        let layouts = application.services.state.layouts.read();
+        let layout = &layouts[&fixture.project];
+        let pane = layout.focused_pane.clone();
+        let tab = &taide_native_ui::snapshot::active_tab(&layout.root, &pane)?.id;
+        application
+            .store
+            .views()
+            .for_document(document)
+            .any(|view| view.key.pane == pane && view.key.tab == *tab)
+            .then_some((document, pane))
+    };
+    wait(application, &fixture.context, name, |application| {
+        shown(application).is_some()
+    });
+    for _ in 0..SETTLE_FRAMES {
+        paint(application, &fixture.context, Vec::new());
+    }
+    shown(application).unwrap()
+}
+
+#[test]
+fn 실제_markdown_미리보기는_처음_여는_문서를_맨_위에서_시작하고_본_문서는_보던_자리로_돌아간다() {
+    const NAMES: [&str; 2] = ["first.md", "second.md"];
+    let mut fixture = fixture_with_view_state(
+        "--native-inlay-hints",
+        false,
+        |_, _, _| true,
+        None,
+        "original rust",
+    );
+    for name in NAMES {
+        std::fs::write(
+            PathBuf::from(&fixture.path).with_file_name(name),
+            format!("# {name}\n\n{}", "paragraph\n\n".repeat(SCROLL_PARAGRAPHS)),
+        )
+        .unwrap();
+    }
+    let offset = |fixture: &Fixture, pane: &PaneId| {
+        let application = fixture.application.as_ref().unwrap();
+        application
+            .editor_state
+            .editor_markdown
+            .scroll(fixture.context.viewport_id(), pane)
+            .0
+            .y
+    };
+    let scroll = |fixture: &mut Fixture, pane: &PaneId| {
+        let application = fixture.application.as_mut().unwrap();
+        let preview = application
+            .editor_state
+            .editor_markdown
+            .geometry(fixture.context.viewport_id(), pane)
+            .2
+            .unwrap();
+        scroll_at(application, &fixture.context, preview.center());
+    };
+    let (first, pane) = show_markdown(&mut fixture, NAMES[0]);
+    let context = fixture.context.clone();
+    toggle_preview(fixture.application.as_mut().unwrap(), &context, &pane);
+    assert_eq!(offset(&fixture, &pane), 0.0);
+    scroll(&mut fixture, &pane);
+    scroll(&mut fixture, &pane);
+    let first_offset = offset(&fixture, &pane);
+    assert!(first_offset > 0.0);
+
+    let (second, second_pane) = show_markdown(&mut fixture, NAMES[1]);
+    assert_ne!(first, second);
+    assert_eq!(pane, second_pane);
+    assert_eq!(offset(&fixture, &pane), 0.0, "처음 여는 문서");
+    scroll(&mut fixture, &pane);
+    let second_offset = offset(&fixture, &pane);
+    assert!(second_offset > 0.0 && second_offset < first_offset);
+
+    assert_eq!(show_markdown(&mut fixture, NAMES[0]).0, first);
+    assert_eq!(offset(&fixture, &pane), first_offset, "앞서 본 문서");
+    assert_eq!(show_markdown(&mut fixture, NAMES[1]).0, second);
+    assert_eq!(offset(&fixture, &pane), second_offset);
+
+    toggle_preview(fixture.application.as_mut().unwrap(), &context, &pane);
+    toggle_preview(fixture.application.as_mut().unwrap(), &context, &pane);
+    assert_eq!(offset(&fixture, &pane), second_offset, "껐다 켠 문서");
+}
+
+#[test]
+fn 실제_markdown_미리보기의_글이_없는_목록_항목은_번호와_점과_체크_상자마다_한_줄을_차지한다() {
+    const LINE_HEIGHT: f32 = 20.0;
+    const CONTENT: &str = "1. one\n2.\n3. three\n\n## bullets\n\n- alpha\n-\n- gamma\n\n## tasks\n\n- [ ] todo\n- [ ] \n- [x] done\n\n## open\n\n- last\n- ";
+    let mut fixture = fixture_with_view_state(
+        "--native-inlay-hints",
+        false,
+        |_, _, _| true,
+        None,
+        "original rust",
+    );
+    let pane = open_align_preview(&mut fixture, CONTENT);
+    let context = fixture.context.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let output = paint(application, &context, Vec::new());
+    let preview = application
+        .editor_state
+        .editor_markdown
+        .geometry(context.viewport_id(), &pane)
+        .2
+        .unwrap();
+    let top = |label: &str| {
+        output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text)
+                    if text.galley.job.text == label && text.pos.x >= preview.left() =>
+                {
+                    Some(text.pos.y)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{label} 를 그리지 않았습니다"))
+    };
+    for (above, below) in [("one", "three"), ("alpha", "gamma"), ("todo", "done")] {
+        assert_eq!(top(below) - top(above), LINE_HEIGHT * 2.0, "{above}");
+    }
+    assert_eq!(top("2.") - top("1."), LINE_HEIGHT);
+    assert_eq!(top("3.") - top("2."), LINE_HEIGHT);
+}
+
 #[test]
 fn 실제_markdown_미리보기는_html_align을_제목_문단_div와_그_안의_그림에_적용하고_안쪽_align이_이긴다()
  {

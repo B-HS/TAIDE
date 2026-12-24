@@ -271,6 +271,42 @@ fn 탐색은_순환하고_치환은_먼저_일치를_선택한_뒤_한_단계로
 }
 
 #[test]
+fn 닫힌_찾기_창은_원본처럼_다음과_이전_일치로_가면_바꾸기_줄_없이_다시_보이고_초점을_가져가지_않는다()
+ {
+    for (command, search, target, count) in [
+        (FindCommand::Next, "cat", 8..11, "2 of 2"),
+        (FindCommand::Previous, "cat", 8..11, "2 of 2"),
+        (FindCommand::Next, "missing", 0..3, "No results"),
+        (FindCommand::NextSelection, "dog", 8..11, "2 of 2"),
+    ] {
+        let mut scene = Scene::new("cat dog cat", FindCommand::OpenReplace);
+        scene.find.search = search.into();
+        scene.execute(FindCommand::Close);
+        for _ in 0..SETTLE_FRAMES {
+            scene.frame(Vec::new());
+        }
+        assert_eq!(scene.frame(Vec::new()).0, None);
+        select(&mut scene.store, scene.view, 0, "cat".len());
+        scene.execute(command);
+        assert!(scene.find.visible, "{command:?} {search}");
+        assert!(!scene.find.replace_visible, "{command:?} {search}");
+        let (_, output) = scene.settle();
+        assert_eq!(
+            selected(&scene.store, scene.view),
+            Selection {
+                anchor: target.start,
+                head: target.end,
+            },
+            "{command:?} {search}"
+        );
+        text_shape(&output, count);
+        let shown = scene.find.search.clone();
+        scene.frame(vec![Event::Text("typed".into())]);
+        assert_eq!(scene.find.search, shown, "{command:?} {search}");
+    }
+}
+
+#[test]
 fn 하나_바꾸기는_다른_줄의_자동_들여쓰기를_비워도_바로_다음_일치를_고른다() {
     for (content, replaced) in [
         ("    alpha\nfoo foo foo", "    alpha\n\nx foo foo"),
@@ -891,6 +927,29 @@ fn 비활성_찾기창은_이전_포커스가_남아도_키를_라우팅하거�
     output.textures_delta.clear();
     assert_eq!(routed, 0);
     assert_eq!(text(&store, view), "cat cat");
+}
+
+#[test]
+fn 대화상자_뒤의_찾기_창은_초점을_기다리며_매_프레임_다시_그리지_않는다() {
+    const FADED_FRAMES: usize = 120;
+    let mut scene = Scene::new("cat dog cat", FindCommand::Close);
+    let modal = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("modal"));
+    let wait_after = |scene: &mut Scene, frames: usize| {
+        let mut delay = None;
+        for _ in 0..frames {
+            scene
+                .context
+                .memory_mut(|memory| memory.set_modal_layer(modal));
+            let (_, output) = scene.frame(Vec::new());
+            delay = Some(output.viewport_output[&egui::ViewportId::ROOT].repaint_delay);
+        }
+        delay.unwrap()
+    };
+    wait_after(&mut scene, SETTLE_FRAMES);
+    scene.execute(FindCommand::Open);
+    for frames in [SETTLE_FRAMES, FADED_FRAMES] {
+        assert!(!wait_after(&mut scene, frames).is_zero(), "{frames}");
+    }
 }
 
 #[test]

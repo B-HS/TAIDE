@@ -1625,6 +1625,106 @@ fn 실제_app_개명_diff_탭은_before_path의_원래_경로_blob을_원본으�
     );
 }
 
+#[test]
+fn 실제_app_개명_diff_탭은_연_채로_묶음을_하나씩_스테이지하고_커밋하거나_해제해도_남은_차이만_보인다()
+ {
+    const EDITED_ROWS: [(&str, &str, usize); 2] =
+        [("row 03", "ROW 03", 3), ("row 10", "ROW 10", 10)];
+    const ROWS: usize = 12;
+    let committed = (1..=ROWS)
+        .map(|row| format!("row {row:02}\n"))
+        .collect::<String>();
+    let half = committed.replace(EDITED_ROWS[0].0, EDITED_ROWS[0].1);
+    let edited = half.replace(EDITED_ROWS[1].0, EDITED_ROWS[1].1);
+    let mut workspace = Workspace::new("diff-rename-stage", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    fixture::repository(&root, &empty, &[("old.txt", &committed)]);
+    std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
+    std::fs::write(root.join("new.txt"), &edited).unwrap();
+    let context = launch_diff(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let (path, before) = (real(&root.join("new.txt")), real(&root.join("old.txt")));
+    let kind = |staged: bool| TabKind::Diff {
+        path: path.clone(),
+        staged,
+        compare_with: None,
+        rev: None,
+        parent_rev: None,
+        before_path: Some(before.clone()),
+    };
+    let shows = |application: &NativeApplication, staged: bool, sides: [&str; 2], hunks: usize| {
+        application
+            .git_state
+            .cache
+            .diff(
+                &project,
+                &Key::Diff {
+                    path: path.clone(),
+                    staged,
+                    before_path: Some(before.clone()),
+                },
+            )
+            .and_then(Result::ok)
+            .is_some_and(|diff| {
+                [&diff.sides.original, &diff.sides.modified] == sides && diff.hunks.len() == hunks
+            })
+    };
+    let refresh = |application: &NativeApplication| {
+        application
+            .services
+            .events
+            .publish(AppEvent::GitStatusChanged {
+                project_id: project.clone(),
+            });
+    };
+    let application = workspace.fixture.application.as_mut().unwrap();
+
+    open(application, &context, &project, kind(false));
+    let mut output = until(
+        application,
+        &context,
+        "rename diff",
+        |application, output| {
+            shows(application, false, [&committed, &edited], 2)
+                && has_text(output, EDITED_ROWS[1].1)
+        },
+    );
+    for ((_, row, line), staged, hunks) in
+        [(EDITED_ROWS[0], &half, 1), (EDITED_ROWS[1], &edited, 0)]
+    {
+        frame(
+            application,
+            &context,
+            pointer(lane_at(&output, row, line), egui::PointerButton::Primary),
+        );
+        until(application, &context, row, |application, _| {
+            shows(application, false, [staged, &edited], hunks)
+        });
+        output = settle(application, &context);
+    }
+
+    open(application, &context, &project, kind(true));
+    until(
+        application,
+        &context,
+        "staged rename diff",
+        |application, _| shows(application, true, [&committed, &edited], 2),
+    );
+    workspace.git(0, &["reset", "-q"]);
+    let application = workspace.fixture.application.as_mut().unwrap();
+    refresh(application);
+    until(application, &context, "unstaged", |application, _| {
+        shows(application, true, ["", ""], 0)
+    });
+    workspace.git(0, &["add", "-A"]);
+    workspace.git(0, &["commit", "-q", "-m", "test(fixture): rename"]);
+    let application = workspace.fixture.application.as_mut().unwrap();
+    refresh(application);
+    until(application, &context, "committed", |application, _| {
+        shows(application, true, [&edited, &edited], 0)
+    });
+}
+
 const MONACO_FONT_SIZE: f32 = 12.0;
 const MONACO_LINE_HEIGHT: f32 = 18.0;
 const MONACO_DECORATIONS_WIDTH: f32 = 10.0;

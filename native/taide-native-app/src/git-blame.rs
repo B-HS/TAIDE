@@ -93,7 +93,7 @@ pub(crate) fn now_unix() -> f64 {
 
 /// One file editor's blame (`use-editor-blame.ts`): the cursor line rests for [`DEBOUNCE`] before
 /// its blame is read, the footer keeps its last answer until the rested line answers, and the
-/// overlay remembers the line count it was turned on with.
+/// overlay covers the whole file while it is on.
 #[derive(Default)]
 pub(crate) struct Blame {
     cursor: Option<(u32, Instant)>,
@@ -101,7 +101,7 @@ pub(crate) struct Blame {
     footer: Option<BlameLine>,
     adopted: Option<Instant>,
     formatted_at: f64,
-    overlay: Option<u32>,
+    has_overlay: bool,
 }
 
 impl Blame {
@@ -153,16 +153,13 @@ impl Blame {
         }
     }
 
-    pub(crate) fn overlay(&self) -> Option<u32> {
-        self.overlay
+    pub(crate) fn has_overlay(&self) -> bool {
+        self.has_overlay
     }
 
-    /// `git.toggleBlame`: turns the overlay on for the current line count, or off.
-    pub(crate) fn toggle_overlay(&mut self, line_count: u32) {
-        self.overlay = match self.overlay {
-            Some(_) => None,
-            None => Some(line_count),
-        };
+    /// `git.toggleBlame`: turns the overlay on, or off.
+    pub(crate) fn toggle_overlay(&mut self) {
+        self.has_overlay = !self.has_overlay;
     }
 }
 

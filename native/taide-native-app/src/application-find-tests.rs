@@ -411,6 +411,73 @@ fn 실제_app은_찾기_창이_열린_채_본문에서_누른_찾기_키를_모�
 }
 
 #[test]
+fn 실제_app에서_닫은_찾기_창은_다음_이전_일치로_가면_일치_개수와_함께_다시_보이고_초점은_본문에_남는다()
+ {
+    let mut scene = Scene::new("foo one\nfoo two\nfoo last\n");
+    let view = scene.view;
+    let body = crate::editor_context_menu::body(&scene.context, view).unwrap();
+    scene.press(egui::Key::F, COMMAND);
+    scene.frame(vec![egui::Event::Text("foo".into())]);
+    scene.settle();
+    let head = |scene: &mut Scene| {
+        let store = &scene.application().store;
+        let selection = &store.views().get(view).unwrap().selection;
+        selection.selections[selection.primary].head
+    };
+    for (pressed, modifiers, expected, count) in [
+        (egui::Key::G, COMMAND, 11, "2 of 3"),
+        (egui::Key::G, COMMAND | egui::Modifiers::SHIFT, 3, "1 of 3"),
+        (egui::Key::F3, egui::Modifiers::NONE, 11, "2 of 3"),
+        (egui::Key::F3, egui::Modifiers::SHIFT, 3, "1 of 3"),
+    ] {
+        let output = scene.press(egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(!scene.application().editor_state.editor_find[&view].visible);
+        assert!(find_glyph(&output, CLOSE_GLYPH).is_none());
+        let output = scene.press(pressed, modifiers);
+        assert_eq!(head(&mut scene), expected, "{pressed:?} {modifiers:?}");
+        assert!(
+            find_glyph(&output, CLOSE_GLYPH).is_some(),
+            "{pressed:?} {modifiers:?}"
+        );
+        assert!(has_text(&output, count), "{pressed:?} {modifiers:?}");
+        assert!(
+            scene.context.memory(|memory| memory.has_focus(body)),
+            "{pressed:?} {modifiers:?}"
+        );
+    }
+}
+
+#[test]
+fn 실제_app에서_바꾸기까지_열었다_닫은_찾기_창은_명령_f3으로_다시_열면_바꾸기_줄이_접혀_있다() {
+    const WORD: std::ops::Range<usize> = 4..7;
+    for (modifiers, head, count) in [
+        (COMMAND, 12 + "one".len(), "2 of 3"),
+        (COMMAND | egui::Modifiers::SHIFT, 20 + "one".len(), "3 of 3"),
+    ] {
+        let mut scene = Scene::new("foo one\nbar one\nbaz one\n");
+        let view = scene.view;
+        scene.press(egui::Key::F, REPLACE);
+        let output = scene.settle();
+        assert!(find_glyph(&output, EXPANDED_GLYPH).is_some());
+        scene.press(egui::Key::Escape, egui::Modifiers::NONE);
+        scene.select(WORD.start, WORD.end);
+
+        let output = scene.press(egui::Key::F3, modifiers);
+        let find = &scene.application().editor_state.editor_find[&view];
+        assert!(find.visible && !find.replace_visible, "{modifiers:?}");
+        assert_eq!(find.search, "one");
+        assert!(find_glyph(&output, COLLAPSED_GLYPH).is_some());
+        assert!(find_glyph(&output, EXPANDED_GLYPH).is_none());
+        assert!(has_text(&output, count), "{modifiers:?}");
+        let store = &scene.application().store;
+        let selection = &store.views().get(view).unwrap().selection;
+        assert_eq!(selection.selections[selection.primary].head, head);
+        let body = crate::editor_context_menu::body(&scene.context, view).unwrap();
+        assert!(scene.context.memory(|memory| memory.has_focus(body)));
+    }
+}
+
+#[test]
 fn 실제_app에서_바꾸기를_열면_원본처럼_선택이_한_줄_안일_때만_바꾸기_칸에_초점을_준다() {
     for (selected, search, replacement) in [
         ((0, 8), "typed", ""),

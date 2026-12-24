@@ -1067,6 +1067,9 @@ fn flow_blocks_with_prefix(
                                 let origin = ui.available_rect_before_wrap().min;
                                 let width = ui.available_width();
                                 ui.set_width(width);
+                                if item_edges.through {
+                                    ui.set_min_height(LINE_HEIGHT);
+                                }
                                 let marker_style =
                                     item.marker_style.unwrap_or(ListMarkerStyle::Disc);
                                 let is_bullet = (start.is_none() || item.marker_style.is_some())
@@ -1124,7 +1127,9 @@ fn flow_blocks_with_prefix(
                                     marker_ui.add(line_text::Label::new(galley));
                                 }
                                 if let Some(checked) = item.checked {
-                                    if item.blocks.first().is_some_and(can_prefix) {
+                                    if !item_edges.through
+                                        && item.blocks.first().is_some_and(can_prefix)
+                                    {
                                         flow_blocks_with_prefix(
                                             ui,
                                             &item.blocks,

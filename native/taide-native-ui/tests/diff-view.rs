@@ -11,11 +11,18 @@ use taide_native_editor::diff_moves::{self, LineMapping, MovedText};
 use taide_native_editor::diff_refine::{self, LineRange, RangeMapping};
 use taide_native_editor::document::{DocumentId, VirtualKey, VirtualSide};
 use taide_native_editor::document_symbols::{DocumentSymbols, Symbol, SymbolKind};
+use taide_native_editor::find::{
+    FindPattern, FindPatternCompiler, FindPatternError, FindPatternOptions,
+};
 use taide_native_editor::language_configuration::UntokenizedLines;
 use taide_native_editor::sticky_model::StickyModel;
 use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::view::{ScrollPosition, Selection, SelectionSet, ViewId, ViewKey};
-use taide_native_ui::diff_view::{self, Colors, Hunk, Output, Request, Revert, SideSyntax, Tokens};
+use taide_native_ui::diff_view::{
+    self, Colors, Find, FindKey, Hunk, Output, Request, Revert, SideSyntax, Tokens,
+};
+use taide_native_ui::editor_find::{EditorFind, FindCommand};
+use taide_native_ui::editor_find_widget::{FindAppearance, FindHistory, ICON_FAMILY};
 use taide_native_ui::editor_sticky_scroll::EditorStickyColors;
 use taide_native_ui::editor_surface::{
     EditorAppearance, EditorPresentation, EditorTokens, ExtraZone, NativeEditor,
@@ -90,6 +97,46 @@ const EMPTY_CHANGE_WIDTH: f32 = 3.0;
 const LONG_LINES: usize = 40;
 const LONG_CHANGED_LINE: usize = 20;
 
+const FIND_HEIGHT: f32 = 33.0;
+const FIND_FRAMES: usize = 8;
+const FIND: FindAppearance = FindAppearance {
+    background: Color32::BLACK,
+    border: Color32::GRAY,
+    foreground: Color32::WHITE,
+    input_background: Color32::BLACK,
+    input_foreground: Color32::WHITE,
+    input_border: Color32::GRAY,
+    focus: Color32::BLUE,
+    active_background: Color32::BLUE,
+    active_foreground: Color32::WHITE,
+    active_border: Color32::BLUE,
+    hover: Color32::GRAY,
+    error: Color32::RED,
+    disabled: Color32::GRAY,
+    highlight: Color32::from_rgb(41, 42, 243),
+    current_match: Color32::from_rgb(44, 245, 46),
+    range: Color32::TRANSPARENT,
+    scope: Color32::TRANSPARENT,
+    shadow: Color32::BLACK,
+    quick_input_background: Color32::BLACK,
+    quick_input_foreground: Color32::WHITE,
+    placeholder: Color32::GRAY,
+    error_background: Color32::BLACK,
+    error_foreground: Color32::WHITE,
+};
+
+struct NoPatterns;
+
+impl FindPatternCompiler for NoPatterns {
+    fn compile(
+        &self,
+        _: &str,
+        _: FindPatternOptions,
+    ) -> Result<Box<dyn FindPattern>, FindPatternError> {
+        Err(FindPatternError("no patterns".into()))
+    }
+}
+
 struct NoTokens;
 
 impl Tokens for NoTokens {
@@ -120,6 +167,9 @@ struct Fixture {
     show_moves: bool,
     outline: Option<DocumentSymbols>,
     sticky_models: [Option<Arc<StickyModel>>; 2],
+    finds: Option<[EditorFind; 2]>,
+    find_history: FindHistory,
+    find_commands: Vec<FindCommand>,
 }
 
 fn inner_changes(original: &str, modified: &str, hunks: &[Hunk]) -> Vec<RangeMapping> {
@@ -220,10 +270,54 @@ impl Fixture {
             show_moves: false,
             outline: None,
             sticky_models: [None, None],
+            finds: None,
+            find_history: FindHistory::default(),
+            find_commands: Vec::new(),
         }
     }
 
+    fn with_find(screen: egui::Vec2) -> Self {
+        let mut fixture = Self::new(screen);
+        fixture.finds = Some(Default::default());
+        fixture.presentation.options.scroll_beyond_last_line = true;
+        let mut fonts = egui::FontDefinitions::default();
+        fonts.font_data.insert(
+            ICON_FAMILY.into(),
+            Arc::new(egui::FontData::from_static(include_bytes!(
+                "../../taide-native-app/assets/codicons/codicon.ttf"
+            ))),
+        );
+        fonts.families.insert(
+            egui::FontFamily::Name(ICON_FAMILY.into()),
+            vec![ICON_FAMILY.into()],
+        );
+        fixture.context.set_fonts(fonts);
+        fixture.frame(Vec::new());
+        fixture
+    }
+
+    fn run_find(&mut self, command: FindCommand) -> (Output, FullOutput) {
+        self.find_commands.push(command);
+        for _ in 0..FIND_FRAMES {
+            self.frame(Vec::new());
+        }
+        self.frame(Vec::new())
+    }
+
+    fn scroll_to(&mut self, view: ViewId, y: f32) {
+        let current = self.store.views().get(view).unwrap().clone();
+        self.store
+            .set_view_state(
+                view,
+                current.selection,
+                ScrollPosition { x: 0.0, y },
+                current.folds,
+            )
+            .unwrap();
+    }
+
     fn frame(&mut self, events: Vec<Event>) -> (Output, FullOutput) {
+        let mut keymap = |_: &egui::Ui, _: &Event, _: usize, _: bool| FindKey::Unhandled;
         self.time += FRAME_STEP;
         let mut shown = None;
         let mut output = self.context.run_ui(
@@ -256,6 +350,15 @@ impl Fixture {
                             sticky_models: self.sticky_models.clone(),
                             presentation: &self.presentation,
                             colors: COLORS,
+                            find: self.finds.as_mut().map(|[original, modified]| Find {
+                                sides: [original, modified],
+                                history: &mut self.find_history,
+                                appearance: &FIND,
+                                compiler: &NoPatterns,
+                                keymap_overrides: None,
+                                commands: std::mem::take(&mut self.find_commands),
+                                keymap: &mut keymap,
+                            }),
                         },
                         &mut NoTokens,
                     )
@@ -427,6 +530,116 @@ fn 폭_900_이하는_수정_쪽만_그리고_삭제_줄을_띠_안에_보인다(
         !shown.is_side_by_side,
         "요청이 inline 이면 넓어도 inline 입니다"
     );
+}
+
+fn word_tops(output: &FullOutput) -> Vec<(String, i32, f32)> {
+    let mut tops = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Text(text)
+                if text.galley.job.sections[0].format.font_id.size == FONT_SIZE
+                    && format!("{ORIGINAL}{MODIFIED}")
+                        .lines()
+                        .any(|line| line == text.galley.text()) =>
+            {
+                Some((
+                    text.galley.text().to_owned(),
+                    text.pos.x.round() as i32,
+                    text.pos.y,
+                ))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    tops.sort_by(|left, right| (&left.0, left.1).cmp(&(&right.0, right.1)));
+    tops
+}
+
+#[test]
+fn 찾기_창은_양쪽에_같은_빈_띠를_두어_줄과_채움_띠와_스테이지_막대가_제자리다() {
+    for screen in [WIDE, NARROW] {
+        let mut fixture = Fixture::with_find(screen);
+        let (closed, painted) = fixture.frame(Vec::new());
+        let tops = word_tops(&painted);
+        let zones = closed.modified.extra_zones.clone();
+        let lane = pos2(
+            closed.modified.geometry.gutter_rect.right() - LANE_INSET,
+            closed
+                .modified
+                .geometry
+                .caret_rect(MODIFIED.find("TWO").unwrap())
+                .unwrap()
+                .center()
+                .y,
+        );
+        assert_eq!(fixture.press(lane).lane_press, Some(3..=3));
+
+        let find = &mut fixture.finds.as_mut().unwrap()[1];
+        find.search = "one".into();
+        find.options.match_case = true;
+        let (opened, painted) = fixture.run_find(FindCommand::Next);
+        let finds = fixture.finds.as_ref().unwrap();
+        assert!(finds[1].visible && !finds[0].visible);
+        assert_eq!(finds[1].results().matches.len(), 1);
+        assert_eq!(word_tops(&painted), tops, "{screen:?}");
+        assert_eq!(opened.modified.extra_zones, zones, "{screen:?}");
+        assert_eq!(fixture.press(lane).lane_press, Some(3..=3), "{screen:?}");
+
+        fixture.scroll_to(fixture.modified, 0.0);
+        fixture.frame(Vec::new());
+        let (_, painted) = fixture.frame(Vec::new());
+        assert_eq!(
+            word_tops(&painted),
+            tops.iter()
+                .map(|(word, x, top)| (word.clone(), *x, top + FIND_HEIGHT))
+                .collect::<Vec<_>>(),
+            "위로 스크롤하면 양쪽 줄이 창 높이만큼 내려옵니다"
+        );
+
+        let (closed, painted) = fixture.run_find(FindCommand::Close);
+        assert_eq!(word_tops(&painted), tops, "{screen:?}");
+        assert_eq!(closed.modified.extra_zones, zones, "{screen:?}");
+    }
+}
+
+#[test]
+fn 찾기_창을_연_채_좁혔다가_넓혀도_보던_줄이_제자리다() {
+    for (side, is_closed_while_narrow) in [(0, false), (1, false), (1, true)] {
+        let mut fixture = Fixture::with_find(WIDE);
+        fixture.scroll_to(fixture.modified, SCROLL_TOP);
+        fixture.settle();
+        let (_, painted) = fixture.settle();
+        let tops = word_tops(&painted);
+        fixture.finds.as_mut().unwrap()[side].visible = true;
+        for _ in 0..FIND_FRAMES {
+            fixture.frame(Vec::new());
+        }
+        assert_eq!(word_tops(&fixture.settle().1), tops, "연 쪽 {side}");
+
+        fixture.screen = NARROW;
+        fixture.settle();
+        if is_closed_while_narrow {
+            fixture.run_find(FindCommand::Close);
+        }
+        fixture.screen = WIDE;
+        fixture.settle();
+        assert_eq!(
+            word_tops(&fixture.settle().1),
+            tops,
+            "연 쪽 {side}, 좁은 동안 닫음 {is_closed_while_narrow}"
+        );
+    }
+}
+
+#[test]
+fn 읽기_전용_쪽의_찾기_창은_찾기만_하고_바꾸기를_열지_않는다() {
+    let mut fixture = Fixture::with_find(WIDE);
+    fixture.run_find(FindCommand::OpenReplace);
+    assert!(!fixture.finds.as_ref().unwrap()[1].visible);
+    fixture.run_find(FindCommand::Open);
+    let find = &fixture.finds.as_ref().unwrap()[1];
+    assert!(find.visible && !find.replace_visible);
 }
 
 #[test]
@@ -2495,6 +2708,7 @@ impl Fixture {
                         sticky_models: self.sticky_models.clone(),
                         presentation: &self.presentation,
                         colors: COLORS,
+                        find: None,
                     },
                     &mut NoTokens,
                     boundary(),

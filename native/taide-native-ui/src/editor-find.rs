@@ -349,12 +349,9 @@ impl EditorFind {
             | FindCommand::OpenWithSelection
             | FindCommand::OpenWithArgs
             | FindCommand::OpenReplace => {
-                let was_visible = self.visible;
-                self.visible = true;
+                self.reveal();
                 if command == FindCommand::OpenReplace {
                     self.replace_visible = true;
-                } else if !was_visible {
-                    self.replace_visible = false;
                 }
                 let selection = current.selection.selections[current.selection.primary];
                 let is_one_line_selected = selection.anchor != selection.head
@@ -384,12 +381,14 @@ impl EditorFind {
                 }
             }
             FindCommand::NextSelection | FindCommand::PreviousSelection => {
-                self.visible = true;
+                self.reveal();
                 self.seed(&document, &current.selection, rules, false);
             }
-            FindCommand::Next | FindCommand::Previous if self.search.is_empty() => {
-                self.visible = true;
-                self.seed(&document, &current.selection, rules, false);
+            FindCommand::Next | FindCommand::Previous => {
+                self.reveal();
+                if self.search.is_empty() {
+                    self.seed(&document, &current.selection, rules, false);
+                }
             }
             FindCommand::ToggleCase => self.options.match_case = !self.options.match_case,
             FindCommand::ToggleWholeWord => self.options.whole_word = !self.options.whole_word,
@@ -458,6 +457,13 @@ impl EditorFind {
             _ => {}
         }
         Ok(false)
+    }
+
+    fn reveal(&mut self) {
+        if !self.visible {
+            self.visible = true;
+            self.replace_visible = false;
+        }
     }
 
     fn seed(

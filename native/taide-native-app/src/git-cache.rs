@@ -39,6 +39,13 @@ impl Invalidation {
         }
     }
 
+    pub(crate) fn file(path: String) -> Self {
+        Self {
+            repository: false,
+            paths: HashSet::from([path]),
+        }
+    }
+
     fn reaches(&self, key: &impl CacheKey) -> bool {
         (self.repository && key.is_mutable())
             || (!self.paths.is_empty() && key.follows_worktree(&self.paths))
@@ -298,11 +305,10 @@ pub enum Key {
         path: String,
         line: u32,
     },
-    /// The whole-file blame overlay (`gitBlameOverlayQueryOptions`, `staleTime: 0`): `lines` is the
-    /// line count when the overlay was turned on.
+    /// The whole-file blame overlay (`gitBlameOverlayQueryOptions`, `staleTime: 0`), read to the end
+    /// of the saved file so that lines added while it is on are blamed as well.
     BlameOverlay {
         path: String,
-        lines: u32,
     },
     /// A conflicted file's ours and theirs texts with their line hunks, read on demand
     /// (`gitConflictSidesQueryOptions`); answered as a diff.
@@ -337,7 +343,10 @@ impl CacheKey for Key {
     fn follows_worktree(&self, paths: &HashSet<String>) -> bool {
         match self {
             Self::Status => true,
-            Self::File { path } | Self::Gutter { path } => paths.contains(path),
+            Self::File { path }
+            | Self::Gutter { path }
+            | Self::BlameLine { path, .. }
+            | Self::BlameOverlay { path } => paths.contains(path),
             Self::Remotes
             | Self::Branches
             | Self::Stashes
@@ -347,8 +356,6 @@ impl CacheKey for Key {
             | Self::CommitDiff { .. }
             | Self::FileLog { .. }
             | Self::CurrentUser
-            | Self::BlameLine { .. }
-            | Self::BlameOverlay { .. }
             | Self::ConflictSides { .. } => false,
             Self::Diff {
                 path, before_path, ..

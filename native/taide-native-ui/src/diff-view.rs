@@ -31,6 +31,14 @@ use crate::editor_surface::{
 use crate::error_boundary::Region;
 use crate::{sash, ui_menu};
 
+#[path = "diff-find.rs"]
+mod find;
+
+#[cfg(any(test, feature = "inspection"))]
+pub use find::FIND_PAINT_POINT;
+pub use find::{Find, FindKey};
+use find::{Finding, Place};
+
 /// Widths at or below this render inline (monaco `renderSideBySideInlineBreakpoint`).
 pub const INLINE_BREAKPOINT: f32 = 900.0;
 /// Initial original-side share of the width (monaco `splitViewDefaultRatio`).
@@ -268,6 +276,8 @@ pub struct Request<'a> {
     pub sticky_models: [Option<Arc<StickyModel>>; 2],
     pub presentation: &'a EditorPresentation,
     pub colors: Colors,
+    /// The find widget of each side; `None` draws the diff without one.
+    pub find: Option<Find<'a>>,
 }
 
 /// A pressed revert gutter button: modified-side byte ranges and the original text replacing each,
@@ -473,6 +483,8 @@ pub struct Output {
     pub lane_press: Option<RangeInclusive<u32>>,
     pub original: Option<EditorOutput>,
     pub modified: EditorOutput,
+    /// Whether a side's find widget has the keyboard focus.
+    pub is_find_focused: bool,
     pub sash: Option<Rect>,
     /// The revert gutter column when the modified side is writable.
     pub revert_gutter: Option<Rect>,
@@ -1189,7 +1201,7 @@ fn show_side<Skipped>(
     side: Side,
     tokens: &mut dyn Tokens,
     joined: Joined<Skipped>,
-    messages: &mut Messages,
+    (messages, mut finding): (&mut Messages, Option<&mut Finding<'_>>),
 ) -> Result<Result<EditorOutput, Skipped>, EditorError> {
     let document = store
         .views()
@@ -1210,12 +1222,30 @@ fn show_side<Skipped>(
     });
     let mut child = side_ui(ui, side.salt, side.rect);
     child.set_clip_rect(side.rect.intersect(ui.clip_rect()));
-    let layers = [&decorations, &text_decorations];
+    let mut presentation = side.presentation;
+    let mut find_layers = Vec::new();
+    let mut band = None;
+    let mut request_focus = false;
+    if let Some(finding) = &finding {
+        finding.cover(side.view, &mut presentation.options);
+        find_layers = finding.layers(store, side.view, &presentation.options)?;
+        band = finding.band;
+        request_focus = finding.requests_editor_focus(side.view);
+    }
+    let layers = [&decorations, &text_decorations]
+        .into_iter()
+        .chain(&find_layers)
+        .collect::<Vec<_>>();
+    let mut next = 0;
     let request = EditorRequest {
-        request_focus: false,
-        keymap: |_: &Ui, _: &egui::Event, _: bool| false,
+        request_focus,
+        keymap: |ui: &Ui, event: &egui::Event, composing: bool| {
+            finding
+                .as_deref_mut()
+                .is_some_and(|finding| finding.key(side.view, ui, event, &mut next, composing))
+        },
         route: |_: &egui::Response| None,
-        presentation: &side.presentation,
+        presentation: &presentation,
         tokens: |store: &EditorStore| syntax.shown_tokens(store),
         language,
         decorations: &layers,
@@ -1230,7 +1260,7 @@ fn show_side<Skipped>(
         syntax_folds: None,
     };
     let extras = SurfaceExtras {
-        zones: side.zones,
+        zones: band.into_iter().chain(side.zones).collect(),
         hidden_lines: side.hidden_lines,
         line_end_fills: side.line_end_fills,
         overview_lines: side.overview_lines,
@@ -1238,7 +1268,7 @@ fn show_side<Skipped>(
     };
     let body = child.make_persistent_id(("native-code-editor", side.view));
     messages.close_on_escape(&child, side.view, Some(body));
-    let shown = match joined {
+    let mut shown = match joined {
         None => Ok(editor.show_request_with_extras(
             &mut child,
             store,
@@ -1265,6 +1295,9 @@ fn show_side<Skipped>(
             )?
             .ok_or(skipped),
     };
+    if let Ok(output) = &mut shown {
+        output.extra_zones.drain(..usize::from(band.is_some()));
+    }
     if shown.as_ref().is_ok_and(|output| output.read_only_attempt) {
         messages.open(store, side.view, READ_ONLY_EDITOR.to_owned())?;
     }
@@ -2874,10 +2907,11 @@ fn show_staged<'r, Skipped: Copy>(
     ui: &mut Ui,
     store: &mut EditorStore,
     editor: &NativeEditor,
-    request: Request<'r>,
+    mut request: Request<'r>,
     tokens: &mut dyn Tokens,
     joined: Joined<Skipped>,
 ) -> Result<Result<Output, Skipped>, EditorError> {
+    let find = request.find.take();
     let rect = ui.available_rect_before_wrap();
     ui.allocate_rect(rect, Sense::hover());
     let memory = memory_id(request.modified);
@@ -3182,8 +3216,23 @@ fn show_staged<'r, Skipped: Copy>(
                 Ok((zones, modified_zones, revert_gutter_rect, column))
             },
         );
-        let (zones, modified_zones, revert_gutter_rect, column) = match layout {
+        let (zones, mut modified_zones, revert_gutter_rect, column) = match layout {
             Ok(layout) => layout?,
+            Err(skipped) => return Ok(Err(skipped)),
+        };
+        let modified_rect = Rect::from_min_max(pos2(column.right(), rect.top()), rect.max);
+        let finding = find.map(|find| {
+            let place = Place {
+                view: request.modified,
+                rect: modified_rect,
+                salt: SIDE_SALT[1],
+                options: &modified_presentation.options,
+                is_active: true,
+            };
+            Finding::begin(ui, store, editor, find, [None, Some(place)], tokens, joined)
+        });
+        let mut finding = match finding.transpose()?.transpose() {
+            Ok(finding) => finding,
             Err(skipped) => return Ok(Err(skipped)),
         };
         let shown = show_side(
@@ -3192,7 +3241,7 @@ fn show_staged<'r, Skipped: Copy>(
             editor,
             Side {
                 view: request.modified,
-                rect: Rect::from_min_max(pos2(column.right(), rect.top()), rect.max),
+                rect: modified_rect,
                 zones: modified_zones.clone(),
                 hidden_lines: modified_collapse.hidden_lines,
                 decorations: modified_items,
@@ -3204,12 +3253,13 @@ fn show_staged<'r, Skipped: Copy>(
             },
             tokens,
             joined,
-            &mut state.messages,
+            (&mut state.messages, finding.as_mut()),
         )?;
         let mut modified = match shown {
             Ok(modified) => modified,
             Err(skipped) => return Ok(Err(skipped)),
         };
+        modified_zones.extend(finding.as_ref().and_then(|finding| finding.band));
         let original_tokens = tokens.tokens(store, original_document);
         let chrome = part(
             ui,
@@ -3390,12 +3440,20 @@ fn show_staged<'r, Skipped: Copy>(
         };
         apply_side_writes(ui, store, [None, Some(&mut modified)])?;
         effects.apply(ui, store)?;
+        let is_find_focused = finding
+            .as_ref()
+            .is_some_and(|finding| finding.is_focused(request.modified));
+        if let Some(finding) = finding {
+            finding.finish(store, [None, Some((request.modified, &modified))])?;
+        }
+        state.scroll = None;
         ui.ctx().data_mut(|data| data.insert_temp(memory, state));
         return Ok(Ok(Output {
             is_side_by_side,
             lane_press,
             original: None,
             modified,
+            is_find_focused,
             sash: None,
             revert_gutter: request.modified_writable.then_some(revert_gutter_rect),
             revert,
@@ -3472,11 +3530,34 @@ fn show_staged<'r, Skipped: Copy>(
         [original_rect, modified_rect],
         filler_counts,
         first_move_zones,
-        [original_zones, modified_zones],
+        [mut original_zones, mut modified_zones],
         original_hidden,
         removed_items,
     ) = match layout {
         Ok(layout) => layout,
+        Err(skipped) => return Ok(Err(skipped)),
+    };
+    let finding = find.map(|find| {
+        let places = [
+            Place {
+                view: request.original,
+                rect: original_rect,
+                salt: SIDE_SALT[0],
+                options: &original_presentation.options,
+                is_active: state.focus_original,
+            },
+            Place {
+                view: request.modified,
+                rect: modified_rect,
+                salt: SIDE_SALT[1],
+                options: &modified_presentation.options,
+                is_active: !state.focus_original,
+            },
+        ];
+        Finding::begin(ui, store, editor, find, places.map(Some), tokens, joined)
+    });
+    let mut finding = match finding.transpose()?.transpose() {
+        Ok(finding) => finding,
         Err(skipped) => return Ok(Err(skipped)),
     };
     let shown = show_side(
@@ -3497,7 +3578,7 @@ fn show_staged<'r, Skipped: Copy>(
         },
         tokens,
         joined,
-        &mut state.messages,
+        (&mut state.messages, finding.as_mut()),
     )?;
     let mut original = match shown {
         Ok(original) => original,
@@ -3521,12 +3602,22 @@ fn show_staged<'r, Skipped: Copy>(
         },
         tokens,
         joined,
-        &mut state.messages,
+        (&mut state.messages, finding.as_mut()),
     )?;
     let mut modified = match shown {
         Ok(modified) => modified,
         Err(skipped) => return Ok(Err(skipped)),
     };
+    if let Some(band) = finding.as_ref().and_then(|finding| finding.band) {
+        original_zones.push(band);
+        modified_zones.push(band);
+    }
+    let [is_original_find_focused, is_modified_find_focused] = [request.original, request.modified]
+        .map(|view| {
+            finding
+                .as_ref()
+                .is_some_and(|finding| finding.is_focused(view))
+        });
     let chrome = part(
         ui,
         joined,
@@ -3648,9 +3739,9 @@ fn show_staged<'r, Skipped: Copy>(
                 &mut state.overview_drag,
                 request.colors,
             );
-            if original.response.has_focus() {
+            if original.response.has_focus() || is_original_find_focused {
                 state.focus_original = true;
-            } else if modified.response.has_focus() {
+            } else if modified.response.has_focus() || is_modified_find_focused {
                 state.focus_original = false;
             }
             let focused_view = |focus_original: bool| {
@@ -3836,12 +3927,22 @@ fn show_staged<'r, Skipped: Copy>(
     };
     apply_side_writes(ui, store, [Some(&mut original), Some(&mut modified)])?;
     effects.apply(ui, store)?;
+    if let Some(finding) = finding {
+        finding.finish(
+            store,
+            [
+                Some((request.original, &original)),
+                Some((request.modified, &modified)),
+            ],
+        )?;
+    }
     ui.ctx().data_mut(|data| data.insert_temp(memory, state));
     Ok(Ok(Output {
         is_side_by_side,
         lane_press,
         original: Some(original),
         modified,
+        is_find_focused: is_original_find_focused || is_modified_find_focused,
         sash: Some(sash),
         revert_gutter: request.modified_writable.then_some(revert_gutter_rect),
         revert,
