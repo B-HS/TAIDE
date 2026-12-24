@@ -21,7 +21,7 @@ use crate::application::inlay_hints_tests::key;
 use crate::application::project_rail_tests::{click_label, node_rect, step};
 use crate::application::selection_ranges_tests::run_palette;
 use crate::application::{MAX_DOCUMENTS, NativeApplication, presentation};
-use crate::host::HostCommand;
+use crate::host::{HOST_COMMAND_CAPACITY, HostCommand};
 
 const EXIT_ONLY_FLUSH_INTERVAL: Duration = Duration::from_secs(3_600);
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -36,6 +36,8 @@ const STYLE: &str = ".card { color: red; }\n";
 const RENAMED_STYLE: &str = ".box { color: red; }\n";
 const UNFORMATTED_STYLE: &str = ".card{color:red}\n";
 const TYPED: &str = "unsaved ";
+const CHANGED_TEXT: &str = "changed by another program\n";
+const CHANGED_AT_ONCE: usize = HOST_COMMAND_CAPACITY + HOST_COMMAND_CAPACITY / 2;
 const AUTO_SAVE_DELAY_MS: u32 = 1;
 const SAVE: &str = "tab.confirmCloseDirtySave";
 const DISCARD: &str = "tab.confirmCloseDirtyDiscard";
@@ -886,6 +888,47 @@ fn 실제_app의_문서_포맷은_예약된_자동_저장을_취소하지_않는
     });
 }
 
+fn retain_file(application: &mut NativeApplication, project: &ProjectId, path: &Path) {
+    std::fs::write(path, MAIN_TEXT).unwrap();
+    let id = application
+        .store
+        .open_file(
+            path.to_owned(),
+            taide_file::service::open_file(path, &[], false).unwrap(),
+        )
+        .unwrap();
+    application.files.insert(
+        text(path),
+        crate::application::FileDocument {
+            id,
+            project: Some(project.clone()),
+        },
+    );
+}
+
+#[test]
+fn 실제_app은_열린_파일이_한꺼번에_많이_바뀌어도_오류_없이_모두_다시_읽는다() {
+    let (mut opened, first, _) = open_previews("changed-at-once");
+    let (context, project) = (opened.context.clone(), opened.project.clone());
+    let paths: Vec<_> = (0..CHANGED_AT_ONCE)
+        .map(|index| opened.root.join(format!("changed-{index}.txt")))
+        .collect();
+    let application = opened.fixture.application.as_mut().unwrap();
+    preview(application, &context, &project, &first);
+    for path in &paths {
+        retain_file(application, &project, path);
+        std::fs::write(path, CHANGED_TEXT).unwrap();
+    }
+    application.queue_project_observations(&project);
+
+    frame_until(application, &context, true, "all reread", |application| {
+        paths
+            .iter()
+            .all(|path| body_text(application, path) == CHANGED_TEXT)
+    });
+    assert_eq!(error_toasts(application), Vec::<String>::new());
+}
+
 #[test]
 fn 실제_app은_미리_본_파일이_문서_한도를_채워도_새_파일을_열고_저장하지_않은_문서는_놓지_않는다() {
     let (mut opened, first, second) = open_previews("retained-documents");
@@ -900,21 +943,7 @@ fn 실제_app은_미리_본_파일이_문서_한도를_채워도_새_파일을_�
         } else {
             opened.root.join(format!("retired-{index}.txt"))
         };
-        std::fs::write(&path, MAIN_TEXT).unwrap();
-        let id = application
-            .store
-            .open_file(
-                path.clone(),
-                taide_file::service::open_file(&path, &[], false).unwrap(),
-            )
-            .unwrap();
-        application.files.insert(
-            text(&path),
-            crate::application::FileDocument {
-                id,
-                project: Some(project.clone()),
-            },
-        );
+        retain_file(application, &project, &path);
     }
     let hidden_document = application
         .store
