@@ -32,6 +32,7 @@ use crate::{
 };
 
 const CONTROL_CAPACITY_GROWTH: usize = 2;
+const PASTE_CHUNK_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy)]
 pub struct Limits {
@@ -66,9 +67,17 @@ impl InputResult {
     }
 }
 
+/// The encoded bytes of one input. A paste may be larger than one write of the queue, so it is
+/// written in chunks under one order, and `sent` counts the bytes the writer already took.
+struct Payload {
+    data: Vec<u8>,
+    sent: usize,
+    is_paste: bool,
+}
+
 pub struct PendingInput {
     owner: Arc<()>,
-    data: Vec<u8>,
+    payload: Payload,
     is_user_input: bool,
     is_recorded: bool,
     order: terminal_writer::Order,
@@ -76,7 +85,7 @@ pub struct PendingInput {
 
 pub(crate) struct PreparedInput {
     owner: Arc<()>,
-    data: Vec<u8>,
+    payload: Payload,
     focus: Option<bool>,
     is_recorded: bool,
 }
@@ -91,8 +100,12 @@ impl PreparedInput {
         self.focus.is_some()
     }
 
+    pub(crate) fn is_paste(&self) -> bool {
+        self.payload.is_paste
+    }
+
     pub(crate) fn payload_capacity(&self) -> usize {
-        self.data.capacity()
+        self.payload.data.capacity()
     }
 }
 
@@ -103,8 +116,13 @@ impl PendingInput {
         }
         self.order.is_next(&next.order)
     }
+
+    pub(crate) fn is_paste(&self) -> bool {
+        self.payload.is_paste
+    }
+
     pub fn retained_bytes(&self) -> Option<usize> {
-        self.data.capacity().checked_add(size_of::<Self>())
+        self.payload.data.capacity().checked_add(size_of::<Self>())
     }
 
     pub(crate) fn append_control(&mut self, next: Self, limit: usize) -> AppResult<()> {
@@ -113,17 +131,17 @@ impl PendingInput {
                 "native terminal control batch identity mismatch".into(),
             ));
         }
-        let length = self
-            .data
+        let bytes = &mut self.payload.data;
+        let next = next.payload.data;
+        let length = bytes
             .len()
-            .checked_add(next.data.len())
+            .checked_add(next.len())
             .filter(|length| *length <= limit)
             .ok_or_else(|| {
                 AppError::InvalidArgument("native terminal focus report budget exceeded".into())
             })?;
-        if length > self.data.capacity() {
-            let capacity = self
-                .data
+        if length > bytes.capacity() {
+            let capacity = bytes
                 .capacity()
                 .saturating_mul(CONTROL_CAPACITY_GROWTH)
                 .max(length)
@@ -137,18 +155,18 @@ impl PendingInput {
                     "native terminal focus allocation budget exceeded".into(),
                 ));
             }
-            data.extend_from_slice(&self.data);
-            data.extend_from_slice(&next.data);
-            self.data = data;
+            data.extend_from_slice(bytes);
+            data.extend_from_slice(&next);
+            *bytes = data;
             return Ok(());
         }
-        self.data.extend_from_slice(&next.data);
+        bytes.extend_from_slice(&next);
         Ok(())
     }
 }
 
 enum InputRejection {
-    Pending(Vec<u8>, terminal_writer::Order),
+    Pending(Payload, terminal_writer::Order),
     Failed(AppError),
 }
 
@@ -235,20 +253,26 @@ impl Session {
         defer: bool,
     ) -> AppResult<InputResult> {
         let is_user_input = !matches!(&input, NativeInput::Focus(_));
+        let is_paste = matches!(&input, NativeInput::Paste(_));
         let result = self
             .terminal
             .try_input(input, capacity, |action| {
                 let InputAction::Write(data) = action else {
                     return Ok(InputResult::Local(action));
                 };
+                let payload = Payload {
+                    data,
+                    sent: 0,
+                    is_paste,
+                };
                 let order = self
                     .writer
                     .reserve_order()
                     .map_err(InputRejection::Failed)?;
                 if defer {
-                    return Err(InputRejection::Pending(data, order));
+                    return Err(InputRejection::Pending(payload, order));
                 }
-                self.send_input(data, order)
+                self.send_input(payload, order)
             })
             .map_err(|error| {
                 AppError::InvalidArgument(format!("native terminal input rejected: {error:?}"))
@@ -269,11 +293,16 @@ impl Session {
             }
             return Ok(InputPreparation::Prepared(PreparedInput {
                 owner: self.input_identity.clone(),
-                data: Vec::new(),
+                payload: Payload {
+                    data: Vec::new(),
+                    sent: 0,
+                    is_paste: false,
+                },
                 focus: Some(focused),
                 is_recorded: false,
             }));
         }
+        let is_paste = matches!(&input, NativeInput::Paste(_));
         let action = self.snapshot(|snapshot| {
             if snapshot.phase != Phase::Running {
                 return Err(AppError::InvalidArgument(
@@ -290,7 +319,11 @@ impl Session {
         match action {
             InputAction::Write(data) => Ok(InputPreparation::Prepared(PreparedInput {
                 owner: self.input_identity.clone(),
-                data,
+                payload: Payload {
+                    data,
+                    sent: 0,
+                    is_paste,
+                },
                 focus: None,
                 is_recorded: false,
             })),
@@ -348,9 +381,9 @@ impl Session {
                     .reserve_order()
                     .map_err(InputRejection::Failed)?;
                 if defer {
-                    return Err(InputRejection::Pending(prepared.data, order));
+                    return Err(InputRejection::Pending(prepared.payload, order));
                 }
-                self.send_input(prepared.data, order)
+                self.send_input(prepared.payload, order)
             })
             .map_err(|error| {
                 AppError::InvalidArgument(format!(
@@ -376,7 +409,7 @@ impl Session {
         let result = self
             .terminal
             .try_write(pending.is_user_input && !is_recorded, || {
-                self.send_input(pending.data, pending.order)
+                self.send_input(pending.payload, pending.order)
             })
             .map_err(|error| {
                 AppError::InvalidArgument(format!("native terminal retry rejected: {error:?}"))
@@ -430,13 +463,33 @@ impl Session {
 
     fn send_input(
         &self,
-        data: Vec<u8>,
+        mut payload: Payload,
         order: terminal_writer::Order,
     ) -> Result<InputResult, InputRejection> {
-        match self.writer.try_submit_ordered(data, &order) {
+        while payload.is_paste && payload.data.len() - payload.sent > PASTE_CHUNK_BYTES {
+            let end = payload.sent + PASTE_CHUNK_BYTES;
+            let chunk = payload.data[payload.sent..end].to_vec();
+            match self.writer.try_submit_ordered(chunk, &order) {
+                Ok(terminal_writer::Submission::Accepted(_)) => payload.sent = end,
+                Ok(terminal_writer::Submission::Pending(_)) => {
+                    return Err(InputRejection::Pending(payload, order));
+                }
+                Err(error) => return Err(InputRejection::Failed(error)),
+            }
+        }
+        let is_split = payload.sent > 0;
+        let last = if is_split {
+            payload.data[payload.sent..].to_vec()
+        } else {
+            std::mem::take(&mut payload.data)
+        };
+        match self.writer.try_submit_ordered(last, &order) {
             Ok(terminal_writer::Submission::Accepted(receipt)) => Ok(InputResult::Write(receipt)),
-            Ok(terminal_writer::Submission::Pending(data)) => {
-                Err(InputRejection::Pending(data, order))
+            Ok(terminal_writer::Submission::Pending(last)) => {
+                if !is_split {
+                    payload.data = last;
+                }
+                Err(InputRejection::Pending(payload, order))
             }
             Err(error) => Err(InputRejection::Failed(error)),
         }
@@ -455,13 +508,15 @@ impl Session {
                 }
                 Ok(result)
             }
-            Err(InputRejection::Pending(data, order)) => Ok(InputResult::Pending(PendingInput {
-                owner: self.input_identity.clone(),
-                data,
-                is_user_input,
-                is_recorded: false,
-                order,
-            })),
+            Err(InputRejection::Pending(payload, order)) => {
+                Ok(InputResult::Pending(PendingInput {
+                    owner: self.input_identity.clone(),
+                    payload,
+                    is_user_input,
+                    is_recorded: false,
+                    order,
+                }))
+            }
             Err(InputRejection::Failed(error)) => Err(error),
         }
     }
@@ -1010,9 +1065,14 @@ mod tests {
         )
         .unwrap();
         let owner = Arc::new(());
+        let payload = |data: &[u8]| Payload {
+            data: data.to_vec(),
+            sent: 0,
+            is_paste: false,
+        };
         let input = |data: &[u8], is_user_input| PendingInput {
             owner: owner.clone(),
-            data: data.to_vec(),
+            payload: payload(data),
             is_user_input,
             is_recorded: false,
             order: writer.reserve_order().unwrap(),
@@ -1024,7 +1084,7 @@ mod tests {
         batch
             .append_control(input(b"\x1b[O", false), LIMIT)
             .unwrap();
-        let original = batch.data.clone();
+        let original = batch.payload.data.clone();
         assert_eq!(original, b"\x1b[O\x1b[I\x1b[O");
         assert_eq!(
             batch.retained_bytes(),
@@ -1041,7 +1101,7 @@ mod tests {
                 .append_control(
                     PendingInput {
                         owner: Arc::new(()),
-                        data: b"\x1b[I".to_vec(),
+                        payload: payload(b"\x1b[I"),
                         is_user_input: false,
                         is_recorded: false,
                         order: writer.reserve_order().unwrap(),
@@ -1050,10 +1110,10 @@ mod tests {
                 )
                 .is_err()
         );
-        assert_eq!(batch.data, original);
+        assert_eq!(batch.payload.data, original);
         let mut user = input(b"x", true);
         assert!(user.append_control(input(b"\x1b[I", false), LIMIT).is_err());
-        assert_eq!(user.data, b"x");
+        assert_eq!(user.payload.data, b"x");
         let mut before = input(b"\x1b[O", false);
         let query = writer.reserve_order().unwrap();
         let after = input(b"\x1b[I", false);
@@ -1061,7 +1121,7 @@ mod tests {
         drop(query);
         assert!(before.can_append_control(&after).unwrap());
         before.append_control(after, LIMIT).unwrap();
-        assert_eq!(before.data, b"\x1b[O\x1b[I");
+        assert_eq!(before.payload.data, b"\x1b[O\x1b[I");
         let mut waiting = Box::pin(writer.submit_wait(b"waiting".to_vec()));
         assert!(poll_fn(|context| Poll::Ready(waiting.as_mut().poll(context).is_pending())).await);
         writer.close();

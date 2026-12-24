@@ -6,7 +6,7 @@ use eframe::egui::{
     self, Color32, Event, FontId, ImeEvent, Rect, Sense, Stroke, Ui, emath::GuiRounding, pos2, vec2,
 };
 use taide_model::{
-    error::{AppError, AppResult},
+    error::{AppError, AppErrorKind, AppResult},
     ids::{PaneId, TabId},
     locale::ResolvedLocale,
 };
@@ -54,6 +54,12 @@ const MEASURED_CHARACTER: char = 'W';
 const MIN_COLUMNS: u16 = 3;
 const MIN_ROWS: u16 = 2;
 const INPUT_BYTES: usize = 64 * 1024;
+const BYTES_PER_MEBIBYTE: usize = 1024 * 1024;
+/// The largest text one paste sends to a terminal.
+pub const PASTE_BYTES: usize = 16 * BYTES_PER_MEBIBYTE;
+const PASTE_DECORATION_BYTES: usize = 64;
+const PASTE_ENTRY_BYTES: usize = size_of::<PendingInput>() + size_of::<StagedInput>();
+const PASTE_QUEUE_BYTES: usize = 2 * PASTE_BYTES;
 const SELECTION_BYTES: usize = 64 * 1024 * 1024;
 const INPUT_RECEIPTS: usize = 64;
 const QUEUED_INPUT_BYTES: usize = INPUT_RECEIPTS * (INPUT_BYTES + size_of::<PendingInput>());
@@ -117,6 +123,7 @@ struct View {
     outbox: Arc<Mutex<Outbox>>,
     pending: VecDeque<u16>,
     error: Option<String>,
+    is_paste_rejected: bool,
     logged_error: Option<String>,
     blink: Blink,
     has_cursor: bool,
@@ -182,9 +189,30 @@ struct Outbox {
     staged: Vec<StagedInput>,
     staged_bytes: usize,
     staged_focus_bytes: usize,
+    paste_bytes: usize,
+}
+
+/// The failure of a paste whose text, or whose text with the pastes still being sent, is over the
+/// limit.
+pub fn oversized_paste() -> AppError {
+    AppError::localized(
+        AppErrorKind::InvalidArgument,
+        "terminal.pasteTooLarge",
+        "native terminal paste budget exceeded",
+    )
+    .with_arg("limit", PASTE_BYTES / BYTES_PER_MEBIBYTE)
 }
 
 impl Outbox {
+    fn paste_capacity(&self, text: &str) -> AppResult<usize> {
+        let available = PASTE_QUEUE_BYTES.saturating_sub(self.paste_bytes);
+        let needed = text.len() + PASTE_DECORATION_BYTES + PASTE_ENTRY_BYTES;
+        if text.len() > PASTE_BYTES || needed > available {
+            return Err(oversized_paste());
+        }
+        Ok(needed - PASTE_ENTRY_BYTES)
+    }
+
     fn capacity(&self) -> usize {
         if !self.focus.is_empty() {
             return 0;
@@ -216,6 +244,7 @@ impl Outbox {
         self.staged.clear();
         self.staged_bytes = 0;
         self.staged_focus_bytes = 0;
+        self.paste_bytes = 0;
     }
 
     fn submit(
@@ -228,13 +257,13 @@ impl Outbox {
         let is_mouse = matches!(&input, NativeInput::Mouse(_));
         let available = self.capacity();
         let focus_limit = FOCUS_REPORT_BYTES.min(session.input_payload_limit());
-        let capacity = if is_focus {
-            focus_limit
-        } else {
-            QUEUED_INPUT_BYTES
+        let capacity = match &input {
+            NativeInput::Focus(_) => focus_limit,
+            NativeInput::Paste(text) => self.paste_capacity(text)?,
+            _ => QUEUED_INPUT_BYTES
                 .saturating_sub(self.bytes)
                 .saturating_sub(size_of::<PendingInput>())
-                .min(INPUT_BYTES)
+                .min(INPUT_BYTES),
         };
         let result = session.queue_input(
             services,
@@ -275,12 +304,17 @@ impl Outbox {
                 let weight = pending.retained_bytes().ok_or_else(|| {
                     AppError::InvalidArgument("native terminal queued input overflow".into())
                 })?;
-                if weight > QUEUED_INPUT_BYTES.saturating_sub(self.bytes) {
+                let (used, budget) = if pending.is_paste() {
+                    (&mut self.paste_bytes, PASTE_QUEUE_BYTES)
+                } else {
+                    (&mut self.bytes, QUEUED_INPUT_BYTES)
+                };
+                if weight > budget.saturating_sub(*used) {
                     return Err(AppError::InvalidArgument(
                         "native terminal queued input budget exceeded".into(),
                     ));
                 }
-                self.bytes += weight;
+                *used += weight;
                 self.pending.push_back(pending);
             }
         }
@@ -295,15 +329,20 @@ impl Outbox {
     ) -> AppResult<Option<InputAction>> {
         let is_focus = matches!(&input, NativeInput::Focus(_));
         let is_mouse = matches!(&input, NativeInput::Mouse(_));
-        let budget = if is_focus {
-            FOCUS_QUEUE_BYTES.saturating_sub(self.focus_bytes + self.staged_focus_bytes)
-        } else {
-            QUEUED_INPUT_BYTES.saturating_sub(self.bytes + self.staged_bytes)
+        let budget = match &input {
+            NativeInput::Focus(_) => {
+                FOCUS_QUEUE_BYTES.saturating_sub(self.focus_bytes + self.staged_focus_bytes)
+            }
+            NativeInput::Paste(_) => PASTE_QUEUE_BYTES.saturating_sub(self.paste_bytes),
+            _ => QUEUED_INPUT_BYTES.saturating_sub(self.bytes + self.staged_bytes),
         };
-        let capacity = budget
-            .saturating_sub(size_of::<StagedInput>())
-            .min(INPUT_BYTES)
-            .min(session.input_payload_limit());
+        let capacity = match &input {
+            NativeInput::Paste(text) => self.paste_capacity(text)?,
+            _ => budget
+                .saturating_sub(size_of::<StagedInput>())
+                .min(INPUT_BYTES)
+                .min(session.input_payload_limit()),
+        };
         let prepared = match session.prepare_input(input, capacity)? {
             InputPreparation::Local(action) => return Ok(Some(action)),
             InputPreparation::Prepared(prepared) => prepared,
@@ -332,6 +371,8 @@ impl Outbox {
         }
         if is_focus {
             self.staged_focus_bytes += weight;
+        } else if prepared.is_paste() {
+            self.paste_bytes += weight;
         } else {
             self.staged_bytes += weight;
         }
@@ -359,6 +400,8 @@ impl Outbox {
             let weight = packet.prepared.payload_capacity() + size_of::<StagedInput>();
             if packet.prepared.is_focus() {
                 self.staged_focus_bytes -= weight;
+            } else if packet.prepared.is_paste() {
+                self.paste_bytes -= weight;
             } else {
                 self.staged_bytes -= weight;
             }
@@ -426,19 +469,21 @@ impl Outbox {
                 self.clear();
                 break;
             };
-            if is_focus {
-                self.focus_bytes -= weight;
+            let used = if is_focus {
+                &mut self.focus_bytes
+            } else if pending.is_paste() {
+                &mut self.paste_bytes
             } else {
-                self.bytes -= weight;
-            }
+                &mut self.bytes
+            };
+            *used -= weight;
             match session.retry_input(services, pending) {
                 Ok(InputResult::Write(receipt)) => self.receipts.push_back(receipt),
                 Ok(InputResult::Pending(pending)) => {
+                    *used += weight;
                     if is_focus {
-                        self.focus_bytes += weight;
                         self.focus.push_front(pending);
                     } else {
-                        self.bytes += weight;
                         self.pending.push_front(pending);
                     }
                     break;
@@ -1675,6 +1720,16 @@ impl Views {
         {
             view.file_links.cancel(request);
         }
+    }
+
+    /// The failure to show for pastes the terminals rejected since the last call.
+    pub fn take_paste_failure(&mut self) -> Option<AppError> {
+        self.views
+            .values_mut()
+            .fold(false, |is_rejected, view| {
+                std::mem::take(&mut view.is_paste_rejected) || is_rejected
+            })
+            .then(oversized_paste)
     }
 
     pub fn accept_paste(
@@ -4000,6 +4055,7 @@ fn submit_input(
         }
         Ok(action) => action,
         Err(error) => {
+            view.is_paste_rejected |= matches!(error, AppError::Localized(_));
             view.error = Some(error.to_string());
             None
         }
@@ -4141,7 +4197,9 @@ fn buffer_starting_input(view: &mut View, event: &Event) -> bool {
         InputEvent::Handled => return true,
         InputEvent::Unhandled => return false,
     };
-    match taide_native_terminal::input::encode_input(Mode::default(), input, INPUT_BYTES) {
+    let is_paste = matches!(input, NativeInput::Paste(_));
+    let capacity = if is_paste { PASTE_BYTES } else { INPUT_BYTES };
+    match taide_native_terminal::input::encode_input(Mode::default(), input, capacity) {
         Ok(InputAction::Write(bytes)) => match std::str::from_utf8(&bytes) {
             Ok(text) => {
                 for unit in text.encode_utf16() {
@@ -4155,6 +4213,7 @@ fn buffer_starting_input(view: &mut View, event: &Event) -> bool {
         },
         Ok(_) => {}
         Err(error) => {
+            view.is_paste_rejected |= is_paste;
             view.error = Some(format!("native terminal pending input rejected: {error:?}"))
         }
     }

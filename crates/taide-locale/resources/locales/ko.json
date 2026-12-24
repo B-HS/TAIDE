@@ -1038,6 +1038,7 @@
     "terminal.kill": "터미널 종료",
     "terminal.openLinkFailed": "링크를 열지 못했습니다",
     "terminal.paste": "붙여넣기",
+    "terminal.pasteTooLarge": "터미널에 한 번에 붙여넣을 수 있는 크기({{limit}}MB)를 넘었습니다",
     "terminal.processExited": "프로세스가 종료되었습니다",
     "terminal.restart": "다시 시작",
     "terminal.runSelectedText": "선택한 텍스트를 터미널에서 실행",

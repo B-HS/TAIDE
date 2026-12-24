@@ -1038,6 +1038,7 @@
     "terminal.kill": "ターミナルを終了",
     "terminal.openLinkFailed": "リンクを開けませんでした",
     "terminal.paste": "貼り付け",
+    "terminal.pasteTooLarge": "ターミナルに一度に貼り付けられるサイズ ({{limit}} MB) を超えています",
     "terminal.processExited": "プロセスが終了しました",
     "terminal.restart": "再起動",
     "terminal.runSelectedText": "選択したテキストをターミナルで実行",

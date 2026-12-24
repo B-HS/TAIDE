@@ -12,6 +12,7 @@ use super::*;
 
 const DEADLINE: Duration = Duration::from_secs(3);
 const SESSION_COUNT: usize = 2;
+const ECHO_SHELL: &str = "/bin/cat";
 const COLUMNS: u16 = 80;
 const ROWS: u16 = 24;
 const HISTORY: usize = 128;
@@ -34,6 +35,10 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
+        Self::with_shells([ECHO_SHELL; SESSION_COUNT]).await
+    }
+
+    async fn with_shells(shells: [&str; SESSION_COUNT]) -> Self {
         let tasks = TaskSupervisor::new(tokio::runtime::Handle::current());
         let state = AppState::new(AppPaths::new(
             std::env::temp_dir().join(format!("taide-prepared-input-{}", ProjectId::new())),
@@ -70,13 +75,13 @@ impl Fixture {
         )
         .unwrap();
         let mut sessions = Vec::new();
-        for _ in 0..SESSION_COUNT {
+        for shell in shells {
             let id = hub
                 .spawn(
                     PtySpawnOptions {
                         project_id: project.clone(),
                         cwd: env!("CARGO_MANIFEST_DIR").into(),
-                        shell: Some("/bin/cat".into()),
+                        shell: Some(shell.into()),
                         cols: COLUMNS,
                         rows: ROWS,
                         scrollback_bytes: None,
@@ -279,6 +284,121 @@ async fn 입력_오류는_성공한_후속_입력과_write_뒤에_해제된다()
     .await
     .unwrap();
     assert_eq!(view.outbox.lock().unwrap().error, None);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn 큰_붙여넣기는_느린_프로그램에도_나뉘어_순서대로_들어가고_bracketed_표시는_한_번이며_뒤에_친_글자는_끝에_온다()
+ {
+    const PASTED_BYTES: usize = 1024 * 1024;
+    const LINE: &str = "가나다라 long terminal paste line\n";
+    const TYPED: &str = "typed";
+    const READER_DELAY_SECONDS: u32 = 1;
+    const PASTE_DEADLINE: Duration = Duration::from_secs(30);
+    const PROBE: &str = "x";
+    const PROBE_BYTES: usize = 64;
+    let fixture = Fixture::with_shells(["/bin/sh", ECHO_SHELL]).await;
+    let session = &fixture.sessions[0];
+    let services = &fixture.services;
+    let text = LINE.repeat(PASTED_BYTES / LINE.len() + 1);
+    let expected = format!("\x1b[200~{}\x1b[201~{TYPED}", text.replace('\n', "\r"));
+    let received = std::env::temp_dir().join(format!("taide-paste-{}", ProjectId::new()));
+    let command = format!(
+        "stty raw -echo; printf '\\033[?2004h'; sleep {READER_DELAY_SECONDS}; head -c {} > '{}'; exit\r",
+        expected.len(),
+        received.display()
+    );
+    session
+        .input(services, NativeInput::CommittedText(&command), INPUT_BYTES)
+        .unwrap();
+    timeout(PASTE_DEADLINE, async {
+        while prepare(session, NativeInput::Paste(PROBE), PROBE_BYTES).payload_capacity()
+            == PROBE.len()
+        {
+            crate::idle_step::idle_async(None).await;
+        }
+    })
+    .await
+    .expect("the shell turned bracketed paste on");
+
+    let mut outbox = Outbox::default();
+    outbox
+        .submit(session, services, NativeInput::Paste(&text))
+        .unwrap();
+    assert!(
+        outbox.paste_bytes > 0,
+        "the slow reader leaves the rest queued"
+    );
+    outbox
+        .submit(session, services, NativeInput::CommittedText(TYPED))
+        .unwrap();
+    timeout(PASTE_DEADLINE, async {
+        while outbox.is_pending() {
+            outbox.poll(session, services);
+            assert_eq!(outbox.error, None);
+            crate::idle_step::idle_async(None).await;
+        }
+        while std::fs::metadata(&received).map_or(0, |file| file.len()) < expected.len() as u64 {
+            crate::idle_step::idle_async(None).await;
+        }
+    })
+    .await
+    .expect("the whole paste reached the program");
+    assert_eq!((outbox.paste_bytes, outbox.bytes), (0, 0));
+    let bytes = std::fs::read(&received).unwrap();
+    std::fs::remove_file(&received).unwrap();
+    assert!(bytes == expected.as_bytes(), "the program read other bytes");
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn 붙여넣기_상한을_넘는_글은_아무것도_보내지_않고_번역된_오류를_한_번_알린다() {
+    let fixture = Fixture::new().await;
+    let source = &fixture.sessions[0];
+    let initial = epoch(source);
+    let oversized = "x".repeat(PASTE_BYTES + 1);
+    let order = WireOrder {
+        viewport: egui::ViewportId::ROOT,
+        event: EventOrder { frame: 0, index: 0 },
+        phase: WirePhase::Input,
+    };
+    let mut outbox = Outbox::default();
+    for result in [
+        outbox.stage(source, NativeInput::Paste(&oversized), order),
+        outbox.submit(source, &fixture.services, NativeInput::Paste(&oversized)),
+    ] {
+        assert!(matches!(
+            result,
+            Err(AppError::Localized(error)) if error.key == "terminal.pasteTooLarge"
+        ));
+    }
+    assert!(!outbox.is_pending());
+    assert_eq!(epoch(source), initial);
+    let above_one_write = "x".repeat(INPUT_BYTES + 1);
+    outbox
+        .stage(source, NativeInput::Paste(&above_one_write), order)
+        .unwrap();
+    assert!(outbox.paste_bytes > INPUT_BYTES);
+    assert_eq!(outbox.staged_bytes, 0);
+    outbox.clear();
+    assert_eq!(outbox.paste_bytes, 0);
+
+    let mut view = View {
+        session: source.id().into(),
+        ..Default::default()
+    };
+    submit_input(
+        &mut view,
+        source,
+        &fixture.services,
+        NativeInput::Paste(&oversized),
+    );
+    let mut views = Views::default();
+    views
+        .views
+        .insert((egui::ViewportId::ROOT, PaneId::new(), TabId::new()), view);
+    assert!(views.take_paste_failure().is_some());
+    assert!(views.take_paste_failure().is_none());
     fixture.finish().await;
 }
 
