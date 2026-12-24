@@ -282,10 +282,10 @@ pub async fn write_mirror(services: &Arc<AppServices>, job: MirrorJob) -> AppRes
         let tabs = taide_layout::service::all_roots(layout).flat_map(crate::tabs::tabs_in);
         match &job.snapshot.key {
             DocumentKey::File(path) => {
-                if root_guard::ensure_within_root(&root, path)? != *path {
+                if root_guard::ensure_draft_within_root(&root, path)? != *path {
                     return Err(AppError::Forbidden("native mirror canonical identity changed".into()));
                 }
-                let exists = tabs.into_iter().any(|tab| matches!(&tab.kind, TabKind::File { path: display } if root_guard::ensure_within_root(&root, Path::new(display)).is_ok_and(|canonical| canonical == *path)));
+                let exists = tabs.into_iter().any(|tab| matches!(&tab.kind, TabKind::File { path: display } if root_guard::ensure_draft_within_root(&root, Path::new(display)).is_ok_and(|canonical| canonical == *path)));
                 if !exists { return Ok(false); }
                 taide_file::service::mirror_dirty(&services.state.paths, &job.project, path,
                     path.to_str().ok_or_else(|| AppError::InvalidArgument("native mirror path is not UTF-8".into()))?, &job.snapshot.file_text())?;

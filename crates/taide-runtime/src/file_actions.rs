@@ -150,7 +150,7 @@ pub async fn file_mirror_dirty_with_receipt(
     let _operation = tasks.begin_operation("file-mirror-dirty").ok_or_else(file_shutdown_error)?;
     let projects = state.projects.read().clone();
     let root = root_guard::project_root(&projects, &project_id)?;
-    let resolved = root_guard::ensure_within_root(&root, Path::new(&path))?;
+    let resolved = root_guard::ensure_draft_within_root(&root, Path::new(&path))?;
     let shared_state = state.clone();
     tasks
         .run_blocking_result("file-mirror-dirty", move || {
@@ -350,6 +350,47 @@ mod tests {
         let error = file_save(&state, &tasks, target_path, "late".to_string()).await.unwrap_err();
         assert_eq!(error.kind(), AppErrorKind::Forbidden);
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "new");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn 프로젝트_폴더가_사라져도_초안은_같은_자리에_저장되고_파일_저장은_거절된다() {
+        let dir = std::env::temp_dir().join(format!("taide-missing-root-mirror-{}", Uuid::new_v4()));
+        let root = dir.join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        let source = root.join("source.txt");
+        std::fs::write(&source, "old").unwrap();
+        let project_id = ProjectId::new();
+        let state = AppState::new(AppPaths::new(dir.join("data")));
+        state.projects.write().insert(
+            project_id.clone(),
+            Project {
+                id: project_id.clone(),
+                root: root.to_string_lossy().to_string(),
+                name: "missing-root-test".to_string(),
+                capabilities: Vec::new(),
+                root_missing: false,
+                last_opened_at: 0.0,
+                display: Default::default(),
+            },
+        );
+        let tasks = TaskSupervisor::new(tokio::runtime::Handle::current());
+        let path = source.to_string_lossy().to_string();
+        file_mirror_dirty(&state, &tasks, project_id.clone(), path.clone(), "before".to_string())
+            .await
+            .unwrap();
+
+        std::fs::remove_dir_all(&root).unwrap();
+        file_mirror_dirty(&state, &tasks, project_id.clone(), path.clone(), "after".to_string())
+            .await
+            .unwrap();
+        let mirrors = file_list_mirrors(&state, project_id).await.unwrap();
+        assert_eq!(mirrors.len(), 1);
+        assert_eq!(mirrors[0].content, "after");
+        assert!(mirrors[0].source_missing);
+        assert!(file_save(&state, &tasks, path, "after".to_string()).await.is_err());
+        assert!(!root.exists());
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

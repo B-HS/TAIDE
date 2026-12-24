@@ -261,6 +261,7 @@ pub(crate) struct State {
     pub(crate) workspace_activity: Option<crate::workspace_activity::Activity>,
     pub(crate) workspace_suspended: HashSet<DocumentId>,
     pub(crate) deleted_documents: HashSet<DocumentId>,
+    pub(crate) homeless_documents: HashSet<DocumentId>,
     pub(crate) resumed_save_epochs: HashMap<DocumentId, crate::persistence::DraftEpoch>,
     pub(crate) lsp_diagnostics: crate::diagnostics::Store,
     pub(crate) editor_symbols: crate::editor_symbols::State,
@@ -1166,6 +1167,11 @@ impl NativeApplication {
                     .collect::<Vec<_>>();
                 let prepared = match result {
                     Ok(prepared) => prepared,
+                    Err(_) if self.is_unsaved_without_folder(document) => {
+                        self.editor_state.persistence.disable_auto_save(document);
+                        self.editor_state.homeless_documents.insert(document);
+                        return;
+                    }
                     Err(error) => {
                         if error.kind() == taide_model::error::AppErrorKind::NotFound {
                             self.editor_state.persistence.disable_auto_save(document);
@@ -1178,6 +1184,7 @@ impl NativeApplication {
                 };
                 match prepared.commit_observation(&mut self.store, document) {
                     Ok(_) => {
+                        self.editor_state.homeless_documents.remove(&document);
                         for path in &paths {
                             self.editor_state.failed.remove(path);
                         }
@@ -5140,6 +5147,7 @@ impl NativeApplication {
         self.editor_state.last_edited_views.remove(&document);
         self.editor_state.lsp_diagnostics.remove_document(document);
         self.editor_state.observing_files.remove(&document);
+        self.editor_state.homeless_documents.remove(&document);
         self.editor_state
             .pending_file_observations
             .remove(&document);
@@ -6125,11 +6133,29 @@ impl NativeApplication {
             .or_else(|| self.editor_state.peek_models.project(document))
     }
 
+    /// Whether `document` holds unsaved work of a project whose folder is gone. Its text and its
+    /// draft are then all that is left of the work, so the tab keeps showing the text.
+    fn is_unsaved_without_folder(&self, document: DocumentId) -> bool {
+        self.store
+            .documents()
+            .snapshot(document)
+            .is_ok_and(|snapshot| snapshot.dirty)
+            && self.draft_project(document).is_some_and(|project| {
+                taide_infra::root_guard::project_root(
+                    &self.services.state.projects.read(),
+                    &project,
+                )
+                .is_ok_and(|root| taide_infra::root_guard::is_missing_root(&root))
+            })
+    }
+
     pub(crate) fn auto_save_delay(&self, document: DocumentId) -> Duration {
         if self.editor_state.peek_models.owns(document) {
             return Duration::ZERO;
         }
-        if self.editor_state.deleted_documents.contains(&document) {
+        if self.editor_state.deleted_documents.contains(&document)
+            || self.editor_state.homeless_documents.contains(&document)
+        {
             return Duration::ZERO;
         }
         if self

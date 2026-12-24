@@ -25,6 +25,8 @@ const RESTARTS: usize = 2;
 const OPENED_PROJECTS: usize = 12;
 const DISK: &str = "disk line\n";
 const DRAFT: &str = "초안 줄\n두 번째 줄";
+const LAST_WORDS: &str = "\n끄기 직전 줄";
+const AUTO_SAVE_MS: u32 = 60_000;
 const DRAFT_FILE: &str = "draft.txt";
 const CLEAN_FILE: &str = "clean.txt";
 
@@ -374,6 +376,81 @@ fn 실제_app_폴더가_사라진_프로젝트의_탭은_닫히고_초안은_보
         tab_of(application, &draft).is_none()
     });
     assert!(mirrors(workspace.application(), &project).is_empty());
+}
+
+#[test]
+fn 실제_app_켜_둔_채_폴더가_사라져도_저장하지_않은_본문을_이어서_고치고_마지막_입력까지_초안으로_남긴다()
+ {
+    let mut workspace = Workspace::new("lost-root");
+    let root = workspace.folder("lost", &[(DRAFT_FILE, DISK)]);
+    let project = workspace.open(&root);
+    let draft = root.join(DRAFT_FILE);
+    workspace.open_file(&project, &draft);
+    let draft = draft.to_str().unwrap().to_owned();
+    let application = workspace.application();
+    application
+        .services
+        .state
+        .settings
+        .write()
+        .auto_save_delay_ms = AUTO_SAVE_MS;
+    let document = application.files[&draft].id;
+    let view = application
+        .store
+        .views()
+        .for_document(document)
+        .next()
+        .unwrap()
+        .id;
+    let type_text = |application: &mut NativeApplication, text: &str| {
+        taide_native_editor::editing::replace_selections(&mut application.store, view, text, None)
+            .unwrap();
+        application
+            .editor_state
+            .editor_menu_changes
+            .insert(document, view);
+        application
+            .store
+            .documents()
+            .snapshot(document)
+            .unwrap()
+            .rope
+            .to_string()
+    };
+    type_text(application, DRAFT);
+    assert!(!application.auto_save_delay(document).is_zero());
+
+    let moved = workspace.fixture.directory.join("moved");
+    std::fs::rename(&root, &moved).unwrap();
+    workspace.application().queue_project_observations(&project);
+    workspace.until("missing folder observed", |application, _| {
+        application
+            .editor_state
+            .homeless_documents
+            .contains(&document)
+    });
+    let edited = type_text(workspace.application(), DRAFT);
+    workspace.until("draft kept in the app data", |application, output| {
+        crate::application::inlay_hints_tests::text_contains(output, "초안 줄")
+            && !application.editor_state.failed.contains_key(&draft)
+            && mirrors(application, &project) == std::slice::from_ref(&edited)
+    });
+    assert!(workspace.application().auto_save_delay(document).is_zero());
+    let edited = type_text(workspace.application(), LAST_WORDS);
+    workspace.quit();
+
+    std::fs::rename(&moved, &root).unwrap();
+    assert_eq!(std::fs::read_to_string(&draft).unwrap(), DISK);
+    workspace.start();
+    workspace.until("draft continued after the restart", |application, _| {
+        application.files.get(&draft).is_some_and(|file| {
+            application
+                .store
+                .documents()
+                .snapshot(file.id)
+                .is_ok_and(|document| document.dirty && document.rope == edited)
+        })
+    });
 }
 
 #[test]

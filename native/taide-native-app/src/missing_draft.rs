@@ -115,8 +115,7 @@ pub async fn save(
         let projects = state.projects.read().clone();
         let source_owner = draft.project.clone();
         let root = root_guard::project_root(&projects, &source_owner)?;
-        let source = within_missing_root(&root, &draft.canonical)
-            .map_or_else(|| root_guard::ensure_within_root(&root, &draft.canonical), Ok)?;
+        let source = root_guard::ensure_draft_within_root(&root, &draft.canonical)?;
         if source != draft.canonical || !is_missing(&source)? {
             return Err(AppError::Forbidden("native missing draft source changed before save".into()));
         }
@@ -207,7 +206,7 @@ pub(crate) fn draft_owner(
     let missing = projects
         .values()
         .filter_map(|project| {
-            within_missing_root(Path::new(&project.root), path)
+            root_guard::resolve_within_missing_root(Path::new(&project.root), path)
                 .map(|canonical| (project, canonical))
         })
         .max_by(|(left, _), (right, _)| {
@@ -220,16 +219,6 @@ pub(crate) fn draft_owner(
         Some((project, canonical)) => Ok((Some(project.id.clone()), canonical)),
         None => root_guard::resolve_owning_project_or_cli_opened(projects, cli_opened_paths, path),
     }
-}
-
-fn within_missing_root(root: &Path, path: &Path) -> Option<PathBuf> {
-    if !is_missing(root).unwrap_or(false) {
-        return None;
-    }
-    let root = root_guard::canonicalize_lenient(root).ok()?;
-    root_guard::canonicalize_lenient(path)
-        .ok()
-        .filter(|path| path.starts_with(root))
 }
 
 fn matching_mirror(

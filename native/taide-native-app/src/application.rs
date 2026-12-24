@@ -520,6 +520,7 @@ impl NativeApplication {
                 workspace_activity: None,
                 workspace_suspended: HashSet::new(),
                 deleted_documents: HashSet::new(),
+                homeless_documents: HashSet::new(),
                 resumed_save_epochs: HashMap::new(),
                 lsp_diagnostics: crate::diagnostics::Store::default(),
                 editor_symbols: crate::editor_symbols::State::default(),
