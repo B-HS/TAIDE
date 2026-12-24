@@ -251,7 +251,7 @@ fn cell(text: String, kind: &str, timezone: &impl TimeZone) -> Cell {
         "FALSE" => Cell::Boolean(false),
         _ => crate::preview_spreadsheet_csv::fuzzy_number(&text)
             .or_else(|| crate::preview_spreadsheet_csv::fuzzy_date(&text, timezone))
-            .map_or_else(|| Cell::Text(text), Cell::Number),
+            .map_or(Cell::Text(text), Cell::Number),
     }
 }
 

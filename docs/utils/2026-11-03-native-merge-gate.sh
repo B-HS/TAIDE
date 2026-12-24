@@ -11,6 +11,9 @@ CRATE_TIMEOUT_SECONDS=3600
 PANIC_CONTEXT_LINES=4
 PANIC_LINE_WIDTH=2000
 PANIC_REPORT_LINES=60
+CLIPPY_CONTEXT_LINES=8
+CLIPPY_REPORT_LINES=200
+COLOR_CODES=$'s/\x1b\\[[0-9;]*m//g'
 STATUS=0
 KNOWN_GROUPS=" app app-extra ui crates "
 SELECTED=" ${TAIDE_NATIVE_GATE_GROUPS:-app app-extra ui crates} "
@@ -113,5 +116,12 @@ for log in "$OUT"/*.log; do
     echo "== $(basename "$log") ok=$(grep -c '^test result: ok' "$log")"
     grep -E ' \.\.\. FAILED$|^error(\[|:)| has been running for over ' "$log" | sort -u
     grep -A "$PANIC_CONTEXT_LINES" -E "^thread '.*panicked at " "$log" | cut -c "1-$PANIC_LINE_WIDTH" | head -n "$PANIC_REPORT_LINES"
+done
+for log in "$OUT"/clippy/*.log; do
+    [ -e "$log" ] || continue
+    findings=$(sed "$COLOR_CODES" "$log" | grep -A "$CLIPPY_CONTEXT_LINES" -E '^error' | head -n "$CLIPPY_REPORT_LINES")
+    [ -n "$findings" ] || continue
+    echo "== clippy/$(basename "$log")"
+    echo "$findings"
 done
 exit "$STATUS"

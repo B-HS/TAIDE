@@ -509,7 +509,7 @@ fn 브랜치_팝오버는_원본_popover처럼_투명도와_95퍼센트_크기�
     scene.frame(vec![primary(position, true)]);
     let mut opening = vec![scene.frame(vec![primary(position, false)])];
     opening.extend((0..TRANSITION_FRAMES).map(|_| scene.frame(Vec::new())));
-    let settled = opening.last().and_then(&popover).expect("an open popover");
+    let settled = opening.last().and_then(popover).expect("an open popover");
     let moving = opening
         .iter()
         .filter_map(&popover)

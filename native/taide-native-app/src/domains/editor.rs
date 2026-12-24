@@ -25,10 +25,13 @@ use crate::application::{
     editor_error,
 };
 use crate::command_registry::{CommandContext, DocumentEdit, FoldCommand};
-use crate::host::{HostCommand, HostReply, HostWorker, open_file_tab, stopped};
+use crate::host::{
+    HOST_COMMAND_CAPACITY, HostCommand, HostReply, HostWorker, open_file_tab, stopped,
+};
 use crate::presentation;
 
 const RETAINED_DOCUMENTS: usize = MAX_DOCUMENTS / 2;
+const OBSERVED_FILES: usize = HOST_COMMAND_CAPACITY / 2;
 
 pub(crate) type PendingEditorCommands = (Vec<(TabId, DocumentEdit)>, Vec<(TabId, FoldCommand)>);
 
@@ -6064,6 +6067,9 @@ impl NativeApplication {
         }
     }
 
+    /// Rereads the changed files, at most [`OBSERVED_FILES`] at a time: many open files can change at
+    /// once (a branch switch), and the host queue must keep room for what the user does meanwhile.
+    /// Each answer wakes the next frame, which sends the rest.
     pub(crate) fn flush_observations(&mut self) {
         if self.closing.is_some()
             || self.is_exit_ready
@@ -6090,6 +6096,9 @@ impl NativeApplication {
                     .pending_file_observations
                     .remove(&document);
                 continue;
+            }
+            if self.editor_state.observing_files.len() >= OBSERVED_FILES {
+                break;
             }
             if self.submit(HostCommand::Editor(Command::ObserveFile { path, document })) {
                 self.editor_state

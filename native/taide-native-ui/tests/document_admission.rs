@@ -177,7 +177,7 @@ async fn 거절_파일의_typed_commit은_모델_없이_소유를_회수하고_s
             prepare_opened_document(&fixture.state, &tasks, fixture.opened(&tasks).await)
                 .await
                 .unwrap();
-        let mut waiting = Box::pin(fixture.state.begin_mutation());
+        let mut waiting = std::pin::pin!(fixture.state.begin_mutation());
         let mut context = Context::from_waker(Waker::noop());
         assert!(matches!(waiting.as_mut().poll(&mut context), Poll::Pending));
         assert!(tasks.tracked_count() > 0);

@@ -1281,7 +1281,7 @@ impl Keymap {
                         && entry.first.control == pending.prefix.control
                         && entry.first.shift == pending.prefix.shift
                         && entry.first.alt == pending.prefix.alt
-                        && entry.second.as_ref().is_some_and(&matches)
+                        && entry.second.as_ref().is_some_and(matches)
                 })
                 .map(|entry| Decision::ResolveChord(entry.id.clone()))
                 .unwrap_or(Decision::NoMatch);

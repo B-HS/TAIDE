@@ -366,7 +366,8 @@ fn 실제_app은_이름이_바뀌기_전_uri의_진단을_새_파일에_붙이�
     let document = application.files[&fixture.path].id;
     let view = body_view(application, &fixture.path, &fixture.tab);
     type_at_start(application, context, view, "current ");
-    eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
+    application.poll_lsp();
+    application.reconcile_lsp();
     hold_reply(application, context, "the edit reaches the server");
     assert!(matches!(
         application.editor_state.lsp.as_mut().unwrap().poll(),

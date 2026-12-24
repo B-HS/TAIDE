@@ -3710,7 +3710,7 @@ impl NativeEditor {
                                 && ui.is_enabled()
                                 && response.is_pointer_button_down_on()
                         })
-                        .and_then(&fold_target);
+                        .and_then(fold_target);
                 }
                 let fold_press = input_state.fold_press;
                 if is_fold_button_released {
@@ -3973,7 +3973,7 @@ impl NativeEditor {
                     && let Some(pressed) = fold_press
                     && ui
                         .input(|input| input.pointer.interact_pos())
-                        .and_then(&fold_target)
+                        .and_then(fold_target)
                         == Some(pressed)
                 {
                     let modifiers = ui.input(|input| input.modifiers);

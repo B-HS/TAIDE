@@ -1,9 +1,8 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use objc2_core_foundation::{CFDictionary, CFIndex, CFRange, CFRetained, CFString, CFType};
+use objc2_core_foundation::{CFDictionary, CFRetained, CFString, CFType};
 use objc2_core_graphics::CGContext;
-use objc2_core_text::CTFont;
 
 use crate::preview::Raster;
 
@@ -49,8 +48,7 @@ struct Line(CFRetained<CFType>);
 
 impl Line {
     fn new(text: &str, size: f64) -> Option<Self> {
-        let font =
-            unsafe { CTFont::with_name(&CFString::from_str(FONT_NAME), size, std::ptr::null()) };
+        let font = crate::nullable_fonts::named_font(FONT_NAME, size)?;
         let attributes = CFDictionary::<CFString, CFType>::from_slices(
             &[unsafe { kCTFontAttributeName }],
             &[font.as_ref()],
@@ -81,26 +79,12 @@ impl Line {
 }
 
 /// Whether macOS shows `text` with its color emoji font when no other font of a page has it, which
-/// also follows the emoji and text variation selectors.
-pub(crate) fn is_emoji(text: &str) -> bool {
-    let Ok(length) = CFIndex::try_from(text.encode_utf16().count()) else {
-        return false;
-    };
-    let base = unsafe {
-        CTFont::with_name(
-            &CFString::from_str(TEXT_FONT_NAME),
-            TEXT_FONT_SIZE,
-            std::ptr::null(),
-        )
-    };
-    let range = CFRange {
-        location: 0,
-        length,
-    };
-    let font = unsafe { base.for_string(&CFString::from_str(text), range) };
-    unsafe { font.post_script_name() }
-        .to_string()
-        .contains(FONT_ID)
+/// also follows the emoji and text variation selectors. `None` when macOS cannot tell right now.
+pub(crate) fn is_emoji(text: &str) -> Option<bool> {
+    let base = crate::nullable_fonts::named_font(TEXT_FONT_NAME, TEXT_FONT_SIZE)?;
+    let font = crate::nullable_fonts::font_for_text(&base, text, None)?;
+    let name = crate::nullable_fonts::post_script_name(&font)?;
+    Some(name.contains(FONT_ID))
 }
 
 /// Draws `text` with the color emoji font of `size` on pixels that are `scale` times as dense. The

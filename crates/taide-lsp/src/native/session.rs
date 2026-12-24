@@ -2289,7 +2289,7 @@ mod tests {
         stopping.phase = Phase::Stopping;
         stopping.failure = None;
         runner.state.send_replace(stopping.clone());
-        let mut waiting = Box::pin(client.wait_for_phase(Phase::Stopped));
+        let mut waiting = std::pin::pin!(client.wait_for_phase(Phase::Stopped));
         let mut context = Context::from_waker(Waker::noop());
         assert!(waiting.as_mut().poll(&mut context).is_pending());
         stopping.phase = Phase::Stopped;
