@@ -475,6 +475,7 @@ fn 실제_app에서_줄을_더해_저장하면_한_줄_표시와_전체_표시�
     let context = launch_editor(&mut workspace);
     let project = workspace.projects[0].clone();
     let application = workspace.fixture.application.as_mut().unwrap();
+    application.services.state.stop_watchers();
     let [a, b] = ["a.txt", "b.txt"].map(|name| real(&root.join(name)));
 
     open_file(application, &context, &project, &a, "a3");
