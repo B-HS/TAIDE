@@ -40,7 +40,8 @@ impl DraftEpoch {
 #[derive(Clone)]
 pub struct MirrorJob {
     pub snapshot: DocumentSnapshot,
-    pub project: ProjectId,
+    /// The projects keeping the draft, one for each project whose tabs restore it.
+    pub projects: Vec<ProjectId>,
     pub epoch: DraftEpoch,
 }
 
@@ -122,14 +123,26 @@ impl Persistence {
             .min()
     }
 
-    pub fn mirror_job(&self, snapshot: DocumentSnapshot, project: ProjectId) -> Option<MirrorJob> {
+    /// Asks for a mirror of the text the document holds now, without an edit to follow.
+    pub fn request_mirror(&mut self, document: DocumentId, revision: u64, now: Instant) {
+        let entry = self.entries.entry(document).or_default();
+        entry.revision = revision;
+        entry.mirror_pending = true;
+        entry.mirror_due = now.checked_add(MIRROR_DEBOUNCE);
+    }
+
+    pub fn mirror_job(
+        &self,
+        snapshot: DocumentSnapshot,
+        projects: Vec<ProjectId>,
+    ) -> Option<MirrorJob> {
         let entry = self.entries.get(&snapshot.id)?;
         if entry.saving || entry.mirror_inflight.is_some() || !entry.mirror_pending {
             return None;
         }
         Some(MirrorJob {
             snapshot,
-            project,
+            projects,
             epoch: entry.epoch.clone(),
         })
     }
@@ -140,7 +153,7 @@ impl Persistence {
     pub fn closing_mirror_job(
         &self,
         snapshot: DocumentSnapshot,
-        project: ProjectId,
+        projects: Vec<ProjectId>,
     ) -> Option<MirrorJob> {
         let entry = self.entries.get(&snapshot.id)?;
         if entry.saving || !entry.mirror_pending {
@@ -155,7 +168,7 @@ impl Persistence {
         }
         Some(MirrorJob {
             snapshot,
-            project,
+            projects,
             epoch: entry.epoch.clone(),
         })
     }
@@ -266,40 +279,90 @@ pub async fn write_mirror(services: &Arc<AppServices>, job: MirrorJob) -> AppRes
     let guard = services.state.begin_owned_mutation().await;
     let services = services.clone();
     let tasks = services.tasks.clone();
-    tasks.run_blocking_result("native-draft-mirror", move || {
-        let _operation = operation;
-        let _guard = guard;
-        if !job.epoch.is_current() { return Ok(false); }
-        if services.state.is_shutting_down() {
-            return Err(AppError::Forbidden("native mirror write is stopping".into()));
-        }
-        if job.snapshot.rope.len_bytes() as u64 >= REFUSED_FILE_BYTES {
-            return Err(AppError::Forbidden("native mirror exceeds the file policy".into()));
-        }
-        let root = root_guard::project_root(&services.state.projects.read(), &job.project)?;
-        let layouts = services.state.layouts.read();
-        let layout = layouts.get(&job.project).ok_or_else(|| AppError::NotFound("native mirror layout".into()))?;
-        let tabs = taide_layout::service::all_roots(layout).flat_map(crate::tabs::tabs_in);
-        match &job.snapshot.key {
-            DocumentKey::File(path) => {
-                if root_guard::ensure_draft_within_root(&root, path)? != *path {
-                    return Err(AppError::Forbidden("native mirror canonical identity changed".into()));
-                }
-                let exists = tabs.into_iter().any(|tab| matches!(&tab.kind, TabKind::File { path: display } if root_guard::ensure_draft_within_root(&root, Path::new(display)).is_ok_and(|canonical| canonical == *path)));
-                if !exists { return Ok(false); }
-                taide_file::service::mirror_dirty(&services.state.paths, &job.project, path,
-                    path.to_str().ok_or_else(|| AppError::InvalidArgument("native mirror path is not UTF-8".into()))?, &job.snapshot.file_text())?;
+    tasks
+        .run_blocking_result("native-draft-mirror", move || {
+            let _operation = operation;
+            let _guard = guard;
+            if !job.epoch.is_current() {
+                return Ok(false);
             }
-            DocumentKey::Untitled(tab_id) => {
-                root_guard::ensure_safe_component(tab_id.as_str())?;
-                if !tabs.into_iter().any(|tab| &tab.id == tab_id && matches!(tab.kind, TabKind::Untitled { .. })) { return Ok(false); }
-                taide_file::service::mirror_untitled(&services.state.paths, &job.project, tab_id, &job.snapshot.file_text())?;
+            if services.state.is_shutting_down() {
+                return Err(AppError::Forbidden(
+                    "native mirror write is stopping".into(),
+                ));
             }
-            DocumentKey::AppFile(_) => {
-                return Err(AppError::Forbidden("native app files cannot be mirrored".into()));
+            if job.snapshot.rope.len_bytes() as u64 >= REFUSED_FILE_BYTES {
+                return Err(AppError::Forbidden(
+                    "native mirror exceeds the file policy".into(),
+                ));
             }
-            DocumentKey::Virtual(_) => return Ok(false),
+            let written = job
+                .projects
+                .iter()
+                .map(|project| write_project_mirror(&services, &job.snapshot, project))
+                .collect::<Vec<_>>();
+            written
+                .into_iter()
+                .try_fold(false, |is_applied, written| Ok(written? || is_applied))
+        })
+        .await
+}
+
+fn write_project_mirror(
+    services: &AppServices,
+    snapshot: &DocumentSnapshot,
+    project: &ProjectId,
+) -> AppResult<bool> {
+    let root = root_guard::project_root(&services.state.projects.read(), project)?;
+    let layouts = services.state.layouts.read();
+    let layout = layouts
+        .get(project)
+        .ok_or_else(|| AppError::NotFound("native mirror layout".into()))?;
+    let mut tabs = taide_layout::service::all_roots(layout).flat_map(crate::tabs::tabs_in);
+    match &snapshot.key {
+        DocumentKey::File(path) => {
+            if root_guard::ensure_draft_within_root(&root, path)? != *path {
+                return Err(AppError::Forbidden(
+                    "native mirror canonical identity changed".into(),
+                ));
+            }
+            let exists = tabs.any(|tab| {
+                matches!(&tab.kind, TabKind::File { path: display }
+                    if root_guard::ensure_draft_within_root(&root, Path::new(display))
+                        .is_ok_and(|canonical| canonical == *path))
+            });
+            if !exists {
+                return Ok(false);
+            }
+            let display = path.to_str().ok_or_else(|| {
+                AppError::InvalidArgument("native mirror path is not UTF-8".into())
+            })?;
+            taide_file::service::mirror_dirty(
+                &services.state.paths,
+                project,
+                path,
+                display,
+                &snapshot.file_text(),
+            )?;
         }
-        Ok(true)
-    }).await
+        DocumentKey::Untitled(tab_id) => {
+            root_guard::ensure_safe_component(tab_id.as_str())?;
+            if !tabs.any(|tab| &tab.id == tab_id && matches!(tab.kind, TabKind::Untitled { .. })) {
+                return Ok(false);
+            }
+            taide_file::service::mirror_untitled(
+                &services.state.paths,
+                project,
+                tab_id,
+                &snapshot.file_text(),
+            )?;
+        }
+        DocumentKey::AppFile(_) => {
+            return Err(AppError::Forbidden(
+                "native app files cannot be mirrored".into(),
+            ));
+        }
+        DocumentKey::Virtual(_) => return Ok(false),
+    }
+    Ok(true)
 }

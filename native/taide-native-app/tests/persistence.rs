@@ -103,7 +103,7 @@ fn 문서별_지연은_재편집_저장중_편집_stale_reply와_실패를_결�
     let job = persistence
         .mirror_job(
             store.documents().snapshot(document).unwrap(),
-            project.clone(),
+            vec![project.clone()],
         )
         .unwrap();
     persistence.mirror_started(&job);
@@ -148,7 +148,7 @@ fn 문서별_지연은_재편집_저장중_편집_stale_reply와_실패를_결�
     let fresh = persistence
         .mirror_job(
             store.documents().snapshot(document).unwrap(),
-            project.clone(),
+            vec![project.clone()],
         )
         .unwrap();
     persistence.mirror_started(&fresh);
@@ -168,7 +168,7 @@ fn 문서별_지연은_재편집_저장중_편집_stale_reply와_실패를_결�
         Duration::ZERO,
     );
     let failed = persistence
-        .mirror_job(store.documents().snapshot(document).unwrap(), project)
+        .mirror_job(store.documents().snapshot(document).unwrap(), vec![project])
         .unwrap();
     assert!(failed.epoch.is_current());
     assert!(persistence.due(now + MIRROR_DEBOUNCE)[0].mirror);
@@ -229,17 +229,17 @@ fn 프로젝트_닫기_mirror는_전송중보다_새_revision만_추가로_보�
     let first = store.documents().snapshot(document).unwrap();
     persistence.changed(document, first.revision, now, true, Duration::ZERO);
     let inflight = persistence
-        .closing_mirror_job(first.clone(), project.clone())
+        .closing_mirror_job(first.clone(), vec![project.clone()])
         .unwrap();
     persistence.mirror_started(&inflight);
     assert!(
         persistence
-            .mirror_job(first.clone(), project.clone())
+            .mirror_job(first.clone(), vec![project.clone()])
             .is_none()
     );
     assert!(
         persistence
-            .closing_mirror_job(first, project.clone())
+            .closing_mirror_job(first, vec![project.clone()])
             .is_none()
     );
     replace_selections(&mut store, view, "second ", None).unwrap();
@@ -247,14 +247,14 @@ fn 프로젝트_닫기_mirror는_전송중보다_새_revision만_추가로_보�
     persistence.changed(document, second.revision, now, true, Duration::ZERO);
     assert!(
         persistence
-            .mirror_job(second.clone(), project.clone())
+            .mirror_job(second.clone(), vec![project.clone()])
             .is_none()
     );
     let latest = persistence
-        .closing_mirror_job(second.clone(), project.clone())
+        .closing_mirror_job(second.clone(), vec![project.clone()])
         .unwrap();
     assert_eq!(latest.snapshot.revision, second.revision);
-    assert_eq!(latest.project, project);
+    assert_eq!(latest.projects, [project]);
 }
 
 #[test]
@@ -354,7 +354,7 @@ fn 실제_worker는_저장뒤_stale_mirror_늦은_초안_readonly_실패와_unti
             let old = persistence
                 .mirror_job(
                     store.documents().snapshot(document).unwrap(),
-                    project.clone(),
+                    vec![project.clone()],
                 )
                 .unwrap();
             bridge
@@ -381,6 +381,7 @@ fn 실제_worker는_저장뒤_stale_mirror_늦은_초안_readonly_실패와_unti
                         path: path.clone(),
                         snapshot: store.save_snapshot(document).unwrap(),
                         epoch: epoch.clone(),
+                        drafts: vec![project.clone()],
                     },
                 ))
                 .unwrap();
@@ -425,7 +426,7 @@ fn 실제_worker는_저장뒤_stale_mirror_늦은_초안_readonly_실패와_unti
             let fresh = persistence
                 .mirror_job(
                     store.documents().snapshot(document).unwrap(),
-                    project.clone(),
+                    vec![project.clone()],
                 )
                 .unwrap();
             bridge
@@ -454,6 +455,7 @@ fn 실제_worker는_저장뒤_stale_mirror_늦은_초안_readonly_실패와_unti
                         path: path.clone(),
                         snapshot,
                         epoch: epoch.clone(),
+                        drafts: vec![project.clone()],
                     },
                 ))
                 .unwrap();
@@ -491,7 +493,7 @@ fn 실제_worker는_저장뒤_stale_mirror_늦은_초안_readonly_실패와_unti
             let job = persistence
                 .mirror_job(
                     store.documents().snapshot(untitled).unwrap(),
-                    project.clone(),
+                    vec![project.clone()],
                 )
                 .unwrap();
             bridge

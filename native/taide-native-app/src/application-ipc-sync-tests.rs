@@ -698,7 +698,7 @@ fn 실제_app은_전송중_mirror보다_새_본문을_닫기_전에_mirror한다
     let inflight = application
         .editor_state
         .persistence
-        .closing_mirror_job(snapshot, project.clone())
+        .closing_mirror_job(snapshot, vec![project.clone()])
         .unwrap();
     application
         .editor_state

@@ -87,24 +87,22 @@ pub async fn close(
                     let (owner, canonical) =
                         crate::missing_draft::draft_owner(&projects, &approved, Path::new(path))
                             .unwrap_or_else(|_| (None, comparable_path(path)));
-                    for layout in layouts.values() {
-                        for candidate in tabs_in(&layout.root).into_iter().chain(
-                            layout
-                                .auxiliary_windows
-                                .iter()
-                                .flat_map(|window| tabs_in(&window.root)),
-                        ) {
-                            if let TabKind::File { path } = &candidate.kind
-                                && comparable_path(path) == canonical
-                            {
-                                remaining = true;
-                            }
-                        }
-                    }
-                    if !remaining && let Some(owner) = owner {
+                    let is_shown_in = |layout: &ProjectLayout| {
+                        taide_layout::service::all_roots(layout)
+                            .flat_map(tabs_in)
+                            .any(|candidate| {
+                                matches!(&candidate.kind, TabKind::File { path }
+                                    if comparable_path(path) == canonical)
+                            })
+                    };
+                    remaining = layouts.values().any(is_shown_in);
+                    let owner = owner.filter(|_| !remaining);
+                    let closed_in =
+                        Some(project.clone()).filter(|project| !is_shown_in(&layouts[project]));
+                    for home in [owner, closed_in].into_iter().flatten() {
                         taide_file::service::clear_mirror(
                             &services.state.paths,
-                            &owner,
+                            &home,
                             &canonical,
                         )?;
                     }
@@ -149,21 +147,19 @@ fn comparable_path(path: &str) -> PathBuf {
     taide_infra::root_guard::canonicalize_lenient(Path::new(path)).unwrap_or_else(|_| path.into())
 }
 
+/// Saves the draft of a tab whose document is not loaded: the one its own project keeps, or else
+/// the one of the project owning the file.
 pub async fn save_mirrored(services: &Arc<AppServices>, tab: TabId) -> AppResult<()> {
-    let candidate = {
+    let (project, candidate) = {
         let layouts = services.state.layouts.read();
         layouts
-            .values()
-            .flat_map(|layout| {
-                tabs_in(&layout.root).into_iter().chain(
-                    layout
-                        .auxiliary_windows
-                        .iter()
-                        .flat_map(|window| tabs_in(&window.root)),
-                )
+            .iter()
+            .find_map(|(project, layout)| {
+                taide_layout::service::all_roots(layout)
+                    .flat_map(tabs_in)
+                    .find(|candidate| candidate.id == tab)
+                    .map(|candidate| (project.clone(), candidate.clone()))
             })
-            .find(|candidate| candidate.id == tab)
-            .cloned()
             .ok_or_else(|| AppError::NotFound("native tab no longer exists".into()))?
     };
     let TabKind::File { path } = candidate.kind else {
@@ -177,23 +173,36 @@ pub async fn save_mirrored(services: &Arc<AppServices>, tab: TabId) -> AppResult
         Path::new(&path),
     )?;
     let Some(owner) = owner else { return Ok(()) };
-    let mirrors = taide_runtime::file_actions::file_list_mirrors(&services.state, owner).await?;
-    let mirror = mirrors.into_iter().find(|entry| {
-        taide_infra::root_guard::canonicalize_lenient(Path::new(&entry.path))
-            .is_ok_and(|path: PathBuf| path == canonical)
-    });
-    if let Some(mirror) = mirror {
+    let mut homes = vec![project, owner];
+    homes.dedup();
+    let mut kept = None;
+    for home in homes {
+        let mirrors =
+            taide_runtime::file_actions::file_list_mirrors(&services.state, home.clone()).await?;
+        kept = mirrors
+            .into_iter()
+            .find(|entry| {
+                taide_infra::root_guard::canonicalize_lenient(Path::new(&entry.path))
+                    .is_ok_and(|path: PathBuf| path == canonical)
+            })
+            .map(|mirror| (home, mirror));
+        if kept.is_some() {
+            break;
+        }
+    }
+    if let Some((home, mirror)) = kept {
         if mirror.source_missing || mirror.conflict {
             return Err(AppError::Forbidden(
                 "resolve the native mirror conflict or Save As before closing".into(),
             ));
         }
         let disk = taide_file::service::open_file(&canonical, &[], false)?;
-        taide_runtime::file_actions::file_save(
+        taide_runtime::file_actions::file_save_replacing_draft(
             &services.state,
             &services.tasks,
             path,
             taide_native_editor::document::draft_file_text(&disk.content, &mirror.content),
+            home,
         )
         .await?;
     }

@@ -33,6 +33,11 @@ const ECHO_SHELL: &str = "/bin/cat";
 const ONE_LINE_SHELL: &str = "#!/bin/sh\nread line\n";
 const COMMAND: egui::Modifiers = egui::Modifiers::MAC_CMD.plus(egui::Modifiers::COMMAND);
 const COMMAND_SHIFT: egui::Modifiers = COMMAND.plus(egui::Modifiers::SHIFT);
+const DIALOG_FRAMES: usize = 60;
+const CLOSE_ANSWERS: [&str; 2] = ["tab.confirmCloseDirtySave", "tab.confirmCloseDirtyDiscard"];
+const PROBLEM_KEYS: [(egui::Key, egui::Modifiers); 2] =
+    [(egui::Key::M, COMMAND_SHIFT), (egui::Key::J, COMMAND)];
+const LINES_ABOVE: usize = 60;
 
 fn tab(title: &str, kind: TabKind) -> Tab {
     Tab {
@@ -788,4 +793,180 @@ fn 실제_app은_왼쪽_칸에_입력하다가_키보드로_오른쪽_칸에_옮
         }
     }
     assert_eq!(lost, []);
+}
+
+fn after_dialog(application: &mut NativeApplication, context: &egui::Context) {
+    for _ in 0..DIALOG_FRAMES {
+        step(application, context, Vec::new());
+        crate::idle_step::idle(context);
+    }
+}
+
+fn close_with_question(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    project: &ProjectId,
+    answer: &str,
+    next: &TabId,
+) {
+    step(application, context, key(egui::Key::W, COMMAND));
+    after_dialog(application, context);
+    let answer = presentation::message(&application.locale, answer, &[]);
+    click_label(application, context, &answer, |_| egui::Rect::EVERYTHING);
+    until_active(application, context, project, next);
+    after_dialog(application, context);
+}
+
+#[test]
+fn 실제_app은_닫기_질문에_답해_탭을_닫아도_다음_탭의_편집기와_터미널에_바로_입력된다() {
+    for answer in CLOSE_ANSWERS {
+        let mut scene = launch_tabs("focus-close-question", None, |root| {
+            vec![file_tab(root, LATE_FILE), file_tab(root, EDITOR_FILE)]
+        });
+        let (context, project) = (scene.context.clone(), scene.project.clone());
+        let late = scene.root.join(LATE_FILE);
+        let application = scene.fixture.application.as_mut().unwrap();
+        until_editor(application, &context, &late);
+        assert_typed_into_editor(application, &context, &late, "[unsaved]");
+        close_with_question(application, &context, &project, answer, &scene.tabs[1].id);
+        let path = scene.root.join(EDITOR_FILE);
+        assert_typed_into_editor(application, &context, &path, "[next]");
+
+        let mut scene = launch_tabs("focus-close-question-shell", Some(ECHO_SHELL), |root| {
+            vec![file_tab(root, LATE_FILE), terminal_tab()]
+        });
+        let (context, project) = (scene.context.clone(), scene.project.clone());
+        let late = scene.root.join(LATE_FILE);
+        let application = scene.fixture.application.as_mut().unwrap();
+        until_editor(application, &context, &late);
+        assert_typed_into_editor(application, &context, &late, "[unsaved]");
+        close_with_question(application, &context, &project, answer, &scene.tabs[1].id);
+        until_typed_into_terminal(application, &context, &project, &scene.tabs[1].id, "next");
+    }
+}
+
+#[test]
+fn 실제_app은_닫기_질문을_취소하면_치던_편집기에_이어_입력된다() {
+    let mut scene = launch_tabs("focus-close-cancel", None, |root| {
+        vec![file_tab(root, EDITOR_FILE), file_tab(root, LATE_FILE)]
+    });
+    let (context, project) = (scene.context.clone(), scene.project.clone());
+    let path = scene.root.join(EDITOR_FILE);
+    let application = scene.fixture.application.as_mut().unwrap();
+    until_editor(application, &context, &path);
+    assert_typed_into_editor(application, &context, &path, "[unsaved]");
+    close_with_question(
+        application,
+        &context,
+        &project,
+        "common.cancel",
+        &scene.tabs[0].id,
+    );
+    assert_typed_into_editor(application, &context, &path, "[cancelled]");
+}
+
+#[test]
+fn 실제_app은_경로로_열기로_파일_탭이_보이는_프로젝트를_열어도_편집기에_바로_입력된다() {
+    let mut scene = launch_tabs("focus-open-path", None, |root| {
+        vec![file_tab(root, EDITOR_FILE)]
+    });
+    let (context, project) = (scene.context.clone(), scene.project.clone());
+    let path = scene.root.join(EDITOR_FILE);
+    let other = scene.fixture.directory.join("beta");
+    std::fs::create_dir_all(&other).unwrap();
+    let application = scene.fixture.application.as_mut().unwrap();
+    until_editor(application, &context, &path);
+    assert!(application.submit(HostCommand::Shell(
+        crate::domains::shell::Command::OpenProjectByPath(other.to_str().unwrap().into())
+    )));
+    let active = |application: &NativeApplication| {
+        application
+            .services
+            .state
+            .session
+            .read()
+            .active_project
+            .clone()
+    };
+    frame_until(
+        application,
+        &context,
+        true,
+        "other project",
+        |application| active(application).is_some_and(|active| active != project),
+    );
+    settle(application, &context);
+
+    application.shell_state.open_path_dialog.open();
+    after_dialog(application, &context);
+    type_text(application, &context, scene.root.to_str().unwrap());
+    step(
+        application,
+        &context,
+        key(egui::Key::Enter, egui::Modifiers::NONE),
+    );
+    frame_until(
+        application,
+        &context,
+        true,
+        "opened by path",
+        |application| active(application).as_ref() == Some(&project),
+    );
+    after_dialog(application, &context);
+    assert_typed_into_editor(application, &context, &path, "[opened]");
+}
+
+#[test]
+fn 실제_app은_문제_패널을_여닫아도_본문과_찾기_입력과_터미널의_초점과_스크롤을_그대로_둔다() {
+    for (pressed, modifiers) in PROBLEM_KEYS {
+        let mut scene = launch_tabs("focus-problems", Some(ECHO_SHELL), |root| {
+            std::fs::write(root.join(EDITOR_FILE), "line\n".repeat(LINES_ABOVE * 2)).unwrap();
+            vec![file_tab(root, EDITOR_FILE), terminal_tab()]
+        });
+        let (context, project) = (scene.context.clone(), scene.project.clone());
+        let path = scene.root.join(EDITOR_FILE);
+        let application = scene.fixture.application.as_mut().unwrap();
+        until_editor(application, &context, &path);
+        for _ in 0..LINES_ABOVE {
+            step(
+                application,
+                &context,
+                key(egui::Key::ArrowDown, egui::Modifiers::NONE),
+            );
+        }
+        let (view, id) = body(application, &context, &path);
+        let scroll =
+            |application: &NativeApplication| application.store.views().get(view).unwrap().scroll.y;
+        for mark in ["[open]", "[closed]"] {
+            let before = scroll(application);
+            step(application, &context, key(pressed, modifiers));
+            settle(application, &context);
+            assert_eq!(body(application, &context, &path), (view, id), "{mark}");
+            assert_eq!(scroll(application), before, "{mark}");
+            assert_typed_into_editor(application, &context, &path, mark);
+        }
+
+        step(application, &context, key(egui::Key::F, COMMAND));
+        settle(application, &context);
+        for mark in ["found", "again"] {
+            step(application, &context, key(pressed, modifiers));
+            settle(application, &context);
+            type_text(application, &context, mark);
+            let search = &application.editor_state.editor_find[&view].search;
+            assert!(search.ends_with(mark), "{mark}: {search}");
+        }
+        step(
+            application,
+            &context,
+            key(egui::Key::Escape, egui::Modifiers::NONE),
+        );
+
+        click_tab(application, &context, &project, &scene.tabs[1]);
+        until_typed_into_terminal(application, &context, &project, &scene.tabs[1].id, "start");
+        for mark in ["shown", "hidden"] {
+            step(application, &context, key(pressed, modifiers));
+            settle(application, &context);
+            until_typed_into_terminal(application, &context, &project, &scene.tabs[1].id, mark);
+        }
+    }
 }

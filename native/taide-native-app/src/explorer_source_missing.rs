@@ -91,11 +91,15 @@ pub fn commit_documents(
     Ok(released)
 }
 
+/// Keeps what the surviving tabs of a file that goes away show as their projects' drafts.
+/// `carries` tells whether a document's unsaved text goes on from a project's draft; one that does
+/// not leaves the draft on disk as it is.
 pub fn preserve_drafts(
     services: &AppServices,
     path: &Path,
     documents: &[DocumentSnapshot],
     layouts: &HashMap<ProjectId, ProjectLayout>,
+    carries: impl Fn(DocumentId, &ProjectId) -> bool,
 ) -> AppResult<HashMap<String, MissingDraft>> {
     let projects = services.state.projects.read().clone();
     let mut drafts = HashMap::new();
@@ -126,7 +130,9 @@ pub fn preserve_drafts(
             let content = if let Some(document) = documents
                 .iter()
                 .find(|document| document.key == DocumentKey::File(canonical.clone()))
-            {
+                .filter(|document| {
+                    existing.is_none() || document.dirty && carries(document.id, &storage_project)
+                }) {
                 document.file_text()
             } else if let Some(mirror) = existing {
                 mirror.content

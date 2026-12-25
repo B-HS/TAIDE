@@ -5,6 +5,7 @@ use std::sync::Arc;
 use taide_infra::root_guard;
 use taide_model::app_event::AppEvent;
 use taide_model::error::{AppError, AppResult};
+use taide_model::file::MirrorEntry;
 use taide_model::ids::ProjectId;
 use taide_model::layout::{ProjectLayout, TabPathChange};
 use taide_native_editor::document::{DocumentId, DocumentKey, DocumentMetadata, DocumentSnapshot};
@@ -18,6 +19,29 @@ use crate::workspace_activity::{Activity, ActivityOwner, scoped_entry};
 pub struct SourceDocument {
     pub snapshot: DocumentSnapshot,
     pub display_paths: Vec<PathBuf>,
+    /// The projects whose draft the document carries, or none when that is not known.
+    pub draft_projects: Option<Vec<ProjectId>>,
+}
+
+impl SourceDocument {
+    pub(crate) fn carries_draft_of(&self, project: &ProjectId) -> bool {
+        self.draft_projects
+            .as_ref()
+            .is_none_or(|projects| projects.contains(project))
+    }
+}
+
+pub(crate) fn moved_draft(
+    source: Option<&SourceDocument>,
+    project: &ProjectId,
+    kept: Option<&MirrorEntry>,
+) -> Option<String> {
+    source
+        .filter(|source| {
+            source.snapshot.dirty && (kept.is_none() || source.carries_draft_of(project))
+        })
+        .map(|source| source.snapshot.file_text())
+        .or_else(|| kept.map(|mirror| mirror.content.clone()))
 }
 
 pub struct Prepare {
@@ -66,6 +90,7 @@ pub fn prepare_documents(
             (canonical_moves || !paths.is_empty()).then_some(SourceDocument {
                 snapshot,
                 display_paths: paths,
+                draft_projects: None,
             })
         })
         .collect::<Vec<_>>();
@@ -272,16 +297,7 @@ pub async fn apply(
                         source.snapshot.key == DocumentKey::File(old_storage.clone())
                             || source.display_paths.iter().any(|path| path == old)
                     });
-                    let draft = if moved.dirty
-                        || cached.is_some()
-                        || source.is_some_and(|source| source.snapshot.dirty)
-                    {
-                        source
-                            .map(|source| source.snapshot.file_text())
-                            .or_else(|| cached.map(|mirror| mirror.content.clone()))
-                    } else {
-                        None
-                    };
+                    let draft = moved_draft(source, &project.id, cached);
                     if mirror_paths.insert((project.id.clone(), old_storage.clone())) {
                         mirrors.push(MirrorMove {
                             project: project.id.clone(),

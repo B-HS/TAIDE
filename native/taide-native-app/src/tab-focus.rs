@@ -32,7 +32,8 @@ impl TabFocus {
     }
 
     /// Records that the focused pane shows `tab`'s text editor or terminal and returns whether it
-    /// takes the keyboard. It waits while something covers the window. The first one to mount
+    /// takes the keyboard. It waits while something covers the window, which a closed dialog does
+    /// until its exit transition ends. The first one to mount
     /// takes it from the pane that was focused before, whose terminal or find input still holds it,
     /// but one that mounts after its tab was shown leaves a text input outside the panes alone.
     pub(crate) fn mount(
@@ -45,7 +46,9 @@ impl TabFocus {
         let is_held = holder
             .as_ref()
             .is_some_and(|held| !self.is_awaited || *held == tab);
-        if !ui.is_enabled() || is_held {
+        let is_covered =
+            !ui.is_enabled() || !ui.memory(|memory| memory.allows_interaction(ui.layer_id()));
+        if is_covered || is_held {
             return false;
         }
         if self.is_late && holder.is_none() && ui.ctx().text_edit_focused() {

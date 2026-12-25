@@ -89,6 +89,16 @@ pub async fn save_snapshot(
     snapshot: SaveSnapshot,
     epoch: Option<crate::persistence::DraftEpoch>,
 ) -> AppResult<OpenedFile> {
+    save_snapshot_replacing(services, path, snapshot, epoch, None).await
+}
+
+pub(crate) async fn save_snapshot_replacing(
+    services: &Arc<AppServices>,
+    path: String,
+    snapshot: SaveSnapshot,
+    epoch: Option<crate::persistence::DraftEpoch>,
+    drafts: Option<Vec<taide_model::ids::ProjectId>>,
+) -> AppResult<OpenedFile> {
     let operation = services
         .tasks
         .begin_operation("native-file-save-snapshot")
@@ -107,7 +117,7 @@ pub async fn save_snapshot(
             if epoch.as_ref().is_some_and(|epoch| !epoch.is_current()) {
                 return Err(AppError::Forbidden("native file save was cancelled".into()));
             }
-            let (_, canonical) = root_guard::resolve_owning_project_or_cli_opened(
+            let (owner, canonical) = root_guard::resolve_owning_project_or_cli_opened(
                 &state.projects.read(),
                 &state.cli_opened_paths.read(),
                 Path::new(&path),
@@ -139,10 +149,11 @@ pub async fn save_snapshot(
             if epoch.as_ref().is_some_and(|epoch| !epoch.is_current()) {
                 return Err(AppError::Forbidden("native file save was cancelled".into()));
             }
-            taide_runtime::file_actions::save_file_within_open_projects(
+            taide_runtime::file_actions::save_file_replacing_drafts(
                 state,
                 &canonical,
                 &snapshot.file_text(),
+                drafts.as_deref().unwrap_or(owner.as_slice()),
             )?;
             if let Some(epoch) = epoch {
                 epoch.invalidate();

@@ -226,7 +226,13 @@ fn 닫힌_프로젝트의_미리보기_문서는_소유자를_다시_정하고_�
     models.reassign_project(&closed, |path| {
         path.starts_with("/closed/nested").then(|| reopened.clone())
     });
-    assert_eq!(models.project(orphan), None);
-    assert_eq!(models.project(nested), Some(reopened));
-    assert_eq!(models.project(foreign), Some(other));
+    let owner = |document| {
+        models
+            .files()
+            .find(|(owned, _, _)| *owned == document)
+            .and_then(|(_, _, project)| project)
+    };
+    assert_eq!(owner(orphan), None);
+    assert_eq!(owner(nested), Some(reopened));
+    assert_eq!(owner(foreign), Some(other));
 }

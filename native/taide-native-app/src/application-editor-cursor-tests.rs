@@ -13,6 +13,11 @@ const CLOSE_GLYPH: &str = "\u{ea76}";
 const GEOMETRY_FRAMES: usize = 16;
 const SLIDE_FRAMES: usize = 16;
 const FIND_BOTTOM: f32 = 37.0;
+const WIDE_WORDS: usize = 200;
+const DOCUMENT_LINES: usize = 200;
+const STICKY_LINES: f32 = 5.0;
+const OUTSIDE: f32 = 10.0;
+const SCROLL_FRAMES: usize = 10;
 
 fn hover_cursor(
     application: &mut NativeApplication,
@@ -176,4 +181,124 @@ fn 실제_app의_markdown_미리보기_글자는_화살표이고_링크는_손�
         hover_cursor(application, &context, linked),
         egui::CursorIcon::PointingHand
     );
+}
+
+fn long_document() -> String {
+    std::iter::once("wide ".repeat(WIDE_WORDS))
+        .chain((0..DOCUMENT_LINES).map(|line| format!("line {line}")))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn caret_rect(application: &NativeApplication, view: ViewId) -> Option<egui::Rect> {
+    let current = application.store.views().get(view)?;
+    let head = current.selection.selections[current.selection.primary].head;
+    application
+        .editor_state
+        .surface
+        .links
+        .geometry(view)?
+        .caret_rect(head)
+}
+
+fn scroll_y(application: &NativeApplication, view: ViewId) -> f32 {
+    application.store.views().get(view).unwrap().scroll.y
+}
+
+#[test]
+fn 실제_app의_커서는_화살표와_입력_뒤에_고정_줄과_가로_막대에_가리지_않게_드러난다() {
+    let mut fixture = fixture_with_language(&long_document(), "txt");
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &fixture.tab);
+    let body = crate::editor_context_menu::body(&context, view).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    let rect = editor_rect(application, &context, view);
+    let room = application.editor.appearance.line_height * STICKY_LINES;
+    let line = application.editor.appearance.line_height;
+    for _ in 0..DOCUMENT_LINES / 2 {
+        paint(
+            application,
+            &context,
+            key(egui::Key::ArrowDown, egui::Modifiers::NONE),
+        );
+    }
+    paint(application, &context, vec![egui::Event::Text("x".into())]);
+    paint(application, &context, Vec::new());
+    let caret = caret_rect(application, view).unwrap();
+    assert!(
+        (rect.bottom() - caret.bottom() - room).abs() < line,
+        "{rect:?} {caret:?}"
+    );
+    for _ in 0..(rect.height() / line) as usize {
+        paint(
+            application,
+            &context,
+            key(egui::Key::ArrowUp, egui::Modifiers::NONE),
+        );
+    }
+    paint(application, &context, Vec::new());
+    let caret = caret_rect(application, view).unwrap();
+    assert!(
+        (caret.top() - rect.top() - room).abs() < line,
+        "{rect:?} {caret:?}"
+    );
+}
+
+#[test]
+fn 실제_app에서_본문을_아래_밖으로_끌면_스크롤하며_선택하고_놓으면_멈춘다() {
+    let mut fixture = fixture_with_language(&long_document(), "txt");
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &fixture.tab);
+    let rect = editor_rect(application, &context, view);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let from = rect.center();
+    let outside = egui::pos2(from.x, rect.bottom() + OUTSIDE);
+    paint(application, &context, vec![egui::Event::PointerMoved(from)]);
+    paint(application, &context, vec![button(from, true)]);
+    paint(
+        application,
+        &context,
+        vec![egui::Event::PointerMoved(outside)],
+    );
+    let mut scrolled = scroll_y(application, view);
+    for _ in 0..3 {
+        for _ in 0..SCROLL_FRAMES {
+            paint(application, &context, Vec::new());
+        }
+        let next = scroll_y(application, view);
+        assert!(next > scrolled, "{scrolled} {next}");
+        scrolled = next;
+    }
+    paint(application, &context, vec![button(outside, false)]);
+    paint(application, &context, Vec::new());
+    let stopped = scroll_y(application, view);
+    for _ in 0..SCROLL_FRAMES {
+        paint(application, &context, Vec::new());
+    }
+    assert_eq!(scroll_y(application, view), stopped);
+    let selection = application
+        .store
+        .views()
+        .get(view)
+        .unwrap()
+        .selection
+        .selections[0];
+    let lines = application
+        .store
+        .documents()
+        .snapshot(application.files[&path].id)
+        .unwrap()
+        .rope;
+    let selected = lines.byte_to_line(selection.head) - lines.byte_to_line(selection.anchor);
+    let line = application.editor.appearance.line_height;
+    assert!(selected as f32 > rect.height() / line, "{selected}");
 }

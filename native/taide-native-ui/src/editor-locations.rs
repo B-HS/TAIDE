@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{
-    Align2, Color32, Event, FontId, Id, InteractOptions, Key, PointerButton, Rect, Sense, Stroke,
-    StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
+    Align2, Color32, Event, FontId, Id, InteractOptions, Key, PointerButton, Pos2, Rect, Sense,
+    Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use taide_native_editor::document::{DocumentId, EditorError};
 use taide_native_editor::store::EditorStore;
@@ -801,6 +801,13 @@ impl State {
             self.focus_preview = false;
             self.tree_focus = None;
         }
+        let backdrop = ui.interact(
+            frame.rect,
+            frame.id.with("location-backdrop"),
+            Sense::CLICK | Sense::DRAG,
+        );
+        ui.ctx()
+            .register_pointer_preserves_keyboard_focus(backdrop.id);
         let colors = frame.colors;
         ui.painter().rect_filled(frame.rect, 0.0, colors.background);
         let arrow = frame.line_height * ARROW_RATIO;
@@ -989,8 +996,21 @@ impl State {
         ui.painter()
             .rect_filled(tree_rect, 0.0, colors.tree_background);
         let tree = frame.id.with("location-tree");
-        ui.interact(tree_rect, tree, Sense::focusable_noninteractive());
-        if fresh {
+        ui.interact(tree_rect, tree, Sense::click_and_drag());
+        ui.ctx().register_pointer_keyboard_focus(tree);
+        let is_on_sash = |pointer: Pos2| {
+            height_sash(frame.rect).contains(pointer)
+                || split
+                    .as_ref()
+                    .is_some_and(|split| split.rect.contains(pointer))
+        };
+        if fresh
+            || backdrop.is_pointer_button_down_on()
+                && ui.input(|input| {
+                    input.pointer.any_pressed()
+                        && !input.pointer.press_origin().is_some_and(is_on_sash)
+                })
+        {
             ui.memory_mut(|memory| memory.request_focus_with_filter(tree, TREE_EVENT_FILTER));
         }
         if fresh || self.applied_focus != frame.widget.focus {
@@ -1222,10 +1242,7 @@ impl State {
         });
         let resize = ui
             .interact(
-                Rect::from_min_max(
-                    pos2(frame.rect.left(), frame.rect.bottom() - sash::SIZE),
-                    frame.rect.max,
-                ),
+                height_sash(frame.rect),
                 frame.id.with("location-height"),
                 Sense::drag(),
             )
@@ -1267,6 +1284,10 @@ impl State {
         });
         Ok(())
     }
+}
+
+fn height_sash(rect: Rect) -> Rect {
+    Rect::from_min_max(pos2(rect.left(), rect.bottom() - sash::SIZE), rect.max)
 }
 
 struct TreeRow {

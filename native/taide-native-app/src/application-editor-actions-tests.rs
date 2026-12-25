@@ -535,6 +535,7 @@ fn 실제_app_키바인딩_편집기는_실행_경로_없는_명령행을_보이
 const PREVIEWED_LINES: usize = 200;
 const PREVIEWED_LINE: usize = 150;
 const HALF_LINE: f32 = 0.5;
+const EXTRA_LINE_ABOVE: f32 = 1.0;
 const CENTER_TOLERANCE: f32 = 1.0;
 
 fn go_to_line(
@@ -572,7 +573,8 @@ fn assert_is_centered(
     let body = crate::editor_context_menu::body(context, view).unwrap();
     let height = context.read_response(body).unwrap().rect.height();
     let line_height = application.editor.appearance.line_height;
-    let expected = (line as f32 - HALF_LINE) * line_height - height / 2.0;
+    let center = (line as f32 - HALF_LINE - EXTRA_LINE_ABOVE / 2.0) * line_height;
+    let expected = center - height / 2.0;
     let scroll = application.store.views().get(view).unwrap().scroll.y;
     assert!(
         (scroll - expected).abs() <= CENTER_TOLERANCE,

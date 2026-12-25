@@ -79,6 +79,7 @@ pub enum Command {
         path: String,
         snapshot: SaveSnapshot,
         epoch: crate::persistence::DraftEpoch,
+        drafts: Vec<ProjectId>,
     },
     ObserveFile {
         path: String,
@@ -324,6 +325,7 @@ pub(crate) struct State {
     pub(crate) refused: HashSet<String>,
     pub(crate) pending_dirty: HashMap<TabId, bool>,
     pub(crate) persistence: crate::persistence::Persistence,
+    pub(crate) draft_homes: crate::draft_homes::DraftHomes,
     pub(crate) last_edited_views: HashMap<DocumentId, ViewId>,
     pub(crate) pending_tab_close: Option<PendingTabClose>,
     pub(crate) exit_request: Option<ExitRequest>,
@@ -333,11 +335,11 @@ pub(crate) struct State {
     pub(crate) fold_commands: Vec<(TabId, FoldCommand)>,
 }
 
-/// A file document with unsaved changes and the project whose drafts keep it, if one owns it.
+/// A file document with unsaved changes and the projects whose drafts keep it, if any.
 pub(crate) struct UnsavedFile {
     pub(crate) document: DocumentId,
     path: String,
-    project: Option<ProjectId>,
+    projects: Vec<ProjectId>,
 }
 
 #[derive(Default)]
@@ -542,10 +544,16 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
             path,
             snapshot,
             epoch,
+            drafts,
         } => {
-            let result =
-                crate::file_sync::save_snapshot(services, path, snapshot.clone(), Some(epoch))
-                    .await;
+            let result = crate::file_sync::save_snapshot_replacing(
+                services,
+                path,
+                snapshot.clone(),
+                Some(epoch),
+                Some(drafts),
+            )
+            .await;
             Some(HostReply::Editor(Reply::Saved { snapshot, result }))
         }
         Command::ObserveFile { path, document } => {
@@ -962,6 +970,7 @@ impl NativeApplication {
                                 .warn(format!("native peek model failed: {error:?}")),
                         }
                     }
+                    self.find_peek_drafts();
                     context.request_repaint();
                 }
             }
@@ -1232,6 +1241,7 @@ impl NativeApplication {
                     )
                 }) {
                     Ok(committed) => {
+                        let homes = self.draft_projects(document);
                         if choice == DiskChoice::ViewDisk {
                             self.editor_state.persistence.settled(document);
                         }
@@ -1244,14 +1254,18 @@ impl NativeApplication {
                         for tab in tabs {
                             self.editor_state.restore_notices.remove(&tab);
                         }
-                        if choice == DiskChoice::ViewDisk
-                            && let Some(project) = committed.project
-                        {
-                            self.submit(HostCommand::Editor(Command::CleanupFileMirror {
-                                project,
-                                canonical: committed.canonical,
-                                expected: committed.mirror,
-                            }));
+                        if choice == DiskChoice::ViewDisk {
+                            for (project, expected) in committed.drafts {
+                                if homes.contains(&project) {
+                                    self.submit(HostCommand::Editor(Command::CleanupFileMirror {
+                                        project,
+                                        canonical: committed.canonical.clone(),
+                                        expected,
+                                    }));
+                                } else if expected.is_some() {
+                                    self.mark_unrestored_draft(document, &project);
+                                }
+                            }
                         }
                     }
                     Err(error) => self
@@ -1301,6 +1315,7 @@ impl NativeApplication {
                             .untitled_loading
                             .remove(&converted.source_tab);
                         if let Some(previous) = converted.merged_document {
+                            self.editor_state.draft_homes.forget_document(previous);
                             self.editor_state.persistence.settled(previous);
                             self.editor_state.last_edited_views.remove(&previous);
                             for file in self.files.values_mut().filter(|file| file.id == previous) {
@@ -1313,6 +1328,13 @@ impl NativeApplication {
                         )
                         .ok()
                         .map(|(project, _)| project);
+                        if let Some(project) = &project {
+                            self.editor_state.draft_homes.keep(
+                                converted.document,
+                                project,
+                                Some(project.clone()),
+                            );
+                        }
                         if let Some(path) = converted.canonical.to_str() {
                             self.files.insert(
                                 path.into(),
@@ -1512,6 +1534,7 @@ impl NativeApplication {
             }
             Reply::MirrorSaved { tab, result } => match result {
                 Ok(()) => {
+                    self.settle_saved_draft(&tab);
                     self.submit(HostCommand::Editor(Command::SetDirty {
                         tab: tab.clone(),
                         dirty: false,
@@ -1537,12 +1560,19 @@ impl NativeApplication {
             } => {
                 self.editor_state.loading.remove(&path);
                 let source_tab = self.editor_state.loading_file_tabs.remove(&path);
-                match result.and_then(|prepared| prepared.commit_file(&mut self.store)) {
+                let tab_project = source_tab.as_ref().and_then(|tab| self.tab_project(tab));
+                match result.and_then(|prepared| {
+                    self.prepare_tab_draft(prepared, tab_project.as_ref())
+                        .commit_file(&mut self.store)
+                }) {
                     Ok(taide_native_ui::document_admission::CommittedFile::Document(committed)) => {
                         self.editor_state.failed.remove(&path);
                         self.editor_state.refused.remove(&path);
                         self.editor_state.peek_models.adopt(committed.document);
                         self.editor_state.missing_drafts.remove(&path);
+                        if let Some(owner) = tab_project.as_ref().or(committed.home.as_ref()) {
+                            self.settle_tab_draft(owner, &committed);
+                        }
                         if let Some(conflict) = committed.restored_conflict
                             && let Some(tab) = source_tab
                         {
@@ -1562,15 +1592,13 @@ impl NativeApplication {
                                 project,
                             },
                         );
-                        let tabs = self.controller.snapshot().layouts.values().flat_map(|layout| crate::tabs::tabs_in(&layout.root).into_iter()
-                            .chain(layout.auxiliary_windows.iter().flat_map(|window| crate::tabs::tabs_in(&window.root))))
+                        let dirty = self.is_unsaved_document(committed.document);
+                        let draft_homes = &self.editor_state.draft_homes;
+                        let tabs = self.controller.snapshot().layouts.iter()
+                            .filter(|(project, _)| dirty || !draft_homes.is_due(committed.document, project, || dirty))
+                            .flat_map(|(_, layout)| taide_layout::service::all_roots(layout).flat_map(crate::tabs::tabs_in))
                             .filter(|tab| matches!(&tab.kind, TabKind::File { path: tab_path } if self.files.get(tab_path).is_some_and(|file| file.id == committed.document)))
                             .map(|tab| tab.id.clone()).collect::<Vec<_>>();
-                        let dirty = self
-                            .store
-                            .documents()
-                            .snapshot(committed.document)
-                            .is_ok_and(|document| document.dirty);
                         for tab in tabs {
                             self.submit(HostCommand::Editor(Command::SetDirty { tab, dirty }));
                         }
@@ -1581,6 +1609,13 @@ impl NativeApplication {
                         self.editor_state.refused.insert(path);
                     }
                     Err(error) => {
+                        let loaded = self.files.get(&path).map(|file| file.id);
+                        if let (Some(document), Some(project)) = (loaded, &tab_project) {
+                            self.editor_state.draft_homes.give_up(document, project);
+                            self.failure_log
+                                .warn(format!("native tab draft was not read: {:?}", error.kind()));
+                            return;
+                        }
                         self.editor_state.refused.remove(&path);
                         self.editor_state.failed.insert(path, error);
                     }
@@ -1641,6 +1676,18 @@ impl NativeApplication {
                         for tab in tabs {
                             self.editor_state.restore_notices.remove(&tab);
                             self.submit(HostCommand::Editor(Command::SetDirty { tab, dirty }));
+                        }
+                        let is_own_draft_left = self
+                            .editor_state
+                            .pending_tab_close
+                            .as_ref()
+                            .and_then(|pending| self.file_tab_document(&pending.tab.id))
+                            .is_some_and(|(shown, project, _)| {
+                                shown == document
+                                    && self.editor_state.draft_homes.is_held(document, &project)
+                            });
+                        if clean && is_own_draft_left {
+                            self.abandon_document_close(document);
                         }
                         if let Some(pending) = self.editor_state.pending_tab_close.as_mut()
                             && matches!(pending.phase, TabClosePhase::Saving(Some(id)) if id == document)
@@ -2236,6 +2283,7 @@ impl NativeApplication {
                 path,
                 snapshot: prepared.snapshot,
                 epoch,
+                drafts: self.draft_projects(document),
             })
         } else if let Some(command) = command {
             command
@@ -3988,6 +4036,13 @@ impl NativeApplication {
                             .map(|(path, file)| (path.clone(), file.id))
                             .collect();
                         crate::workspace_rename::prepare_documents(&self.store, &event.from, &paths)
+                            .map(|mut documents| {
+                                for document in &mut documents {
+                                    document.draft_projects =
+                                        Some(self.draft_projects(document.snapshot.id));
+                                }
+                                documents
+                            })
                     };
                     if let Ok(documents) = &result {
                         self.editor_state.workspace_activity = Some(event.activity);
@@ -4825,6 +4880,7 @@ impl NativeApplication {
                 self.editor_state.pending_dirty.remove(&tab);
                 continue;
             }
+            let dirty = dirty || self.is_tab_draft_held(&tab);
             let result = self
                 .bridge
                 .as_ref()
@@ -4918,9 +4974,8 @@ impl NativeApplication {
         if let TabKind::File { path } = &tab.kind {
             self.editor_state.missing_drafts.contains_key(path)
                 || self
-                    .files
-                    .get(path)
-                    .and_then(|file| self.store.documents().snapshot(file.id).ok())
+                    .tab_document(&tab.id, path)
+                    .and_then(|document| self.store.documents().snapshot(document).ok())
                     .map(|doc| doc.dirty)
                     .unwrap_or(tab.dirty)
         } else if matches!(tab.kind, TabKind::Untitled { .. }) {
@@ -5126,6 +5181,11 @@ impl NativeApplication {
             self.store.detach_view(view).map_err(editor_error)?;
         }
         if closed.has_remaining_file {
+            if !self.has_file_tab(&closed.project, document) {
+                self.editor_state
+                    .draft_homes
+                    .forget_tabs(document, &closed.project);
+            }
             return Ok(());
         }
         if closed.discarded {
@@ -5153,6 +5213,7 @@ impl NativeApplication {
 
     fn forget_file_document(&mut self, document: DocumentId) {
         self.files.retain(|_, file| file.id != document);
+        self.editor_state.draft_homes.forget_document(document);
         self.editor_state.persistence.settled(document);
         self.editor_state.last_edited_views.remove(&document);
         self.editor_state.lsp_diagnostics.remove_document(document);
@@ -5348,8 +5409,7 @@ impl NativeApplication {
                 }
                 let result = match &tab.kind {
                     TabKind::File { path } => {
-                        if let Some(document) = self.files.get(path) {
-                            let id = document.id;
+                        if let Some(id) = self.tab_document(&tab.id, path) {
                             self.store
                                 .save_snapshot(id)
                                 .map_err(crate::toast::save_error)
@@ -5785,7 +5845,10 @@ impl NativeApplication {
         let documents = self
             .files
             .values()
-            .filter(|file| file.project.as_ref() == Some(project))
+            .filter(|file| {
+                file.project.as_ref() == Some(project)
+                    || self.editor_state.draft_homes.has_project(file.id, project)
+            })
             .map(|file| file.id)
             .chain(
                 self.untitled
@@ -5807,7 +5870,9 @@ impl NativeApplication {
                     self.report(&editor_error(error));
                 }
             }
-            if self.store.views().for_document(document).next().is_some() {
+            let is_undrafted = self.is_unsaved_document(document)
+                && !self.draft_projects(document).contains(project);
+            if is_undrafted || self.store.views().for_document(document).next().is_some() {
                 let owners = self
                     .files
                     .iter()
@@ -5843,6 +5908,7 @@ impl NativeApplication {
             self.untitled.retain(|_, draft| draft.id != document);
             self.forget_file_document(document);
         }
+        self.editor_state.draft_homes.forget_project(project);
     }
 
     /// Drops what the project's file tabs last failed to read, and what no tab shows any more, so
@@ -5867,11 +5933,14 @@ impl NativeApplication {
     /// Every unsaved document a project can keep a draft of. Files outside every project have no
     /// draft; [`NativeApplication::unsaved_outside_files`] asks about those instead.
     pub(crate) fn drafts(&self) -> Vec<Draft> {
-        let files = self.unsaved_files().into_iter().filter_map(|file| {
-            Some(Draft {
-                project: file.project?,
-                target: DraftTarget::File(file.path),
-                content: self.unsaved_text(file.document)?,
+        let files = self.unsaved_files().into_iter().flat_map(|file| {
+            let content = self.unsaved_text(file.document);
+            file.projects.into_iter().filter_map(move |project| {
+                Some(Draft {
+                    project,
+                    target: DraftTarget::File(file.path.clone()),
+                    content: content.clone()?,
+                })
             })
         });
         let untitled = self.untitled.iter().filter_map(|(tab, document)| {
@@ -5884,10 +5953,11 @@ impl NativeApplication {
         files.chain(untitled).collect()
     }
 
-    /// The unsaved files no project owns, which a closing app would lose, in path order.
+    /// The unsaved files no project keeps a draft of, which a closing app would lose, in path
+    /// order: files outside every project, and files whose project still keeps an older draft.
     pub(crate) fn unsaved_outside_files(&self) -> Vec<UnsavedFile> {
         let mut files = self.unsaved_files();
-        files.retain(|file| file.project.is_none());
+        files.retain(|file| file.projects.is_empty());
         files.sort_unstable_by(|left, right| left.path.cmp(&right.path));
         files
     }
@@ -5896,9 +5966,14 @@ impl NativeApplication {
         let mut seen = HashSet::new();
         self.files
             .iter()
-            .map(|(path, file)| (file.id, path.clone(), file.project.clone()))
-            .chain(self.editor_state.peek_models.files())
-            .filter(|(document, _, _)| {
+            .map(|(path, file)| (file.id, path.clone()))
+            .chain(
+                self.editor_state
+                    .peek_models
+                    .files()
+                    .map(|(document, path, _)| (document, path)),
+            )
+            .filter(|(document, _)| {
                 seen.insert(*document)
                     && self
                         .store
@@ -5906,10 +5981,10 @@ impl NativeApplication {
                         .snapshot(*document)
                         .is_ok_and(|snapshot| snapshot.dirty)
             })
-            .map(|(document, path, project)| UnsavedFile {
+            .map(|(document, path)| UnsavedFile {
                 document,
                 path,
-                project,
+                projects: self.draft_projects(document),
             })
             .collect()
     }
@@ -6130,17 +6205,195 @@ impl NativeApplication {
     }
 
     pub(crate) fn draft_project(&self, document: DocumentId) -> Option<ProjectId> {
-        self.files
+        self.draft_projects(document).into_iter().next()
+    }
+
+    pub(crate) fn draft_projects(&self, document: DocumentId) -> Vec<ProjectId> {
+        self.untitled
             .values()
-            .find(|file| file.id == document)
-            .and_then(|file| file.project.clone())
-            .or_else(|| {
-                self.untitled
-                    .values()
-                    .find(|draft| draft.id == document)
-                    .map(|draft| draft.project.clone())
+            .find(|draft| draft.id == document)
+            .map_or_else(
+                || self.editor_state.draft_homes.of(document),
+                |draft| vec![draft.project.clone()],
+            )
+    }
+
+    fn is_unsaved_document(&self, document: DocumentId) -> bool {
+        self.store
+            .documents()
+            .snapshot(document)
+            .is_ok_and(|snapshot| snapshot.dirty)
+    }
+
+    fn tab_project(&self, tab: &TabId) -> Option<ProjectId> {
+        self.services
+            .state
+            .layouts
+            .read()
+            .iter()
+            .find(|(_, layout)| {
+                taide_layout::service::all_roots(layout)
+                    .any(|root| taide_layout::service::find_tab(root, tab).is_some())
             })
-            .or_else(|| self.editor_state.peek_models.project(document))
+            .map(|(project, _)| project.clone())
+    }
+
+    fn tab_document(&self, tab: &TabId, path: &str) -> Option<DocumentId> {
+        let document = self.files.get(path)?.id;
+        let is_waiting = !self.is_unsaved_document(document)
+            && self.tab_project(tab).is_some_and(|project| {
+                let homes = &self.editor_state.draft_homes;
+                homes.is_due(document, &project, || false) || homes.is_held(document, &project)
+            });
+        (!is_waiting).then_some(document)
+    }
+
+    fn file_tab_document(&self, tab: &TabId) -> Option<(DocumentId, ProjectId, bool)> {
+        let layouts = self.services.state.layouts.read();
+        layouts.iter().find_map(|(project, layout)| {
+            let tab = taide_layout::service::all_roots(layout)
+                .flat_map(crate::tabs::tabs_in)
+                .find(|candidate| &candidate.id == tab)?;
+            let TabKind::File { path } = &tab.kind else {
+                return None;
+            };
+            Some((self.files.get(path)?.id, project.clone(), tab.dirty))
+        })
+    }
+
+    fn is_tab_draft_held(&self, tab: &TabId) -> bool {
+        let is_closing = self
+            .editor_state
+            .pending_tab_close
+            .as_ref()
+            .is_some_and(|pending| &pending.tab.id == tab);
+        !is_closing
+            && self
+                .file_tab_document(tab)
+                .is_some_and(|(document, project, is_dirty)| {
+                    let homes = &self.editor_state.draft_homes;
+                    homes.is_held(document, &project)
+                        || is_dirty && !homes.has_project(document, &project)
+                })
+    }
+
+    fn settle_saved_draft(&mut self, tab: &TabId) {
+        if let Some((document, project, _)) = self.file_tab_document(tab) {
+            let home = Some(project.clone());
+            self.editor_state.draft_homes.keep(document, &project, home);
+        }
+    }
+
+    fn has_file_tab(&self, project: &ProjectId, document: DocumentId) -> bool {
+        self.services
+            .state
+            .layouts
+            .read()
+            .get(project)
+            .into_iter()
+            .flat_map(taide_layout::service::all_roots)
+            .flat_map(crate::tabs::tabs_in)
+            .any(|tab| {
+                matches!(&tab.kind, TabKind::File { path }
+                    if self.files.get(path).is_some_and(|file| file.id == document))
+            })
+    }
+
+    fn mark_unrestored_draft(&mut self, document: DocumentId, project: &ProjectId) {
+        let tabs = self
+            .controller
+            .snapshot()
+            .layouts
+            .get(project)
+            .into_iter()
+            .flat_map(taide_layout::service::all_roots)
+            .flat_map(crate::tabs::tabs_in)
+            .filter(|tab| {
+                matches!(&tab.kind, TabKind::File { path }
+                    if self.files.get(path).is_some_and(|file| file.id == document))
+            })
+            .map(|tab| tab.id.clone())
+            .collect::<Vec<_>>();
+        for tab in tabs {
+            self.submit(HostCommand::Editor(Command::SetDirty { tab, dirty: true }));
+        }
+    }
+
+    fn prepare_tab_draft(
+        &self,
+        prepared: PreparedDocument,
+        project: Option<&ProjectId>,
+    ) -> PreparedDocument {
+        let prepared = match project {
+            Some(project) => prepared.for_project(project),
+            None => prepared,
+        };
+        let key = taide_native_editor::document::DocumentKey::File(prepared.canonical().to_owned());
+        let is_kept = self
+            .store
+            .documents()
+            .find(&key)
+            .zip(prepared.home())
+            .is_some_and(|(document, home)| self.draft_projects(document).contains(home));
+        if is_kept {
+            return prepared;
+        }
+        prepared.restoring_open_document()
+    }
+
+    fn settle_tab_draft(
+        &mut self,
+        project: &ProjectId,
+        committed: &taide_native_ui::document_admission::CommittedDocument,
+    ) {
+        let document = committed.document;
+        if committed.is_draft_held {
+            self.editor_state.draft_homes.hold(document, project);
+            return;
+        }
+        self.editor_state
+            .draft_homes
+            .keep(document, project, committed.home.clone());
+        if committed.home.is_some()
+            && committed.restored_conflict.is_none()
+            && let Ok(snapshot) = self.store.documents().snapshot(document)
+            && snapshot.dirty
+        {
+            self.editor_state.persistence.request_mirror(
+                document,
+                snapshot.revision,
+                Instant::now(),
+            );
+        }
+    }
+
+    pub(crate) fn find_peek_drafts(&mut self) {
+        let unknown = self
+            .editor_state
+            .peek_models
+            .files()
+            .filter_map(|(document, path, project)| Some((document, path, project?)))
+            .filter(|(document, _, project)| {
+                !self
+                    .editor_state
+                    .draft_homes
+                    .has_project(*document, project)
+            })
+            .collect::<Vec<_>>();
+        for (document, path, project) in unknown {
+            match taide_file::service::has_mirror(
+                &self.services.state.paths,
+                &project,
+                std::path::Path::new(&path),
+            ) {
+                Ok(false) => {
+                    self.editor_state
+                        .draft_homes
+                        .keep(document, &project, Some(project.clone()))
+                }
+                Ok(true) | Err(_) => self.editor_state.draft_homes.hold(document, &project),
+            }
+        }
     }
 
     /// Whether `document` holds unsaved work of a project whose folder is gone. Its text and its
@@ -6150,7 +6403,7 @@ impl NativeApplication {
             .documents()
             .snapshot(document)
             .is_ok_and(|snapshot| snapshot.dirty)
-            && self.draft_project(document).is_some_and(|project| {
+            && self.draft_projects(document).into_iter().any(|project| {
                 taide_infra::root_guard::project_root(
                     &self.services.state.projects.read(),
                     &project,
@@ -6252,13 +6505,12 @@ impl NativeApplication {
                     .persistence
                     .disable_auto_save(due.document);
             }
-            if due.mirror
-                && let Some(project) = self.draft_project(due.document)
-            {
+            let projects = self.draft_projects(due.document);
+            if due.mirror && !projects.is_empty() {
                 match self.store.documents().snapshot(due.document) {
                     Ok(snapshot) => {
                         if let Some(job) =
-                            self.editor_state.persistence.mirror_job(snapshot, project)
+                            self.editor_state.persistence.mirror_job(snapshot, projects)
                         {
                             if !self.submit(HostCommand::Editor(Command::MirrorDraft(job.clone())))
                             {
@@ -6760,11 +7012,14 @@ impl NativeApplication {
         self.editor_state
             .editor_completion
             .prepare_images(&self.store, context, &self.services);
-        self.editor_state.peek_models.sweep(
+        let disposed = self.editor_state.peek_models.sweep(
             &mut self.store,
             &self.editor_state.editor_locations.preview_views(),
             Instant::now(),
         );
+        for document in disposed {
+            self.editor_state.draft_homes.forget_document(document);
+        }
         if let Some(delay) = self.editor_state.peek_models.next_expiry(Instant::now()) {
             context.request_repaint_after(delay);
         }
@@ -7023,14 +7278,23 @@ impl EditorSurfaces for AppSurfaces<'_> {
             });
             return;
         }
-        let Some(document) = self.files.get(path) else {
-            if !self.loading.contains(path) {
-                self.load_files.push((path.clone(), tab.id.clone()));
-            }
+        let document = self.files.get(path).map(|file| file.id);
+        let is_dirty = document.is_some_and(|document| {
+            self.store
+                .documents()
+                .snapshot(document)
+                .is_ok_and(|snapshot| snapshot.dirty)
+        });
+        let is_draft_due = document
+            .is_some_and(|document| self.draft_homes.is_due(document, project, || is_dirty));
+        if (document.is_none() || is_draft_due) && !self.loading.contains(path) {
+            self.load_files.push((path.clone(), tab.id.clone()));
+        }
+        let Some(document) = document.filter(|_| is_dirty || !is_draft_due) else {
             self.area_stage().paint(ui, rect, |_| ());
             return;
         };
-        self.show_document(ui, pane, tab, document.id, Some(path), intents);
+        self.show_document(ui, pane, tab, document, Some(path), intents);
     }
     fn tab_icon(
         &mut self,

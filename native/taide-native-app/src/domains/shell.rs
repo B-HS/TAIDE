@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -1138,8 +1139,10 @@ impl NativeApplication {
         let documents: Vec<_> = self
             .files
             .values()
-            .filter(|file| file.project.as_ref() == Some(&project))
             .map(|file| file.id)
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .filter(|document| self.draft_projects(*document).contains(&project))
             .chain(
                 self.untitled
                     .values()
@@ -1151,10 +1154,11 @@ impl NativeApplication {
             let Ok(snapshot) = self.store.documents().snapshot(document) else {
                 continue;
             };
+            let projects = self.draft_projects(document);
             if let Some(job) = self
                 .editor_state
                 .persistence
-                .closing_mirror_job(snapshot, project.clone())
+                .closing_mirror_job(snapshot, projects)
             {
                 if !self.submit(HostCommand::Editor(
                     crate::domains::editor::Command::MirrorDraft(job.clone()),
@@ -1202,6 +1206,7 @@ impl NativeApplication {
                     .ok()
                     .map(|(owner, _)| owner)
             });
+        self.find_peek_drafts();
     }
 
     /// Queues the launch's own external-open request for the first tick, as the original drains the
@@ -1788,7 +1793,8 @@ impl NativeApplication {
         drop(layouts);
         let mut undrafted = Vec::new();
         for (tab, document) in documents {
-            let Some(project) = self.draft_project(document) else {
+            let projects = self.draft_projects(document);
+            if projects.is_empty() {
                 undrafted.extend(
                     self.store
                         .documents()
@@ -1797,9 +1803,9 @@ impl NativeApplication {
                         .then_some(tab),
                 );
                 continue;
-            };
+            }
             if let Ok(snapshot) = self.store.documents().snapshot(document)
-                && let Some(job) = self.editor_state.persistence.mirror_job(snapshot, project)
+                && let Some(job) = self.editor_state.persistence.mirror_job(snapshot, projects)
                 && self.submit(HostCommand::Editor(
                     crate::domains::editor::Command::MirrorDraft(job.clone()),
                 ))
@@ -1880,6 +1886,9 @@ mod layout_autosave_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-lifecycle-parity-tests.rs"]
 mod lifecycle_parity_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-missing-draft-adoption-tests.rs"]
+mod missing_draft_adoption_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-modal-backdrop-tests.rs"]
 mod modal_backdrop_tests;

@@ -268,7 +268,7 @@ fn settle_snapshot(application: &mut NativeApplication, context: &egui::Context)
     }
 }
 
-fn choose_rail_menu(
+pub(super) fn choose_rail_menu(
     application: &mut NativeApplication,
     context: &egui::Context,
     project: &str,
@@ -1551,7 +1551,13 @@ fn is_open_at(application: &NativeApplication, root: &std::path::Path) -> bool {
         .any(|project| std::path::Path::new(&project.root) == root)
 }
 
-fn write_recent(state: &AppState, id: &ProjectId, root: &std::path::Path, name: &str, at: f64) {
+pub(super) fn write_recent(
+    state: &AppState,
+    id: &ProjectId,
+    root: &std::path::Path,
+    name: &str,
+    at: f64,
+) {
     let file = state.paths.project_file(id);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let project = Project {

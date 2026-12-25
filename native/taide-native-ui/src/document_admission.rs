@@ -2,7 +2,10 @@ use std::time::UNIX_EPOCH;
 
 use taide_infra::root_guard;
 use taide_model::error::{AppError, AppResult};
-use taide_native_editor::document::{DiskChoice, DocumentId, EditorError};
+use taide_model::file::MirrorEntry;
+use taide_model::ids::ProjectId;
+use taide_model::project::Project;
+use taide_native_editor::document::{DiskChoice, DocumentId, DocumentKey, EditorError};
 use taide_native_editor::store::EditorStore;
 use taide_runtime::native_file_actions::NativeOpenedFile;
 use taide_runtime::{AppState, TaskOperationLease, TaskSupervisor};
@@ -13,12 +16,23 @@ pub struct PreparedDocument {
     state: AppState,
     operation: TaskOperationLease,
     guard: OwnedMutexGuard<()>,
-    mirror: Option<taide_model::file::MirrorEntry>,
+    drafts: Vec<ProjectDraft>,
+    home: Option<ProjectId>,
+    restores_open_document: bool,
+}
+
+struct ProjectDraft {
+    project: ProjectId,
+    mirror: AppResult<Option<MirrorEntry>>,
 }
 
 pub struct CommittedDocument {
     pub document: DocumentId,
     pub restored_conflict: Option<bool>,
+    /// The project keeping drafts of the document for the tab that opened it.
+    pub home: Option<ProjectId>,
+    /// Whether `home` keeps an older draft that the document's unsaved edits left on disk.
+    pub is_draft_held: bool,
 }
 
 pub enum CommittedFile {
@@ -29,12 +43,48 @@ pub enum CommittedFile {
 pub struct CommittedDiskChoice {
     pub document: DocumentId,
     pub canonical: std::path::PathBuf,
-    pub project: Option<taide_model::ids::ProjectId>,
-    pub mirror: Option<taide_model::file::MirrorEntry>,
+    /// The draft of the file each open project containing it keeps.
+    pub drafts: Vec<(ProjectId, Option<MirrorEntry>)>,
     pub dirty: bool,
 }
 
 impl PreparedDocument {
+    /// Reads and keeps drafts under `project`, whose tab opens the file, when the file lies inside
+    /// it. Without this they belong to the innermost open project containing the file.
+    pub fn for_project(mut self, project: &ProjectId) -> Self {
+        if self.drafts.iter().any(|draft| &draft.project == project) {
+            self.home = Some(project.clone());
+        }
+        self
+    }
+
+    pub fn canonical(&self) -> &std::path::Path {
+        &self.opened.canonical_path
+    }
+
+    pub fn home(&self) -> Option<&ProjectId> {
+        self.home.as_ref()
+    }
+
+    /// Also restores the draft at home into a document that is open already, for a caller that
+    /// knows the document does not carry that draft yet, as when a definition preview read the file
+    /// from disk first.
+    pub fn restoring_open_document(mut self) -> Self {
+        self.restores_open_document = true;
+        self
+    }
+
+    fn take_mirror(&mut self) -> AppResult<Option<MirrorEntry>> {
+        let Some(index) = self
+            .drafts
+            .iter()
+            .position(|draft| Some(&draft.project) == self.home.as_ref())
+        else {
+            return Ok(None);
+        };
+        self.drafts.swap_remove(index).mirror
+    }
+
     pub fn commit_file(self, store: &mut EditorStore) -> AppResult<CommittedFile> {
         if self.opened.file.tier != taide_model::file::FileSizeTier::Refused {
             return self.commit_with_notice(store).map(CommittedFile::Document);
@@ -116,8 +166,11 @@ impl PreparedDocument {
         Ok(CommittedDiskChoice {
             document,
             canonical: self.opened.canonical_path,
-            project: self.opened.project_id,
-            mirror: self.mirror,
+            drafts: self
+                .drafts
+                .into_iter()
+                .filter_map(|draft| Some((draft.project, draft.mirror.ok()?)))
+                .collect(),
             dirty,
         })
     }
@@ -125,37 +178,79 @@ impl PreparedDocument {
         Ok(self.commit_with_notice(store)?.document)
     }
 
-    pub fn commit_with_notice(self, store: &mut EditorStore) -> AppResult<CommittedDocument> {
+    /// Admits the file and restores the draft at home into it. A document that is open already stays
+    /// as it is unless [`Self::restoring_open_document`] asked for its draft, and even then the
+    /// edits it holds stay and leave that draft on disk.
+    pub fn commit_with_notice(mut self, store: &mut EditorStore) -> AppResult<CommittedDocument> {
+        let mirror = self.take_mirror()?;
+        let home = self.home.take();
         let _operation = self.operation;
         let _guard = self.guard;
         if self.state.is_shutting_down() {
             return Err(admission_stopped());
         }
-        let existed = store
+        let existing = store
             .documents()
-            .find(&taide_native_editor::document::DocumentKey::File(
-                self.opened.canonical_path.clone(),
-            ))
-            .is_some();
-        let restored_conflict = (!existed)
-            .then_some(self.mirror.as_ref().map(|mirror| mirror.conflict))
-            .flatten();
+            .find(&DocumentKey::File(self.opened.canonical_path.clone()));
+        let restored = mirror
+            .as_ref()
+            .filter(|_| existing.is_none() || self.restores_open_document)
+            .map(|mirror| mirror.conflict);
+        if let (Some(document), Some(mirror), true) =
+            (existing, &mirror, self.restores_open_document)
+        {
+            let current = store
+                .documents()
+                .snapshot(document)
+                .map_err(admission_error)?;
+            if current.dirty {
+                return Ok(CommittedDocument {
+                    document,
+                    restored_conflict: None,
+                    home,
+                    is_draft_held: current.file_text() != mirror.content,
+                });
+            }
+            store
+                .observe_file(document, &self.opened.canonical_path, self.opened.file)
+                .map_err(admission_error)?;
+            let revision = store
+                .documents()
+                .snapshot(document)
+                .map_err(admission_error)?
+                .revision;
+            let is_restored = store
+                .restore_file_draft_if_unchanged(document, revision, &mirror.content)
+                .map_err(admission_error)?;
+            return Ok(CommittedDocument {
+                document,
+                restored_conflict: restored.filter(|_| is_restored),
+                home,
+                is_draft_held: !is_restored,
+            });
+        }
         let document = store
             .open_file_with_draft(
                 self.opened.canonical_path,
                 self.opened.file,
-                self.mirror.as_ref().map(|mirror| mirror.content.as_str()),
+                mirror.as_ref().map(|mirror| mirror.content.as_str()),
             )
-            .map_err(|error| match error {
-                EditorError::Refused | EditorError::ReadOnly => {
-                    AppError::Forbidden(format!("native document policy: {error:?}"))
-                }
-                _ => AppError::Internal(format!("native document admission: {error:?}")),
-            })?;
+            .map_err(admission_error)?;
         Ok(CommittedDocument {
             document,
-            restored_conflict,
+            restored_conflict: restored,
+            home,
+            is_draft_held: false,
         })
+    }
+}
+
+fn admission_error(error: EditorError) -> AppError {
+    match error {
+        EditorError::Refused | EditorError::ReadOnly => {
+            AppError::Forbidden(format!("native document policy: {error:?}"))
+        }
+        _ => AppError::Internal(format!("native document admission: {error:?}")),
     }
 }
 
@@ -199,31 +294,51 @@ pub async fn prepare_opened_document(
                     "file changed before native document admission".into(),
                 ));
             }
-            let mut mirror = None;
-            if let Some(project) = &opened.project_id {
-                let root = root_guard::project_root(&projects, project)?;
-                for entry in taide_file::service::list_mirrors(&state.paths, project)? {
-                    if root_guard::ensure_within_root(&root, std::path::Path::new(&entry.path))
+            let drafts = projects
+                .values()
+                .filter(|project| {
+                    root_guard::ensure_within_root(std::path::Path::new(&project.root), &canonical)
                         .is_ok_and(|path| path == canonical)
-                    {
-                        if mirror.is_some() {
-                            return Err(AppError::Forbidden(
-                                "multiple native mirrors name the same canonical document".into(),
-                            ));
-                        }
-                        mirror = Some(entry);
-                    }
-                }
-            }
+                })
+                .map(|project| ProjectDraft {
+                    project: project.id.clone(),
+                    mirror: project_mirror(&state, project, &canonical),
+                })
+                .collect();
+            let home = opened.project_id.clone();
             Ok(PreparedDocument {
                 opened,
                 state,
                 operation,
                 guard,
-                mirror,
+                drafts,
+                home,
+                restores_open_document: false,
             })
         })
         .await
+}
+
+fn project_mirror(
+    state: &AppState,
+    project: &Project,
+    canonical: &std::path::Path,
+) -> AppResult<Option<MirrorEntry>> {
+    let root = std::path::Path::new(&project.root);
+    let mut mirror = None;
+    for entry in taide_file::service::list_mirrors(&state.paths, &project.id)? {
+        if root_guard::ensure_within_root(root, std::path::Path::new(&entry.path))
+            .is_ok_and(|path| path == canonical)
+        {
+            if mirror.is_some() {
+                return Err(AppError::Forbidden(
+                    "multiple native mirrors name the same canonical document".into(),
+                ));
+            }
+            mirror = Some(entry);
+        }
+    }
+    Ok(mirror)
 }
 
 fn admission_stopped() -> AppError {

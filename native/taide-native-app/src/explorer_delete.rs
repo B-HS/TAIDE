@@ -98,6 +98,7 @@ pub async fn apply(
                 &requested,
                 &snapshots,
                 &layouts,
+                |_, _| true,
             )?;
             taide_file::service::delete_entry(work_services.state.trash.as_ref(), &requested)?;
             work_services.state.self_writes.mark(&requested);

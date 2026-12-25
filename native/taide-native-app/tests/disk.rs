@@ -421,7 +421,7 @@ fn 실제_host의_충돌_선택은_공유_layout_stale_초안과_mirror_버전�
                 &fixture.services,
                 fixture.project.clone(),
                 viewed.canonical.clone(),
-                viewed.mirror,
+                viewed.drafts.into_iter().next().unwrap().1,
             )
             .await
             .unwrap();
