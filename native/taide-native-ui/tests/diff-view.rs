@@ -576,7 +576,7 @@ fn 찾기_창은_양쪽에_같은_빈_띠를_두어_줄과_채움_띠와_스테�
         assert_eq!(fixture.press(lane).lane_press, Some(3..=3));
 
         let find = &mut fixture.finds.as_mut().unwrap()[1];
-        find.search = "one".into();
+        find.search = "five".into();
         find.options.match_case = true;
         let (opened, painted) = fixture.run_find(FindCommand::Next);
         let finds = fixture.finds.as_ref().unwrap();
