@@ -1,3 +1,4 @@
+use crate::editor_pointer::PointerReveal;
 use egui::{Event, MouseWheelUnit, TouchPhase, Ui, Vec2};
 use taide_native_editor::document::DocumentId;
 
@@ -124,6 +125,9 @@ pub(crate) struct ScrollState {
     pub(crate) reveal_from: Option<Vec2>,
     pub(crate) immediate_reveal: Option<usize>,
     pub(crate) by_key: bool,
+    pub(crate) by_cursor_key: bool,
+    pub(crate) by_select_all: bool,
+    pub(crate) pointer_reveal: Option<PointerReveal>,
     touchpad: bool,
 }
 

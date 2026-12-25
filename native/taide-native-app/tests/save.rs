@@ -248,6 +248,7 @@ fn 실제_저장은_editorconfig_자동_커서_보호_수동_정리와_늦은_�
                         path: path.clone(),
                         snapshot: prepared.snapshot,
                         epoch: epoch.clone(),
+                        drafts: Vec::new(),
                     },
                 ))
                 .unwrap();
@@ -313,6 +314,7 @@ fn 실제_저장은_editorconfig_자동_커서_보호_수동_정리와_늦은_�
                         path: path.clone(),
                         snapshot: prepared.snapshot,
                         epoch: DraftEpoch::default(),
+                        drafts: Vec::new(),
                     },
                 ))
                 .unwrap();
@@ -403,6 +405,7 @@ fn 실제_저장은_기존_파일의_실행_권한_비트를_그대로_둔다() 
                         path: path.clone(),
                         snapshot: prepared.snapshot,
                         epoch: DraftEpoch::default(),
+                        drafts: Vec::new(),
                     },
                 ))
                 .unwrap();

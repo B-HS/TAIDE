@@ -758,6 +758,51 @@ fn pointer(point: egui::Pos2, pressed: bool, modifiers: Modifiers) -> Event {
     }
 }
 
+#[test]
+fn 참조_peek의_빈_곳을_누르고_끌어도_본문은_누름과_이어_친_글자를_받지_않고_목록이_초점을_받는다() {
+    const INSET: f32 = 4.0;
+    const DRAG: Vec2 = vec2(0.0, -40.0);
+    for place in ["location-tree", "header"] {
+        let mut f = Fixture::new(false);
+        f.frame(Vec::new(), None);
+        let source = f.text(f.source);
+        let selection = f.store.views().get(f.source).unwrap().selection.clone();
+        let tree = f.response("location-tree").unwrap();
+        let point = if place == "header" {
+            f.shown("location-close").left_center() - vec2(INSET, 0.0)
+        } else {
+            tree.rect.right_bottom() - vec2(INSET, 4.0 * INSET)
+        };
+        f.context
+            .memory_mut(|memory| memory.request_focus(f.body.unwrap()));
+        f.frame(vec![Event::PointerMoved(point)], None);
+        f.frame(vec![pointer(point, true, Modifiers::NONE)], None);
+        f.frame(vec![Event::PointerMoved(point + DRAG)], None);
+        f.frame(vec![pointer(point + DRAG, false, Modifiers::NONE)], None);
+        assert_eq!(
+            f.context.memory(|memory| memory.focused()),
+            Some(tree.id),
+            "{place}"
+        );
+        f.frame(vec![Event::Text("zz".into())], None);
+        assert_eq!(f.text(f.source), source, "{place}");
+        assert_eq!(
+            f.store.views().get(f.source).unwrap().selection,
+            selection,
+            "{place}"
+        );
+        f.frame(vec![key(Key::ArrowDown, Modifiers::NONE)], None);
+        assert_eq!(
+            f.provider.widget.as_ref().unwrap().selected,
+            Some(1),
+            "{place}"
+        );
+        f.frame(vec![key(Key::Enter, Modifiers::NONE)], None);
+        assert_eq!(f.text(f.source), source, "{place}");
+        assert!(!f.provider.opened.is_empty(), "{place}");
+    }
+}
+
 fn sticky_point(fixture: &mut Fixture, geometry: &EditorGeometry) -> egui::Pos2 {
     let width = fixture.context.fonts_mut(|fonts| {
         fonts

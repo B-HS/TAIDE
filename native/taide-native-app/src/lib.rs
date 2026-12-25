@@ -37,6 +37,8 @@ mod command_palette;
 pub mod command_registry;
 pub mod delete_dialog;
 pub mod diagnostics;
+#[path = "draft-homes.rs"]
+mod draft_homes;
 #[path = "editor-ai-completion.rs"]
 mod editor_ai_completion;
 #[path = "editor-ai-edit.rs"]

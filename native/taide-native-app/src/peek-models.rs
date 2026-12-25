@@ -102,12 +102,6 @@ impl Models {
         }
     }
 
-    pub(crate) fn project(&self, document: DocumentId) -> Option<taide_model::ids::ProjectId> {
-        self.owned
-            .get(&document)
-            .and_then(|cached| cached.project.clone())
-    }
-
     /// The cached file documents with their paths and owning projects.
     pub(crate) fn files(
         &self,

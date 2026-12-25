@@ -18,13 +18,23 @@ pub struct IdeSaveFile(pub fn(&AppState, &Path, &str) -> AppResult<()>);
 pub fn save_file_within_open_projects(state: &AppState, path: &Path, content: &str) -> AppResult<()> {
     let projects = state.projects.read().clone();
     let (project_id, resolved) = root_guard::resolve_owning_project_or_cli_opened(&projects, &state.cli_opened_paths.read(), path)?;
+    save_file_and_clear_mirrors(state, &resolved, content, project_id.as_slice())
+}
 
-    persist::write_atomic_preserving_mode(&resolved, content.as_bytes())?;
-    state.self_writes.mark(&resolved);
-    match project_id {
-        Some(project_id) => clear_mirror(&state.paths, &project_id, &resolved),
-        None => Ok(()),
-    }
+/// [`save_file_within_open_projects`] that clears the hot-exit mirrors of `drafts` instead of the
+/// owning project's, for a caller that knows which projects' drafts the saved text replaces.
+pub fn save_file_replacing_drafts(state: &AppState, path: &Path, content: &str, drafts: &[ProjectId]) -> AppResult<()> {
+    let projects = state.projects.read().clone();
+    let (_, resolved) = root_guard::resolve_owning_project_or_cli_opened(&projects, &state.cli_opened_paths.read(), path)?;
+    save_file_and_clear_mirrors(state, &resolved, content, drafts)
+}
+
+fn save_file_and_clear_mirrors(state: &AppState, resolved: &Path, content: &str, drafts: &[ProjectId]) -> AppResult<()> {
+    persist::write_atomic_preserving_mode(resolved, content.as_bytes())?;
+    state.self_writes.mark(resolved);
+    drafts
+        .iter()
+        .try_for_each(|project_id| clear_mirror(&state.paths, project_id, resolved))
 }
 
 fn file_shutdown_error() -> AppError {
@@ -74,6 +84,21 @@ pub async fn file_save(state: &AppState, tasks: &TaskSupervisor, path: String, c
     run_guarded_file_worker(state, tasks, "file-save", |state| {
         let shared_state = state.clone();
         Ok(move || save_file_within_open_projects(&shared_state, Path::new(&path), &content))
+    })
+    .await
+}
+
+/// [`file_save`] that clears the hot-exit mirror of `draft` instead of the owning project's.
+pub async fn file_save_replacing_draft(
+    state: &AppState,
+    tasks: &TaskSupervisor,
+    path: String,
+    content: String,
+    draft: ProjectId,
+) -> AppResult<()> {
+    run_guarded_file_worker(state, tasks, "file-save", |state| {
+        let shared_state = state.clone();
+        Ok(move || save_file_replacing_drafts(&shared_state, Path::new(&path), &content, &[draft]))
     })
     .await
 }

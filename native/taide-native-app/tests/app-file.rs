@@ -188,7 +188,7 @@ async fn native_app_file_read는_실제_fallback_override와_owner_폐기_문서
         assert!(store.documents().snapshot(document).unwrap().dirty);
         let job = MirrorJob {
             snapshot: store.documents().snapshot(document).unwrap(),
-            project: fixture.owner.project.clone(),
+            projects: vec![fixture.owner.project.clone()],
             epoch: DraftEpoch::default(),
         };
         assert!(write_mirror(&fixture.services, job).await.is_err());

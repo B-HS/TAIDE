@@ -7,7 +7,7 @@ use std::time::Duration;
 use egui::os::OperatingSystem;
 use egui::{
     Align2, Color32, Event, FontFamily, FontId, Id, ImeEvent, Key, Modifiers, Painter,
-    PointerButton, Pos2, Rect, Response, Sense, Ui, Vec2, pos2, vec2,
+    PointerButton, Pos2, Rangef, Rect, Response, Sense, Ui, Vec2, pos2, vec2,
 };
 use taide_native_editor::auto_closing::AutoClosedPairs;
 use taide_native_editor::decoration::DecorationLayer;
@@ -32,18 +32,21 @@ use taide_native_editor::language_typing::{
 use taide_native_editor::line_tokens::{LineTokens, TokenStyleTable};
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::{
-    Composition, ScrollPosition, Selection, SelectionSet, ViewId, ViewState, WrapAffinities,
+    Composition, ScrollPosition, Selection, SelectionReveal, SelectionSet, ViewId, ViewState,
+    WrapAffinities,
 };
 
 use crate::editor_geometry::{
-    EditorGeometry, FOLD_PLACEHOLDER, FOLD_PLACEHOLDER_MARGIN_EM, Row, RowLayout, half_leading,
-    half_width, scroll_x_revealing, wrap_settings,
+    EditorGeometry, FOLD_PLACEHOLDER, FOLD_PLACEHOLDER_MARGIN_EM, RevealPlace, RevealViewport,
+    RevealedRows, Row, RowLayout, full_width, half_leading, half_width, scroll_x_revealing,
+    wrap_settings,
 };
 pub use crate::editor_gutter::GutterOptions;
 use crate::editor_gutter::{FoldControlFade, Gutter};
 use crate::editor_paint::{Carets, Layers, frame_decorations, selection_bands};
 use crate::editor_pointer::{
-    PointerInput, PointerSelection, TextDrop, is_text_copy, paint_text_marker, zone_positions,
+    Edge, Outside, PointerInput, PointerReveal, PointerSelection, TextDrop, is_text_copy,
+    paint_text_marker, zone_positions,
 };
 use crate::editor_row_text::{RowColumns, RowText, RowTokens};
 
@@ -55,6 +58,8 @@ const VERTICAL_SCROLLBAR_SIZE: f32 = 14.0;
 const HORIZONTAL_SCROLLBAR_SIZE: f32 = 12.0;
 const SCROLLBAR_MIN_SLIDER: f32 = 20.0;
 const SCROLL_BEYOND_LAST_COLUMN: usize = 4;
+const DRAG_SCROLL_X_RATIO: f32 = 0.5;
+const DRAG_SCROLL_EDGE_INSET: f32 = 0.1;
 const SCROLLBAR_HIDE_DELAY: f64 = 0.5;
 const SCROLLBAR_FADE_IN: f32 = 0.1;
 const SCROLLBAR_FADE_OUT: f32 = 0.8;
@@ -1296,6 +1301,92 @@ fn write_view(
     Ok(written)
 }
 
+struct RevealTarget {
+    rows: Range<usize>,
+    bytes: Range<usize>,
+}
+
+fn revealed_targets(
+    document: &DocumentSnapshot,
+    display: &DisplayMap,
+    state: &ViewState,
+    requested: Option<&Range<usize>>,
+) -> Vec<RevealTarget> {
+    let end = document.rope.len_bytes();
+    let target = |bytes: Range<usize>| RevealTarget {
+        rows: display.row_of_byte(document, bytes.start)..display.row_of_byte(document, bytes.end),
+        bytes,
+    };
+    if let Some(bytes) = requested {
+        return vec![target(bytes.start.min(end)..bytes.end.min(end))];
+    }
+    let selections = &state.selection.selections;
+    let is_single = selections.len() == 1;
+    selections
+        .iter()
+        .enumerate()
+        .map(|(index, selection)| {
+            if !is_single && selection.anchor != selection.head {
+                return target(
+                    selection.anchor.min(selection.head)..selection.anchor.max(selection.head),
+                );
+            }
+            let head = selection.head;
+            let row = display.row_of_head(
+                document,
+                head,
+                state.head_at_row_end(index, document.revision),
+            );
+            RevealTarget {
+                rows: row..row,
+                bytes: head..head,
+            }
+        })
+        .collect()
+}
+
+fn revealed_columns(rows: &[Row], targets: &[RevealTarget]) -> Option<Rangef> {
+    if let [target] = targets
+        && target.rows.start != target.rows.end
+    {
+        return Some(Rangef::point(0.0));
+    }
+    targets
+        .iter()
+        .map(|target| {
+            if target.rows.start != target.rows.end {
+                return None;
+            }
+            let row = rows.iter().find(|row| row.index == target.rows.start)?;
+            let left = |byte: usize| {
+                row.caret(byte.clamp(row.segment.bytes.start, row.segment.bytes.end))
+                    .left()
+            };
+            let (start, end) = (left(target.bytes.start), left(target.bytes.end));
+            Some(Rangef::new(start.min(end), start.max(end)))
+        })
+        .try_fold(Rangef::NOTHING, |extent, target| {
+            let target = target?;
+            Some(Rangef::new(
+                extent.min.min(target.min),
+                extent.max.max(target.max),
+            ))
+        })
+}
+
+fn reveal_place(reveal: &SelectionReveal) -> RevealPlace {
+    if reveal.is_centered {
+        return RevealPlace::Center;
+    }
+    if reveal.center_if_outside {
+        return RevealPlace::CenterIfOutside;
+    }
+    if reveal.near_top_if_outside {
+        return RevealPlace::NearTopIfOutside;
+    }
+    RevealPlace::Nearest
+}
+
 enum KeyAction {
     Move(Motion),
     SelectAll,
@@ -1677,7 +1768,8 @@ impl NativeEditor {
         );
         let text_width = (editor_right - rect.left() - gutter.width()).max(0.0);
         let mut scroll = current.scroll.clone();
-        scroll.x = scroll_x_revealing(scroll.x, row.caret(byte), text_width).max(0.0);
+        scroll.x =
+            scroll_x_revealing(scroll.x, row.caret(byte).x_range(), text_width, false).max(0.0);
         let height = crate::editor_scroll::content_height(
             layout.content_height(),
             rect.height(),
@@ -1685,7 +1777,20 @@ impl NativeEditor {
             presentation.options.scroll_beyond_last_line,
         );
         let maximum = (height - rect.height()).max(0.0);
-        scroll.y = (layout.row_center(index) - rect.height() / CENTER_DIVISOR).clamp(0.0, maximum);
+        scroll.y = RevealViewport {
+            top: scroll.y,
+            height: rect.height(),
+            line_height: appearance.line_height,
+            has_sticky_scroll: presentation.options.sticky_scroll,
+        }
+        .scroll_top(RevealedRows {
+            rows: Rangef::new(layout.row_top(index), layout.row_bottom(index)),
+            place: RevealPlace::Center,
+            is_minimal: false,
+            has_many_cursors: false,
+        })
+        .unwrap_or(scroll.y)
+        .clamp(0.0, maximum);
         if presentation.options.smooth_scrolling {
             let id = ui.make_persistent_id(("native-code-editor", view));
             ui.ctx().data_mut(|data| {
@@ -3073,6 +3178,12 @@ impl NativeEditor {
                         }
                 };
                 let scroll_max = (content_height - rect.height()).max(0.0);
+                let reveal_viewport = |top| RevealViewport {
+                    top,
+                    height: rect.height(),
+                    line_height: appearance.line_height,
+                    has_sticky_scroll: presentation.options.sticky_scroll,
+                };
                 let formatting_scroll_top = formatting_scroll
                     .as_ref()
                     .filter(|request| {
@@ -3125,66 +3236,65 @@ impl NativeEditor {
                                 .line_to_byte(line.min(document.rope.len_lines() - 1)),
                         },
                     );
-                    if layout.row_top(row) < state.scroll.y
-                        || layout.row_bottom(row) > state.scroll.y + rect.height()
-                    {
-                        state.scroll.y = (layout.row_center(row) - rect.height() / CENTER_DIVISOR)
-                            .clamp(0.0, scroll_max);
-                    }
+                    state.scroll.y = reveal_viewport(state.scroll.y)
+                        .scroll_top(RevealedRows {
+                            rows: Rangef::new(layout.row_top(row), layout.row_bottom(row)),
+                            place: RevealPlace::CenterIfOutside,
+                            is_minimal: false,
+                            has_many_cursors: false,
+                        })
+                        .unwrap_or(state.scroll.y)
+                        .clamp(0.0, scroll_max);
                 }
+                let is_cursor_key = std::mem::take(&mut input_state.scroll.by_cursor_key);
+                let is_select_all = std::mem::take(&mut input_state.scroll.by_select_all);
+                let pointer_reveal = input_state.scroll.pointer_reveal.take();
                 let moved = !keeps_scroll
                     && (document.revision != previous.revision
-                        || stored_selection != current.selection
+                        || is_cursor_key
+                        || (!is_select_all && stored_selection != current.selection)
                         || (composition.is_some() && composition != current.composition))
                     || requested_reveal.is_some();
-                let head = state.selection.selections[state.selection.primary].head;
+                let pointer_reveal = pointer_reveal.filter(|_| !moved);
+                let moved = moved || pointer_reveal.is_some();
+                let revealed = if moved {
+                    revealed_targets(
+                        &document,
+                        display,
+                        &state,
+                        requested_reveal.as_ref().map(|reveal| &reveal.bytes),
+                    )
+                } else {
+                    Vec::new()
+                };
+                let is_minimal_reveal = pointer_reveal.is_some() || is_immediate_reveal;
                 let caret_row = head_row(&state, state.selection.primary);
-                let reveal_byte = requested_reveal.as_ref().map_or(head, |reveal| {
-                    reveal.bytes.end.min(document.rope.len_bytes())
-                });
-                let reveal_row = requested_reveal
-                    .as_ref()
-                    .map_or(caret_row, |_| display.row_of_byte(&document, reveal_byte));
                 let can_reveal_after_restore =
                     restored_scroll_top.is_none() || requested_reveal.is_some();
                 let can_reveal_after_restore =
                     can_reveal_after_restore || last_editor_event.is_some();
                 if moved && formatting_scroll_top.is_none() && can_reveal_after_restore {
-                    let top = layout.row_top(reveal_row);
-                    if requested_reveal
-                        .as_ref()
-                        .is_some_and(|reveal| reveal.near_top_if_outside)
-                        && (top < state.scroll.y
-                            || layout.row_bottom(reveal_row) > state.scroll.y + rect.height())
-                    {
-                        const NEAR_TOP_MARGIN_LINES: f32 = 5.0;
-                        const NEAR_TOP_VIEWPORT_RATIO: f32 = 0.2;
-                        let gap = (NEAR_TOP_MARGIN_LINES * appearance.line_height)
-                            .max(rect.height() * NEAR_TOP_VIEWPORT_RATIO);
-                        state.scroll.y = (top - gap)
-                            .max(layout.row_bottom(reveal_row) - rect.height())
-                            .clamp(0.0, scroll_max);
-                    }
-                    if requested_reveal
-                        .as_ref()
-                        .is_some_and(|reveal| reveal.center_if_outside)
-                        && (requested_reveal
-                            .as_ref()
-                            .is_some_and(|reveal| reveal.is_centered)
-                            || top < state.scroll.y
-                            || layout.row_bottom(reveal_row) > state.scroll.y + rect.height())
-                    {
-                        state.scroll.y = (layout.row_center(reveal_row)
-                            - rect.height() / CENTER_DIVISOR)
-                            .clamp(0.0, scroll_max);
-                    }
-                    if top < state.scroll.y {
-                        state.scroll.y = top;
-                    }
-                    let bottom = layout.row_bottom(reveal_row);
-                    if bottom > state.scroll.y + rect.height() {
-                        state.scroll.y = (bottom - rect.height()).max(0.0);
-                    }
+                    let from = if stable_scroll_top.is_some() || restored_scroll_top.is_some() {
+                        state.scroll.y
+                    } else {
+                        input_state.scroll.y.future(state.scroll.y)
+                    };
+                    let first = revealed.iter().map(|target| target.rows.start).min();
+                    let last = revealed.iter().map(|target| target.rows.end).max();
+                    state.scroll.y = first
+                        .zip(last)
+                        .and_then(|(first, last)| {
+                            reveal_viewport(from).scroll_top(RevealedRows {
+                                rows: Rangef::new(layout.row_top(first), layout.row_bottom(last)),
+                                place: requested_reveal
+                                    .as_ref()
+                                    .map_or(RevealPlace::Nearest, reveal_place),
+                                is_minimal: is_minimal_reveal,
+                                has_many_cursors: revealed.len() > 1,
+                            })
+                        })
+                        .unwrap_or(from)
+                        .clamp(0.0, scroll_max);
                 }
                 if let Some((line, index)) = sticky_reveal {
                     let row = display.row_of_byte(
@@ -3427,13 +3537,14 @@ impl NativeEditor {
                     (wheel.x != 0.0).then(|| input_state.scroll.x.future(state.scroll.x) - wheel.x);
                 if moved
                     && can_reveal_after_restore
-                    && let Some(row) = rows.iter().find(|row| row.index == reveal_row)
+                    && pointer_reveal != Some(PointerReveal::Line)
+                    && let Some(target) = revealed_columns(&rows, &revealed)
                 {
-                    state.scroll.x = scroll_x_revealing(
-                        state.scroll.x,
-                        row.caret(reveal_byte.min(row.segment.bytes.end)),
-                        text_width,
-                    );
+                    let scroll_x =
+                        scroll_x_revealing(state.scroll.x, target, text_width, is_minimal_reveal);
+                    if revealed.len() == 1 || target.span() < text_width {
+                        state.scroll.x = scroll_x;
+                    }
                 }
                 state.scroll.x = state.scroll.x.clamp(0.0, scroll_x_max);
                 let horizontal = Scrollbar::new(
@@ -3716,8 +3827,14 @@ impl NativeEditor {
                 if is_fold_button_released {
                     input_state.fold_press = None;
                 }
-                let is_pointer_selection = !scrolling
-                    && !is_sticky_press
+                let is_pressed =
+                    ui.input(|input| input.pointer.button_pressed(PointerButton::Primary));
+                if !press.down && !is_pressed && !response.clicked() && !response.dragged() {
+                    input_state.pointer_selection.finish_drag();
+                }
+                let is_dragging =
+                    press.down && !is_pressed && input_state.pointer_selection.is_dragging();
+                let is_selection_press = !is_sticky_press
                     && !is_problem_press
                     && !is_code_action_press
                     && !is_code_lens_press
@@ -3729,11 +3846,67 @@ impl NativeEditor {
                     && press.origin.is_none_or(|origin| {
                         text_rect.x_range().contains(origin.x)
                             || gutter.is_line_number(rect.left(), origin.x)
-                    })
-                    && !rows.is_empty();
+                    });
+                let is_pointer_selection =
+                    !scrolling && !rows.is_empty() && (is_dragging || is_selection_press);
                 if is_pointer_selection && let Some(pointer) = response.interact_pointer_pos() {
-                    let target = layout
-                        .row_at(pointer.y - rect.top() + state.scroll.y)
+                    let content_right = (rect.right() - minimap_width - VERTICAL_SCROLLBAR_SIZE)
+                        .max(text_rect.left());
+                    let outside = (!is_pressed
+                        && input_state.pointer_selection.is_selecting(pointer))
+                    .then(|| {
+                        Outside::of(pointer, rect, Rangef::new(text_rect.left(), content_right))
+                    })
+                    .flatten();
+                    let drag_scroll = outside.filter(|_| press.down).and_then(|outside| {
+                        let is_vertical = matches!(outside.edge, Edge::Above | Edge::Below);
+                        let room = match outside.edge {
+                            Edge::Above => state.scroll.y,
+                            Edge::Below => content_height - rect.height() - state.scroll.y,
+                            Edge::Left => state.scroll.x,
+                            Edge::Right => scroll_x_max - state.scroll.x,
+                        };
+                        if room <= 0.0 {
+                            return None;
+                        }
+                        let seconds = input_state
+                            .pointer_selection
+                            .scroll_seconds(ui.input(|input| input.time));
+                        let points = if is_vertical {
+                            outside.speed(rect.height(), appearance.line_height)
+                                * appearance.line_height
+                        } else {
+                            let unit = full_width(&painter, appearance);
+                            outside.speed(horizontal_view, unit) * unit * DRAG_SCROLL_X_RATIO
+                        };
+                        let distance = (points * seconds).min(room);
+                        let delta = match outside.edge {
+                            Edge::Above => vec2(0.0, -distance),
+                            Edge::Below => vec2(0.0, distance),
+                            Edge::Left => vec2(-distance, 0.0),
+                            Edge::Right => vec2(distance, 0.0),
+                        };
+                        ui.ctx().request_repaint();
+                        Some(ScrollPosition {
+                            x: state.scroll.x + delta.x,
+                            y: state.scroll.y + delta.y,
+                        })
+                    });
+                    if drag_scroll.is_none() {
+                        input_state.pointer_selection.stop_scrolling();
+                    }
+                    let last_row = |covered: f32| {
+                        layout.row_at(
+                            state.scroll.y + rect.height() - covered - DRAG_SCROLL_EDGE_INSET,
+                        )
+                    };
+                    let edge_row = outside.and_then(|outside| match outside.edge {
+                        Edge::Above => Some(layout.row_at(state.scroll.y)),
+                        Edge::Below => Some(last_row(0.0)),
+                        Edge::Left | Edge::Right => None,
+                    });
+                    let target = edge_row
+                        .unwrap_or_else(|| layout.row_at(pointer.y - rect.top() + state.scroll.y))
                         .min(display.row_count() - 1);
                     let row_at = |index| {
                         row_layout.row(
@@ -3746,11 +3919,21 @@ impl NativeEditor {
                     };
                     let row = row_at(target);
                     {
-                        let head = row.byte_at(pointer);
+                        let head = match outside.map(|outside| outside.edge) {
+                            Some(Edge::Above) => row.segment.bytes.start,
+                            Some(Edge::Below)
+                                if drag_scroll.is_none()
+                                    || pointer.x >= content_right
+                                    || last_row(
+                                        horizontal
+                                            .map_or(0.0, |scrollbar| scrollbar.track.height()),
+                                    ) != target =>
+                            {
+                                row.segment.bytes.end
+                            }
+                            _ => row.byte_at(pointer),
+                        };
                         let offset = pointer.y - rect.top() + state.scroll.y;
-                        let content_right =
-                            (rect.right() - minimap_width - VERTICAL_SCROLLBAR_SIZE)
-                                .max(text_rect.left());
                         let is_after_lines = offset >= layout.content_height();
                         let is_in_row =
                             (layout.row_top(target)..layout.row_bottom(target)).contains(&offset);
@@ -3862,16 +4045,33 @@ impl NativeEditor {
                             drag_target,
                             drop_target,
                             focused,
+                            is_outside: outside.is_some(),
                         };
-                        if let Some(selection) = input_state.pointer_selection.update(
+                        let update = input_state.pointer_selection.update(
                             &document,
                             &state.selection,
                             input,
                             row_at,
                             |byte| display.row_of_byte(&document, byte),
                             language,
-                        ) {
-                            state.selection = selection;
+                        );
+                        if update.is_none()
+                            && let Some(scroll) = drag_scroll.clone()
+                        {
+                            writes.push(ViewWrite::State {
+                                selection: stored_selection.clone(),
+                                scroll,
+                                folds: state.folds.clone(),
+                            });
+                        }
+                        if let Some(update) = update {
+                            if update.reveal != PointerReveal::Nothing
+                                && update.selection != state.selection
+                            {
+                                input_state.scroll.pointer_reveal = Some(update.reveal);
+                                ui.ctx().request_repaint();
+                            }
+                            state.selection = update.selection;
                             state.wrap_affinities = (display.row_of_byte(&document, head)
                                 != row.index)
                                 .then(|| WrapAffinities {
@@ -3889,7 +4089,7 @@ impl NativeEditor {
                             writes.push(ViewWrite::Pointer {
                                 document: document.id,
                                 selection: state.selection.clone(),
-                                scroll: state.scroll.clone(),
+                                scroll: drag_scroll.unwrap_or_else(|| state.scroll.clone()),
                                 folds: state.folds.clone(),
                                 wrap_affinities: state.wrap_affinities.clone(),
                             });
@@ -5491,14 +5691,20 @@ impl NativeEditor {
                     current.composition.as_ref(),
                 )?;
                 match action {
-                    KeyAction::Move(motion) => move_selection_displayed(
-                        store,
-                        view,
-                        motion,
-                        modifiers.shift,
-                        context.projection.map(&document, &current.folds)?,
-                    )?,
-                    KeyAction::SelectAll => select_all(store, view)?,
+                    KeyAction::Move(motion) => {
+                        move_selection_displayed(
+                            store,
+                            view,
+                            motion,
+                            modifiers.shift,
+                            context.projection.map(&document, &current.folds)?,
+                        )?;
+                        state.scroll.by_cursor_key = true;
+                    }
+                    KeyAction::SelectAll => {
+                        select_all(store, view)?;
+                        state.scroll.by_select_all = true;
+                    }
                     KeyAction::Undo => {
                         store.undo(document.id)?;
                     }

@@ -92,23 +92,26 @@ pub async fn move_selected(
                             .iter()
                             .any(|path| path == Path::new(&moved.from))
                 });
-                let draft = if moved.dirty
-                    || cached.is_some()
-                    || source.is_some_and(|source| source.snapshot.dirty)
-                {
-                    source
-                        .map(|source| source.snapshot.file_text())
-                        .or_else(|| cached.map(|mirror| mirror.content.clone()))
-                } else {
-                    None
-                };
+                let draft =
+                    crate::workspace_rename::moved_draft(source, &requested_project, cached);
                 mirrors.push((old, new, moved.to, draft));
             }
             let snapshots = sources
                 .iter()
                 .map(|source| source.snapshot.clone())
                 .collect::<Vec<_>>();
-            let survivor_drafts = preserve_drafts(&work_services, &from, &snapshots, &layouts)?;
+            let survivor_drafts = preserve_drafts(
+                &work_services,
+                &from,
+                &snapshots,
+                &layouts,
+                |document, project| {
+                    sources
+                        .iter()
+                        .find(|source| source.snapshot.id == document)
+                        .is_none_or(|source| source.carries_draft_of(project))
+                },
+            )?;
             let projects = work_services.state.projects.read().clone();
             let affected = affected_projects(&work_services, &from, &to);
             let overlays =
@@ -328,7 +331,7 @@ pub async fn try_cross_project_move(
                 ));
             }
             let layouts = work_services.state.layouts.read().clone();
-            let drafts = preserve_drafts(&work_services, &from, &snapshots, &layouts)?;
+            let drafts = preserve_drafts(&work_services, &from, &snapshots, &layouts, |_, _| true)?;
             let affected = affected_projects(&work_services, &from, &to);
             taide_file::service::rename_entry(&from, &to)?;
             work_services.state.self_writes.mark(&from);

@@ -22,6 +22,12 @@ const TYPICAL_FULL_WIDTH_CHARACTER: char = '\u{FF4D}';
 pub(crate) const UNREADABLE_CHARACTER_WIDTH: f32 = 2.0;
 pub(crate) const FALLBACK_CHARACTER_WIDTH: f32 = 5.0;
 const WRAP_CURSOR_ROOM: f32 = 2.0;
+const MAX_STICKY_LINES: f32 = 5.0;
+const VIEWPORT_SIDES: f32 = 2.0;
+const NEAR_TOP_LINES: f32 = 5.0;
+const NEAR_TOP_RATIO: f32 = 0.2;
+const REVEAL_LEFT_ROOM: f32 = 30.0;
+const REVEAL_RIGHT_ROOM: f32 = 15.0;
 pub(crate) const PREVIEW_OPACITY: f32 = 0.7;
 pub(crate) const FOLD_PLACEHOLDER: &str = "\u{22EF}";
 pub(crate) const FOLD_PLACEHOLDER_MARGIN_EM: f32 = 0.2;
@@ -632,6 +638,11 @@ pub(crate) fn half_width(painter: &Painter, appearance: &EditorAppearance) -> f3
     advance_width(painter, &appearance.font, TYPICAL_HALF_WIDTH_CHARACTER)
 }
 
+pub(crate) fn full_width(painter: &Painter, appearance: &EditorAppearance) -> f32 {
+    advance_width(painter, &appearance.font, TYPICAL_FULL_WIDTH_CHARACTER)
+        .max(FALLBACK_CHARACTER_WIDTH)
+}
+
 fn advance_width(painter: &Painter, font: &FontId, character: char) -> f32 {
     painter
         .layout_no_wrap(character.into(), font.clone(), Color32::PLACEHOLDER)
@@ -668,15 +679,90 @@ pub(crate) fn wrap_settings(
     }
 }
 
-pub(crate) fn scroll_x_revealing(scroll_x: f32, caret: Rect, text_width: f32) -> f32 {
-    let scroll_x = if caret.left() < scroll_x {
-        caret.left()
-    } else {
-        scroll_x
-    };
-    if caret.right() + CURSOR_STROKE > scroll_x + text_width {
-        caret.right() + CURSOR_STROKE - text_width
-    } else {
-        scroll_x
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RevealPlace {
+    Nearest,
+    Center,
+    CenterIfOutside,
+    NearTopIfOutside,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RevealedRows {
+    pub rows: Rangef,
+    pub place: RevealPlace,
+    pub is_minimal: bool,
+    pub has_many_cursors: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RevealViewport {
+    pub top: f32,
+    pub height: f32,
+    pub line_height: f32,
+    pub has_sticky_scroll: bool,
+}
+
+impl RevealViewport {
+    pub(crate) fn scroll_top(&self, revealed: RevealedRows) -> Option<f32> {
+        let mut above = 0.0;
+        let mut below = 0.0;
+        if !revealed.is_minimal {
+            let surrounding = if self.has_sticky_scroll {
+                MAX_STICKY_LINES
+            } else {
+                0.0
+            };
+            let context = (self.height / self.line_height / VIEWPORT_SIDES).min(surrounding);
+            above = context * self.line_height;
+            below = (context - 1.0).max(0.0) * self.line_height;
+            if revealed.place == RevealPlace::Nearest {
+                below += self.line_height;
+            }
+        }
+        let target = Rangef::new(revealed.rows.min - above, revealed.rows.max + below);
+        let viewport = Rangef::new(self.top, self.top + self.height);
+        if target.span() > self.height {
+            return (!revealed.has_many_cursors).then_some(target.min);
+        }
+        let is_inside = viewport.min <= target.min && target.max <= viewport.max;
+        Some(match revealed.place {
+            RevealPlace::Nearest => minimum_scrolling(viewport, target),
+            RevealPlace::CenterIfOutside | RevealPlace::NearTopIfOutside if is_inside => self.top,
+            RevealPlace::Center | RevealPlace::CenterIfOutside => {
+                target.center() - self.height / VIEWPORT_SIDES
+            }
+            RevealPlace::NearTopIfOutside => {
+                let gap = (NEAR_TOP_LINES * self.line_height).max(self.height * NEAR_TOP_RATIO);
+                (target.min - gap).max(target.max - self.height)
+            }
+        })
     }
+}
+
+pub(crate) fn scroll_x_revealing(
+    scroll_x: f32,
+    target: Rangef,
+    text_width: f32,
+    is_minimal: bool,
+) -> f32 {
+    let target = if is_minimal {
+        Rangef::new(target.min, target.max + CURSOR_STROKE)
+    } else {
+        Rangef::new(
+            (target.min - REVEAL_LEFT_ROOM).max(0.0),
+            target.max + REVEAL_RIGHT_ROOM,
+        )
+    };
+    minimum_scrolling(Rangef::new(scroll_x, scroll_x + text_width), target)
+}
+
+fn minimum_scrolling(viewport: Rangef, target: Rangef) -> f32 {
+    if target.min < viewport.min || target.span() >= viewport.span() {
+        return target.min;
+    }
+    if target.max > viewport.max {
+        return target.max - viewport.span();
+    }
+    viewport.min
 }

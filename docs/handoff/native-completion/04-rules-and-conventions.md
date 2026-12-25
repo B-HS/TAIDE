@@ -94,6 +94,8 @@ const AUXILIARY_SCREEN: [f32; 2] = [1000.0, 700.0];
 
 갱신(2026-12-23, fix-desktop-38 screens): 설정 카드에 줄을 더할 때는 `UI/settings-rows.rs`의 `text_and_buttons`·`input_and_buttons`·`wrapped`·`control_width`를 씁니다. 오른쪽 정렬 배치에 단추를 직접 놓으면 좁은 창에서 왼쪽으로 넘쳐 글을 덮습니다. 카드 폭 검사는 `settings-narrow-tests.rs`에 있습니다.
 
+갱신(2026-12-24, fix-desktop-41): 초점을 요청하는 코드는 `ui.is_enabled()`만 보지 않고 `memory.allows_interaction(ui.layer_id())`도 봅니다. 대화상자는 답한 뒤에도 닫힘 전환이 끝날 때까지 모달 층을 쥐므로 그동안 요청한 초점은 사라집니다. 대화상자의 초점 돌려주기는 돌려줄 위젯이 그려지지 않으면 아무것도 하지 않습니다(`UI/ui-dialog.rs` `restore_origin`).
+
 ### 1.5 테스트 이름은 한국어
 
 - 테스트 함수 이름은 한국어 snake_case 식별자입니다. Rust는 유니코드 식별자를 허용합니다.

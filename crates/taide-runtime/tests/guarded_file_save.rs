@@ -3,6 +3,7 @@ use taide_model::error::AppErrorKind;
 use taide_model::ids::ProjectId;
 use taide_model::paths::AppPaths;
 use taide_model::project::Project;
+use taide_runtime::file_actions::save_file_replacing_drafts;
 use taide_runtime::AppState;
 use uuid::Uuid;
 
@@ -42,6 +43,16 @@ fn guarded_save는_루트_가드와_미러_정리를_함께_수행한다() {
 
     taide_runtime::save_file_within_open_projects(&state, &target, "new content").expect("루트 안 저장");
     assert_eq!(std::fs::read_to_string(&target).expect("저장 파일 읽기"), "new content");
+    assert!(service::list_mirrors(&state.paths, &project_id).expect("미러 목록").is_empty());
+
+    service::mirror_dirty(&state.paths, &project_id, &resolved, &target.to_string_lossy(), "unrestored").expect("미러 생성");
+    save_file_replacing_drafts(&state, &target, "kept draft", &[]).expect("초안을 남기는 저장");
+    assert_eq!(std::fs::read_to_string(&target).expect("저장 파일 읽기"), "kept draft");
+    assert_eq!(
+        service::list_mirrors(&state.paths, &project_id).expect("미러 목록")[0].content,
+        "unrestored"
+    );
+    save_file_replacing_drafts(&state, &target, "replaced draft", std::slice::from_ref(&project_id)).expect("초안을 대신하는 저장");
     assert!(service::list_mirrors(&state.paths, &project_id).expect("미러 목록").is_empty());
 
     std::fs::remove_dir_all(&dir).expect("테스트 디렉터리 정리");

@@ -1991,18 +1991,19 @@ impl NativeShell {
                     ui.data_mut(|data| data.remove::<ProblemsSplit>(problems_id));
                     None
                 };
-                let mut editor_ui = problems.as_ref().map(|_| {
-                    let mut editor_ui = ui.new_child(
-                        UiBuilder::new()
-                            .id_salt(("problems-editor", slot))
-                            .max_rect(rect)
-                            .layout(Layout::top_down(Align::Min)),
-                    );
-                    editor_ui.set_clip_rect(rect.intersect(ui.clip_rect()));
-                    editor_ui.set_min_size(rect.size());
+                let mut editor_ui = ui.new_child(
+                    UiBuilder::new()
+                        .id_salt(("problems-editor", slot))
+                        .max_rect(rect)
+                        .layout(Layout::top_down(Align::Min)),
+                );
+                editor_ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+                editor_ui.set_min_size(rect.size());
+                let editor_control = editor_ui.unique_id();
+                if problems.is_some() {
                     editor_ui
                         .ctx()
-                        .accesskit_node_builder(editor_ui.unique_id(), |node| {
+                        .accesskit_node_builder(editor_control, |node| {
                             node.set_role(egui::accesskit::Role::Group);
                             node.set_bounds(egui::accesskit::Rect {
                                 x0: f64::from(rect.left()),
@@ -2011,11 +2012,9 @@ impl NativeShell {
                                 y1: f64::from(rect.bottom()),
                             });
                         });
-                    editor_ui
-                });
-                let editor_control = editor_ui.as_ref().map(Ui::unique_id);
+                }
                 self.pane_tree(
-                    editor_ui.as_mut().unwrap_or(ui),
+                    &mut editor_ui,
                     rect,
                     &layout.root,
                     PaneViewContext {
@@ -2036,7 +2035,7 @@ impl NativeShell {
                     intents,
                 );
                 drop(editor_ui);
-                if let (Some(regions), Some(editor_control)) = (problems, editor_control) {
+                if let Some(regions) = problems {
                     problems_resize(
                         ui,
                         problems_id,

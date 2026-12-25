@@ -114,7 +114,8 @@ pub struct Returning {
     layer: egui::LayerId,
 }
 
-/// Returns focus to the opener once the closed dialog no longer owns modal focus.
+/// Returns focus to the opener once the closed dialog no longer owns modal focus. An opener that is
+/// not drawn any more, such as the editor of a tab the dialog closed, gets nothing back.
 pub fn settle(ui: &Ui, returning: &mut Option<Returning>) {
     let Some(pending) = *returning else {
         return;
@@ -124,7 +125,13 @@ pub fn settle(ui: &Ui, returning: &mut Option<Returning>) {
         return;
     }
     *returning = None;
-    crate::ui_focus::restore(ui.ctx(), pending.origin);
+    restore_origin(ui.ctx(), pending.origin);
+}
+
+fn restore_origin(context: &egui::Context, origin: Id) {
+    if context.read_response(origin).is_some() {
+        crate::ui_focus::restore(context, origin);
+    }
 }
 
 /// `data-size` of `AlertDialogContent`: `sm` is 320px wide with a two-column footer.
@@ -342,7 +349,7 @@ impl Record {
                 .is_some_and(|response| response.layer_id == self.layer)
         });
         if focused.is_none() || is_inside {
-            crate::ui_focus::restore(context, origin);
+            restore_origin(context, origin);
         }
     }
 

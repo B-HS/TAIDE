@@ -1,5 +1,5 @@
 use crate::editor_geometry::Row;
-use egui::{Color32, Modifiers, Painter, Pos2, Rect, pos2};
+use egui::{Color32, Modifiers, Painter, Pos2, Rangef, Rect, pos2};
 use std::ops::Range;
 use taide_native_editor::bracket_navigation::bracket_pairs;
 use taide_native_editor::display_layout::VerticalLayout;
@@ -12,6 +12,11 @@ use taide_native_editor::view::{Selection, SelectionSet};
 const WORD_CLICK: usize = 2;
 const LINE_CLICK: usize = 3;
 const ALL_CLICK: usize = 4;
+const NEAR_OUTSIDE_UNITS: f32 = 1.5;
+const FAR_OUTSIDE_UNITS: f32 = 3.0;
+const NEAR_DRAG_SCROLL: DragScroll = DragScroll::new(30.0, 1.0);
+const MIDDLE_DRAG_SCROLL: DragScroll = DragScroll::new(60.0, 2.0);
+const FAR_DRAG_SCROLL: DragScroll = DragScroll::new(200.0, 7.0);
 const TEXT_MARKER_WIDTH: f32 = 2.0;
 const TEXT_MARKER_DOT_PERIOD: f32 = 4.0;
 const TEXT_MARKER_LIGHT: Color32 = Color32::BLACK;
@@ -73,6 +78,81 @@ enum DragUnit {
     Column,
 }
 
+struct DragScroll {
+    minimum: f32,
+    viewports: f32,
+}
+
+impl DragScroll {
+    const fn new(minimum: f32, viewports: f32) -> Self {
+        Self { minimum, viewports }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Edge {
+    Above,
+    Below,
+    Left,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Outside {
+    pub edge: Edge,
+    distance: f32,
+}
+
+impl Outside {
+    pub(crate) fn of(pointer: Pos2, editor: Rect, text: Rangef) -> Option<Self> {
+        let (edge, distance) = if pointer.y < editor.top() {
+            (Edge::Above, editor.top() - pointer.y)
+        } else if pointer.y > editor.bottom() {
+            (Edge::Below, pointer.y - editor.bottom())
+        } else if pointer.x <= text.min {
+            (Edge::Left, text.min - pointer.x)
+        } else if pointer.x >= text.max {
+            (Edge::Right, pointer.x - text.max)
+        } else {
+            return None;
+        };
+        Some(Self { edge, distance })
+    }
+
+    pub(crate) fn speed(&self, viewport: f32, unit: f32) -> f32 {
+        let distance = self.distance / unit;
+        let scroll = if distance <= NEAR_OUTSIDE_UNITS {
+            NEAR_DRAG_SCROLL
+        } else if distance <= FAR_OUTSIDE_UNITS {
+            MIDDLE_DRAG_SCROLL
+        } else {
+            FAR_DRAG_SCROLL
+        };
+        (viewport / unit * (scroll.viewports + distance)).max(scroll.minimum)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PointerReveal {
+    Nothing,
+    Line,
+    Cursor,
+}
+
+pub(crate) struct PointerUpdate {
+    pub selection: SelectionSet,
+    pub reveal: PointerReveal,
+}
+
+impl PointerUpdate {
+    fn unrevealed(selection: SelectionSet) -> Self {
+        Self {
+            selection,
+            reveal: PointerReveal::Nothing,
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Drag {
     revision: u64,
@@ -82,6 +162,10 @@ struct Drag {
     initial: Range<usize>,
     row: usize,
     x: f32,
+    reveal: PointerReveal,
+    position: Pos2,
+    has_moved: bool,
+    scrolled_at: Option<f64>,
 }
 
 #[derive(Clone)]
@@ -118,6 +202,7 @@ pub(crate) struct PointerInput {
     pub drag_target: Option<usize>,
     pub drop_target: Option<usize>,
     pub focused: bool,
+    pub is_outside: bool,
 }
 
 pub(crate) enum TextDrop {
@@ -349,6 +434,33 @@ impl PointerSelection {
             .is_some_and(|text_drag| text_drag.was_grabbed)
     }
 
+    pub(crate) fn is_dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    pub(crate) fn finish_drag(&mut self) {
+        self.drag = None;
+    }
+
+    pub(crate) fn is_selecting(&self, position: Pos2) -> bool {
+        self.drag
+            .as_ref()
+            .is_some_and(|drag| drag.has_moved || drag.position != position)
+    }
+
+    pub(crate) fn scroll_seconds(&mut self, time: f64) -> f32 {
+        self.drag
+            .as_mut()
+            .and_then(|drag| drag.scrolled_at.replace(time))
+            .map_or(0.0, |previous| (time - previous) as f32)
+    }
+
+    pub(crate) fn stop_scrolling(&mut self) {
+        if let Some(drag) = &mut self.drag {
+            drag.scrolled_at = None;
+        }
+    }
+
     pub(crate) fn has_text_drag(&self) -> bool {
         self.text_drag.is_some()
     }
@@ -379,7 +491,7 @@ impl PointerSelection {
         row_at: impl Fn(usize) -> Row,
         row_of: impl Fn(usize) -> usize,
         language: Option<Language<'_>>,
-    ) -> Option<SelectionSet> {
+    ) -> Option<PointerUpdate> {
         if input.pressed {
             self.text_drag = None;
             if input.modifiers.alt && (input.modifiers.ctrl || input.modifiers.mac_cmd) {
@@ -418,19 +530,19 @@ impl PointerSelection {
                     return None;
                 }
                 return match released(text_drag, selection, input.modifiers.shift, false)? {
-                    TextDrop::Select(selection) => Some(selection),
+                    TextDrop::Select(selection) => Some(PointerUpdate::unrevealed(selection)),
                     TextDrop::Move { .. } => None,
                 };
             }
             if count >= ALL_CLICK {
                 self.drag = None;
-                return Some(SelectionSet {
+                return Some(PointerUpdate::unrevealed(SelectionSet {
                     primary: 0,
                     selections: vec![Selection {
                         anchor: 0,
                         head: document.rope.len_bytes(),
                     }],
-                });
+                }));
             }
             let unit = if input.gutter || count == LINE_CLICK {
                 DragUnit::Line
@@ -471,7 +583,7 @@ impl PointerSelection {
                             .saturating_sub(usize::from(index < selections.primary))
                             .min(selections.selections.len() - 1);
                         self.drag = None;
-                        return Some(selections);
+                        return Some(PointerUpdate::unrevealed(selections));
                     }
                     selections.selections.push(Selection {
                         anchor: input.head,
@@ -484,7 +596,8 @@ impl PointerSelection {
                 0
             };
             let origin_row = row_of(initial.start);
-            let origin_x = row_at(origin_row).caret_rect(initial.start).left();
+            let origin = row_at(origin_row);
+            let origin_x = origin.caret_rect(initial.start).left() - origin.origin.x;
             self.drag = Some(Drag {
                 revision: document.revision,
                 selections,
@@ -493,6 +606,18 @@ impl PointerSelection {
                 initial,
                 row: origin_row,
                 x: origin_x,
+                reveal: match unit {
+                    DragUnit::Character | DragUnit::Word if input.modifiers.alt => {
+                        PointerReveal::Nothing
+                    }
+                    DragUnit::Character | DragUnit::Word | DragUnit::Column => {
+                        PointerReveal::Cursor
+                    }
+                    DragUnit::Line => PointerReveal::Line,
+                },
+                position: input.position,
+                has_moved: false,
+                scrolled_at: None,
             });
         }
         if let Some(text_drag) = self.text_drag.as_mut() {
@@ -531,11 +656,25 @@ impl PointerSelection {
             text_drag.reveal = text_drag.marker;
             return None;
         }
-        let drag = self.drag.as_ref()?;
+        let drag = self.drag.as_mut()?;
         if drag.revision != document.revision {
             self.drag = None;
             return None;
         }
+        let has_moved = input.position != drag.position;
+        if !input.pressed && !has_moved && !(input.is_outside && input.down) {
+            if !input.down {
+                self.drag = None;
+            }
+            return None;
+        }
+        drag.position = input.position;
+        drag.has_moved |= has_moved;
+        let reveal = if input.is_outside {
+            PointerReveal::Nothing
+        } else {
+            drag.reveal
+        };
         let mut result = drag.selections.clone();
         match drag.unit {
             DragUnit::Column => {
@@ -544,7 +683,7 @@ impl PointerSelection {
                 } else {
                     (input.row..=drag.row).rev().collect()
                 };
-                let from = drag.x;
+                let from = drag.x + row_at(drag.row).origin.x;
                 let to = input.position.x;
                 let mut selections = Vec::new();
                 for line in &lines {
@@ -605,7 +744,10 @@ impl PointerSelection {
         if !input.down {
             self.drag = None;
         }
-        Some(result.normalized())
+        Some(PointerUpdate {
+            selection: result.normalized(),
+            reveal,
+        })
     }
 }
 

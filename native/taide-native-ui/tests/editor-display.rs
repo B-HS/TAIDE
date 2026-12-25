@@ -4159,7 +4159,7 @@ fn 문제_위젯은_원본_zone_widget과_peekview_title처럼_위아래에만_�
 }
 
 const SCROLLBAR_SIZE: f32 = 14.0;
-const CARET_ROOM: f32 = 1.0;
+const CARET_ROOM: f32 = 15.0;
 const LONG_COLUMNS: usize = 200;
 
 #[test]

@@ -60,6 +60,8 @@ const HORIZONTAL_SCROLLBAR_SIZE: f32 = 12.0;
 const SCROLLBAR_MIN_SLIDER: f32 = 20.0;
 const SCROLL_BEYOND_LAST_COLUMN: usize = 4;
 const PAGE_OVERLAP_LINES: f32 = 2.0;
+const LINES_BELOW_CURSOR: usize = 1;
+const REVEAL_RIGHT_ROOM: f32 = 15.0;
 const SHORT_ROWS: usize = 200;
 const LONG_LINE: usize = 300;
 const SLIDER_DRAG: f32 = 20.0;
@@ -489,40 +491,40 @@ const SELECTION_FRAME: &[&str] = &[
     "ime 119.28,62.00..119.28,78.00 cursor 119.28,62.00..119.28,78.00",
     "scroll 0.00,0.00 selection 14..50 preedit None",
 ];
-const REVEALED_VIEW: &str = "scroll 78.88,70.00 selection 148..148 preedit None";
+const REVEALED_VIEW: &str = "scroll 92.88,70.00 selection 148..148 preedit None";
 const SCROLLED_COMPOSITION_TRACE: &[&str] = &[
     "scroll 24.00,130.00 selection 0..0 preedit None",
     "scroll 24.00,130.00 selection 70..70 preedit None",
-    "scroll 78.88,130.00 selection 148..148 preedit None",
+    "scroll 92.88,130.00 selection 148..148 preedit None",
     "rect 0.00,0.00..800.00,200.00 fill 000000ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 6\" at -60.72,-8.00 size 42.16,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 6\" at -74.72,-8.00 size 42.16,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"7\" at 16.56,-8.00 size 8.44,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 7\" at -60.72,12.00 size 42.16,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 7\" at -74.72,12.00 size 42.16,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"8\" at 16.56,12.00 size 8.44,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
     "rect 35.00,30.00..800.00,50.00 fill 606060ff clip 0.00,0.00..800.00,200.00",
-    "line 799.00,30.00 to 799.00,50.00 stroke 1.00 ffffffff clip 35.00,0.00..800.00,200.00",
-    "text \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx한글\" at -60.72,32.00 size 859.72,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "line 785.00,30.00 to 785.00,50.00 stroke 1.00 ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx한글\" at -74.72,32.00 size 859.72,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"9\" at 16.56,32.00 size 8.44,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 9\" at -60.72,52.00 size 42.16,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 9\" at -74.72,52.00 size 42.16,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"10\" at 8.16,52.00 size 16.84,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 10\" at -60.72,72.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 10\" at -74.72,72.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"11\" at 8.16,72.00 size 16.84,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 11\" at -60.72,92.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 11\" at -74.72,92.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"12\" at 8.16,92.00 size 16.84,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 12\" at -60.72,112.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 12\" at -74.72,112.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"13\" at 8.16,112.00 size 16.84,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 13\" at -60.72,132.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 13\" at -74.72,132.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"14\" at 8.16,132.00 size 16.84,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 14\" at -60.72,152.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 14\" at -74.72,152.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"15\" at 8.16,152.00 size 16.84,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 15\" at -60.72,172.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 15\" at -74.72,172.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"16\" at 8.16,172.00 size 16.84,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
-    "text \"row 16\" at -60.72,192.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
+    "text \"row 16\" at -74.72,192.00 size 50.56,16.00 color ffffffff job simple ffffffff clip 35.00,0.00..800.00,200.00",
     "text \"17\" at 8.16,192.00 size 16.84,16.00 color a0a0a0ff job simple a0a0a0ff clip 0.00,0.00..800.00,200.00",
     "rect 786.00,22.00..800.00,55.00 fill 35353555 clip 0.00,0.00..800.00,200.00",
-    "rect 115.00,188.00..747.00,200.00 fill 35353555 clip 0.00,0.00..800.00,200.00",
-    "ime 781.28,32.00..781.28,48.00 cursor 781.28,32.00..781.28,48.00",
-    "scroll 95.72,130.00 selection 148..148 preedit Some(\"한글\")",
+    "rect 126.00,188.00..758.00,200.00 fill 35353555 clip 0.00,0.00..800.00,200.00",
+    "ime 767.28,32.00..767.28,48.00 cursor 767.28,32.00..767.28,48.00",
+    "scroll 109.72,130.00 selection 148..148 preedit Some(\"한글\")",
 ];
 
 struct Drawn {
@@ -3213,7 +3215,7 @@ fn wrap_end_home_page와_세로_이동은_표시_줄을_기준으로_하고_스�
         show_wrapped(&context, &surface, &mut store, view, SCREEN, vec![event]);
         assert_eq!(selection(&store, view), expected);
     }
-    let followed = (page * 2 + 1) as f32 * LINE_HEIGHT - viewport.height();
+    let followed = (page * 2 + 1 + LINES_BELOW_CURSOR) as f32 * LINE_HEIGHT - viewport.height();
     assert_eq!(store.views().get(view).unwrap().scroll.y, followed);
     let shown = show_wrapped(&context, &surface, &mut store, view, SCREEN, Vec::new());
     assert_caret(
@@ -4200,7 +4202,7 @@ fn reveal은_토큰의_굵은_글꼴로_그린_줄의_끝에_가로_스크롤을
     let text_width = SCREEN[0] - gutter_width(&context, FontId::monospace(FONT_SIZE));
     assert!((bold_end - regular_end).abs() > WIDTH_TOLERANCE);
     assert!(
-        (scrolled - (bold_end + CARET_STROKE - text_width).max(0.0)).abs() <= WIDTH_TOLERANCE,
+        (scrolled - (bold_end + REVEAL_RIGHT_ROOM - text_width).max(0.0)).abs() <= WIDTH_TOLERANCE,
         "{scrolled}"
     );
 }
@@ -5670,7 +5672,7 @@ fn gutter_폭은_줄_번호와_줄_장식과_접기_폭의_합이고_줄_번호�
         SCROLLED_LONG_ROW_COLUMNS,
     );
     let revealed = scrolled.views().get(scrolled_view).unwrap().scroll.x;
-    assert!((revealed - (long_row_end + CARET_STROKE - text_width)).abs() <= WIDTH_TOLERANCE);
+    assert!((revealed - (long_row_end + REVEAL_RIGHT_ROOM - text_width)).abs() <= WIDTH_TOLERANCE);
 }
 
 #[test]
@@ -6997,7 +6999,7 @@ fn 접힌_상태의_page_이동과_세로_이동은_보이는_표시_줄_수를_
     let shown = show_folding(&context, &mut store, view, FoldFrame::idle(&presentation));
     assert_eq!(
         store.views().get(view).unwrap().scroll.y,
-        (page_rows * 2) as f32 * LINE_HEIGHT - shown.shown.viewport.height()
+        (page_rows * 2 + LINES_BELOW_CURSOR) as f32 * LINE_HEIGHT - shown.shown.viewport.height()
     );
 }
 

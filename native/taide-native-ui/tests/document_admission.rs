@@ -237,3 +237,64 @@ async fn u32_표시_범위를_넘은_거절_파일도_정상적으로_admission�
     assert_eq!(tasks.tracked_count(), 0);
     assert_eq!(std::fs::metadata(&fixture.file).unwrap().len(), bytes);
 }
+
+#[tokio::test]
+async fn 디스크에서_먼저_읽은_문서에도_초안을_복원하고_고친_문서에는_초안을_디스크에만_남긴다() {
+    let mut fixture = Fixture::new();
+    fixture.file = fixture.file.canonicalize().unwrap();
+    let tasks = TaskSupervisor::new(tokio::runtime::Handle::current());
+    let mut store = store();
+    let document = prepare_opened_document(&fixture.state, &tasks, fixture.opened(&tasks).await)
+        .await
+        .unwrap()
+        .commit(&mut store)
+        .unwrap();
+    taide_file::service::mirror_dirty(
+        &fixture.state.paths,
+        &fixture.project,
+        &fixture.file,
+        fixture.file.to_str().unwrap(),
+        "초안",
+    )
+    .unwrap();
+    let untouched = prepare_opened_document(&fixture.state, &tasks, fixture.opened(&tasks).await)
+        .await
+        .unwrap()
+        .commit_with_notice(&mut store)
+        .unwrap();
+    assert_eq!(untouched.document, document);
+    assert_eq!(untouched.restored_conflict, None);
+    assert!(!store.documents().snapshot(document).unwrap().dirty);
+    let restored = prepare_opened_document(&fixture.state, &tasks, fixture.opened(&tasks).await)
+        .await
+        .unwrap()
+        .restoring_open_document()
+        .commit_with_notice(&mut store)
+        .unwrap();
+    assert_eq!(restored.document, document);
+    assert_eq!(restored.restored_conflict, Some(false));
+    assert_eq!(restored.home.as_ref(), Some(&fixture.project));
+    assert!(!restored.is_draft_held);
+    let current = store.documents().snapshot(document).unwrap();
+    assert_eq!(current.rope.to_string(), "초안");
+    assert!(current.dirty);
+
+    taide_file::service::mirror_dirty(
+        &fixture.state.paths,
+        &fixture.project,
+        &fixture.file,
+        fixture.file.to_str().unwrap(),
+        "다른 초안",
+    )
+    .unwrap();
+    let held = prepare_opened_document(&fixture.state, &tasks, fixture.opened(&tasks).await)
+        .await
+        .unwrap()
+        .restoring_open_document()
+        .commit_with_notice(&mut store)
+        .unwrap();
+    assert_eq!(held.restored_conflict, None);
+    assert!(held.is_draft_held);
+    let kept = store.documents().snapshot(document).unwrap();
+    assert_eq!(kept.rope.to_string(), "초안");
+}
