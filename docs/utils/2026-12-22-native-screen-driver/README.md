@@ -46,6 +46,7 @@ bash docs/utils/2026-12-22-native-screen-driver/shot.sh <parity> <이름> <targe
 | `h4.json` | 70-light-editor, 71-light-git, 72-light-settings |
 | `rust.json` | rust6-idle, rust6-scroll, rust6-hover(실제 rust-analyzer 필요. `open`의 경로를 실제 경로로 바꿔 씀. 원본 캡처는 없음) |
 | `n01.json` | 02-editor-ts, 01-welcome |
+| `readme.json` | main(저장소 `README.md`의 `docs/assets/screenshot.png`. `open`을 저장소 복제본의 경로로 바꾸고, 변경 표시가 보이도록 복제본의 `crates/taide-task/src/service.rs`와 `Cargo.toml`을 조금 고친 뒤 실행. 터미널 프롬프트에 개인 정보가 나오지 않게 `ZDOTDIR`를 빈 `.zshrc` 폴더로, `GIT_PAGER`를 `cat`으로 줌) |
 
 - JSON에 글자가 있다고 화면에 보이는 것은 아닙니다. 그린 뒤 다른 도형이 덮을 수 있으므로(2026-12-22에 CodeLens에서 실제로 있었음) PNG도 함께 봅니다.
 - 원본의 `43-palette-commands.png`는 명령 팔레트가 아니라 단축키 편집기가 떠 있는 화면이라 비교에 쓸 수 없습니다. 팔레트는 `44-quick-open`과 `45-quick-open-query`로 봅니다.

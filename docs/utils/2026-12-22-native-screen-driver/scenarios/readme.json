@@ -1,0 +1,155 @@
+{
+ "data_dir": "(shot.sh 가 채움)",
+ "out": "(shot.sh 가 채움)",
+ "open": [
+  "<TAIDE 저장소의 복제본>"
+ ],
+ "size": [
+  1440,
+  900
+ ],
+ "scale": 2,
+ "steps": [
+  {
+   "op": "settle",
+   "ms": 1500
+  },
+  {
+   "op": "key",
+   "key": "P",
+   "mods": "cmd",
+   "ms": 800
+  },
+  {
+   "op": "type",
+   "text": "taide-task/src/service.rs",
+   "ms": 1500
+  },
+  {
+   "op": "key",
+   "key": "Enter",
+   "ms": 2500
+  },
+  {
+   "op": "click",
+   "text": "Welcome",
+   "exact": true,
+   "within": [
+    296,
+    28,
+    1400,
+    65
+   ],
+   "button": "middle",
+   "ms": 600
+  },
+  {
+   "op": "click",
+   "text": "Terminal",
+   "exact": true,
+   "within": [
+    296,
+    28,
+    1400,
+    65
+   ],
+   "ms": 800
+  },
+  {
+   "op": "key",
+   "key": "Backslash",
+   "mods": "cmd",
+   "ms": 1500
+  },
+  {
+   "op": "drag",
+   "at": [
+    868,
+    500
+   ],
+   "to": [
+    930,
+    500
+   ],
+   "ms": 600
+  },
+  {
+   "op": "click",
+   "at": [
+    1200,
+    600
+   ],
+   "ms": 500
+  },
+  {
+   "op": "type",
+   "text": "git status -sb",
+   "ms": 300
+  },
+  {
+   "op": "key",
+   "key": "Enter",
+   "ms": 1000
+  },
+  {
+   "op": "type",
+   "text": "git diff -U1 crates",
+   "ms": 300
+  },
+  {
+   "op": "key",
+   "key": "Enter",
+   "ms": 1000
+  },
+  {
+   "op": "type",
+   "text": "ls crates",
+   "ms": 300
+  },
+  {
+   "op": "key",
+   "key": "Enter",
+   "ms": 1000
+  },
+  {
+   "op": "key",
+   "key": "G",
+   "mods": "ctrl shift",
+   "ms": 1500
+  },
+  {
+   "op": "drag",
+   "at": [
+    296,
+    400
+   ],
+   "to": [
+    350,
+    400
+   ],
+   "ms": 800
+  },
+  {
+   "op": "click",
+   "at": [
+    700,
+    560
+   ],
+   "ms": 800
+  },
+  {
+   "op": "leave",
+   "ms": 2500
+  },
+  {
+   "op": "capture",
+   "name": "main",
+   "ms": 1500
+  }
+ ],
+ "settings": {
+  "language": "en",
+  "shellOverride": "/bin/zsh",
+  "notificationsEnabled": false
+ }
+}
