@@ -1,6 +1,6 @@
 # 운영 가이드 — 어떤 실행 환경·모델에서도 같은 품질로 이어가기
 
-> 최종 갱신일: 2026-12-14(native 원격 삭제 반영) · 대상: TAIDE의 Rust-native 전환 작업(`to_rust_native` 브랜치)을 이어받는 사람이나 에이전트
+> 최종 갱신일: 2026-12-26(`dev`·`main` 통합 반영) · 대상: TAIDE의 Rust-native 앱 작업(`dev` 브랜치)을 이어받는 사람이나 에이전트
 > 이 문서는 "어떻게 일하는가"를 고정합니다. "지금 어디까지 됐는가"는 `docs/HANDOFF.md`, 날짜별 기록은 `docs/PROCESS.md`입니다.
 > 이 문서의 규칙은 특정 도구(Claude Code의 Workflow 등)나 특정 모델 이름에 기대지 않습니다. 도구 이름이 나오는 곳은 "그 도구가 있으면 이렇게"라는 보조 설명입니다.
 
@@ -15,7 +15,7 @@
 
 ## 1. 무엇을 만드는가
 
-- TAIDE는 Tauri + React/TypeScript 데스크톱 IDE입니다. 이 브랜치는 화면까지 Rust-native(egui, `native/` 아래 crate)로 옮깁니다.
+- TAIDE는 화면까지 Rust-native(egui, `native/` 아래 crate)인 데스크톱 IDE입니다. `v0.3.0`까지는 Tauri + React/TypeScript 앱이었고 그 코드는 원격 브랜치 `old-taide`에 있습니다.
 - 기준은 원본 재현입니다. 원본 TS 화면·상태·상호작용을 그대로 옮기고, 새 기능과 새 디자인은 만들지 않습니다. 원본 결함은 재현하지 않고 근거를 기록합니다.
 - 판정의 정본은 기능표 `docs/quality-assurance/2026-10-09-native-function-matrix.md`입니다. 행 하나가 complete가 되려면 구현, 실제 앱 경로 연결, 그 동작의 자동 검사가 모두 있어야 합니다.
 

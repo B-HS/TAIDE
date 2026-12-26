@@ -40,3 +40,12 @@ git config llm-rules.auto-push true
 feat: TAIDE Phase 0~7.5 구현
 docs: Phase 7.5 구현 결과·WKWebView IME 버그 원인 기록
 ```
+
+## 4. Rust 전환 브랜치 통합 (2026-12-26 사용자 지시)
+
+사용자 문장: "main으로 이제 병합, dev쪽에도 병합해서 이제 rust driven이되는 프로젝트로 나오게해"
+
+- `v0.5.0` 출시 뒤 `to_rust_native` 를 `dev` 와 `main` 에 fast-forward 로 병합했다. 두 브랜치 모두 `to_rust_native` 의 조상이라 충돌이 없고 전환 작업의 커밋이 그대로 남는다.
+- 병합 전 위치: `main` = `326d5a35`(`v0.3.0`, 원격 브랜치 `old-taide` 와 같음), `dev` = `deb58677`.
+- 이후 작업은 1절대로 `dev` 에서 하고, `main` 병합은 사용자가 지시할 때만 한다.
+- `to_rust_native` 브랜치는 지우지 않았다.
